@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileText, Pencil } from "lucide-react";
 import { useAuth } from "../../../../../contexts/AuthContext";
@@ -6,11 +6,9 @@ import { proposalReportService } from "../../../../../services/api";
 import {
   formatProposalCost,
   formatProposedScale,
-  getLegalDocFiles,
   getProposalAddress,
   getProposalLegalName,
   getProposalPhone,
-  isProposalFieldForModel,
 } from "../../../../../utils/proposalGrading";
 import {
   getReportFiles,
@@ -25,11 +23,10 @@ import PageHeader from "../../../../../components/ui/PageHeader";
 import Toast from "../../../../../components/Toast";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
-import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
+import ProposalEnteredFields from "../../components/ProposalEnteredFields";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import {
   getProposalStatusLabel,
-  PROPOSAL_PROCESS_FIELD_KEYS,
 } from "../../../../../utils/proposalProgress";
 
 const formatDate = (value) => {
@@ -64,44 +61,6 @@ const OverviewItem = ({ label, value }) => (
   </div>
 );
 
-const FieldValue = ({ record, field, onViewFile }) => {
-  const value = record[field.key];
-  if (field.type === "file") {
-    const files = getLegalDocFiles(record, field.key);
-    if (files.length === 0)
-      return <span className="text-base-content/50">—</span>;
-    return (
-      <div className="flex flex-col gap-1">
-        {files.map((file, index) => (
-          <button
-            key={`${file.id || file.name}-${index}`}
-            type="button"
-            className="link link-primary inline-flex items-center gap-1 text-left"
-            onClick={() => onViewFile(file)}
-          >
-            <FileText size={14} />
-            {file.name || `Tệp #${file.id}`}
-          </button>
-        ))}
-      </div>
-    );
-  }
-  if (field.type === "table") {
-    return <ProposalTableFieldValue record={record} field={field} />;
-  }
-  const output = displayValue(value);
-  return typeof value === "object" && value !== null ? (
-    <pre className="whitespace-pre-wrap break-words text-sm">{output}</pre>
-  ) : (
-    <span className="whitespace-pre-wrap break-words">{output}</span>
-  );
-};
-
-const hasValue = (value) => {
-  if (value === null || value === undefined || value === "") return false;
-  return !Array.isArray(value) || value.length > 0;
-};
-
 const AdminProposalReportDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -134,19 +93,6 @@ const AdminProposalReportDetailPage = () => {
   }, [loadDetail]);
 
   const proposal = detail?.proposal;
-  const fields = useMemo(
-    () =>
-      (detail?.fieldDefinitions || [])
-        .filter(
-          (field) =>
-            field.status !== "inactive" &&
-            hasValue(proposal?.[field.key]) &&
-            !PROPOSAL_PROCESS_FIELD_KEYS.includes(field.key) &&
-            isProposalFieldForModel(field.key, proposal),
-        )
-        .sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
-    [detail, proposal],
-  );
   const reportFiles = proposal ? getReportFiles(proposal) : [];
 
   const handleUploaded = async () => {
@@ -319,36 +265,7 @@ const AdminProposalReportDetailPage = () => {
         </div>
       </section>
 
-      <section className="card border border-base-300 bg-base-100">
-        <div className="card-body p-4">
-          <h2 className="card-title text-base">
-            Thông tin đã nhập khi tạo đề xuất
-          </h2>
-          {fields.length === 0 ? (
-            <p className="text-sm text-base-content/60">
-              Không có dữ liệu đầu vào để hiển thị.
-            </p>
-          ) : (
-            <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-              {fields.map((field) => (
-                <div
-                  key={field.key}
-                  className="min-w-0 border-b border-base-200 pb-3"
-                >
-                  <p className="text-xs font-semibold text-base-content/60 mb-1">
-                    {field.label || field.key}
-                  </p>
-                  <FieldValue
-                    record={proposal}
-                    field={field}
-                    onViewFile={setFileViewing}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+      <ProposalEnteredFields record={proposal} fieldDefinitions={detail.fieldDefinitions} onViewFile={setFileViewing} />
 
       {fileViewing && (
         <FileViewer
