@@ -78,7 +78,8 @@ const buildViewScope = async (user) => {
   const scope = await reports.resolveScope(user);
   const departmentScope = !['CTV', 'NPP'].includes(user.role);
   if (scope.isAdmin || (departmentScope && (scope.roleKey === 'TGD' || scope.isBackOffice || scope.isFinance
-    || isSetup(scope.department) || grading.resolveGradingRole(scope.department)))) {
+    || isSetup(scope.department) || grading.resolveGradingRole(scope.department)
+    || grading.normalizeText(scope.department).includes('chien luoc')))) {
     return { sql: '1 = 1', params: [] };
   }
   const params = [Number(user.id), Number(user.id), Number(user.id)];

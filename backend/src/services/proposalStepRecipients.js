@@ -153,6 +153,11 @@ const reportReviewUsers = async () => {
 
 const resolveGradingTasks = async (status, proposal) => {
   const taskDepartments = new Map();
+  const [supplements] = await pool.query(
+    "SELECT grading_supplement_parts FROM proposal_requests WHERE proposal_id = ? AND request_type = 'SUPPLEMENT' AND status = 'OPEN'",
+    [proposal.id]
+  );
+  const gradingSupplement = require('./gradingSupplement');
   const scoreByDepartment = {
     QH: proposal.quy_hoach_score,
     PL: proposal.phap_ly_score
@@ -182,10 +187,11 @@ const resolveGradingTasks = async (status, proposal) => {
 
   const taskLabels = {
     QH: 'Quy hoạch',
-    PL: 'Pháp lý'
+    PL: 'Back Office (Pháp lý)'
   };
   const tasks = [];
   for (const [department, taskType] of taskDepartments) {
+    if (gradingSupplement.isBlocked(supplements, department)) continue;
     const userIds = await gradingUsers(proposal, [department], {
       requireMissingScore: taskType !== 'regrade'
     });

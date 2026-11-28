@@ -12,7 +12,7 @@ export const REVIEW_ROLE = {
 export const REVIEW_ROLE_LABELS = {
   GDTTKD: 'Giám đốc Trung tâm Kinh doanh',
   QH: 'Phòng Quy hoạch',
-  PL: 'Phòng Pháp lý',
+  PL: 'Back Office (Pháp lý)',
   TGD: 'Tổng Giám đốc',
   ADMIN: 'Quản trị'
 };

@@ -131,10 +131,11 @@ exports.complete = async (req, res) => {
     const request = await proposalRequestService.getRequestById(req.params.id);
     const result = await proposalRequestService.completeRequest(req.params.id, {
       user: req.user,
-      resolutionNote: req.body ? req.body.resolution_note : ''
+      resolutionNote: req.body ? req.body.resolution_note : '',
+      expectedVersion: req.body?.expected_version
     });
     let infoCompleted = null;
-    if (request
+    if (request && request.grading_supplement_parts == null
       && Number(request.target_user_id) === Number(request.owner_id)
       && ['UPDATE_INFO', 'SUPPLEMENT'].includes(request.request_type)) {
       infoCompleted = await require('../services/proposalLifecycle').maybeAutoConfirmInfo(

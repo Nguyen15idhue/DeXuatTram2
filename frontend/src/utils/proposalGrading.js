@@ -38,7 +38,7 @@ export const resolveGradingRole = (department) => {
   const dept = normalizeText(department);
   if (!dept) return null;
   if (dept.includes('quy hoach') || dept.includes('cong nghe') || dept.includes('quan he')) return GRADING_ROLE.QH;
-  if (dept.includes('chien luoc')) return GRADING_ROLE.PL;
+  if (dept.includes('back office') || dept.includes('backoffice')) return GRADING_ROLE.PL;
   return null;
 };
 

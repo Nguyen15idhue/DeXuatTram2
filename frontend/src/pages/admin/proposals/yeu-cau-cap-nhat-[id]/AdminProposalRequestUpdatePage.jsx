@@ -63,7 +63,8 @@ const AdminProposalRequestUpdatePage = () => {
       saved = true;
       const completion = await proposalRequestService.complete(
         id,
-        { resolution_note: resolutionNote.trim() },
+        { resolution_note: resolutionNote.trim(), expected_version: context.request.grading_supplement_parts != null
+          ? context.request.grading_supplement_version : undefined },
         token,
       );
       if (!completion?.success)
@@ -127,7 +128,14 @@ const AdminProposalRequestUpdatePage = () => {
           <span className="loading loading-spinner" />
         </div>
       )}
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && (
+        <div className="alert alert-error">
+          <span>{error}</span>
+          {context?.request?.grading_supplement_parts != null && (
+            <button type="button" className="btn btn-sm" onClick={load}>Tải lại yêu cầu</button>
+          )}
+        </div>
+      )}
       {!loading && context && !context.canUpdate && (
         <div className="alert alert-error">
           Bạn không có quyền cập nhật đề xuất thay người tạo.

@@ -97,19 +97,20 @@ exports.createRequest = async ({
   targetTitle = null,
   targetUserId = null,
   note = null,
-  roundNo = null
+  roundNo = null,
+  connection = pool
 } = {}) => {
   if (!proposalId) return null;
   const requestType = normalizeType(type);
   let round = Number(roundNo);
   if (!Number.isInteger(round) || round < 1) {
-    const [countRows] = await pool.query(
+    const [countRows] = await connection.query(
       'SELECT COUNT(*) AS n FROM proposal_requests WHERE proposal_id = ? AND request_type = ?',
       [proposalId, requestType]
     );
     round = Number(countRows[0]?.n || 0) + 1;
   }
-  const [result] = await pool.query(
+  const [result] = await connection.query(
     `INSERT INTO proposal_requests
       (proposal_id, request_type, description, requested_by, previous_status, current_status,
        target_department, target_title, target_user_id, round_no, note, status)
@@ -131,7 +132,7 @@ exports.createRequest = async ({
   return { id: result.insertId, roundNo: round };
 };
 
-exports.closeRequests = async (proposalId, types = null, { resolvedBy = null, status = 'DONE' } = {}) => {
+exports.closeRequests = async (proposalId, types = null, { resolvedBy = null, status = 'DONE', exceptGradingSupplements = false } = {}) => {
   if (!proposalId) return 0;
   const params = [status === 'CANCELLED' ? 'CANCELLED' : 'DONE', resolvedBy ? Number(resolvedBy) : null, proposalId];
   let typeClause = '';
@@ -143,7 +144,7 @@ exports.closeRequests = async (proposalId, types = null, { resolvedBy = null, st
   const [result] = await pool.query(
     `UPDATE proposal_requests
      SET status = ?, resolved_by = ?, resolved_at = NOW()
-     WHERE proposal_id = ? AND status = 'OPEN'${typeClause}`,
+     WHERE proposal_id = ? AND status = 'OPEN'${typeClause}${exceptGradingSupplements ? ' AND grading_supplement_parts IS NULL' : ''}`,
     params
   );
   return result.affectedRows || 0;
@@ -283,6 +284,7 @@ exports.listRequests = async ({
     `SELECT r.id, r.proposal_id, r.request_type, r.description, r.requested_by, r.target_user_id,
             r.target_department, r.target_title, p.custom_data AS proposal_custom_data,
             r.previous_status, r.current_status, r.round_no, r.note, r.resolution_note, r.status,
+            r.grading_supplement_parts, r.grading_supplement_version,
             r.created_at, r.updated_at,
             p.ma_de_xuat_gen AS ma_de_xuat, p.user_id AS owner_id,
             p.status AS proposal_status, p.updated_at AS proposal_updated_at,
@@ -316,6 +318,7 @@ exports.listRequests = async ({
   const requests = await Promise.all(rows.map(async (row) => {
     return {
       ...row,
+      grading_supplement_parts: require('./gradingSupplement').parseParts(row.grading_supplement_parts),
       can_update: await canUpdateProposalForRequest(managerUser, row),
       can_approve: row.request_type === 'ENTRY_APPROVAL' && row.status === 'OPEN'
         && row.proposal_status === 'PENDING' && approvableOwners.includes(Number(row.owner_id)),
@@ -514,7 +517,7 @@ exports.getRequestContext = async (id, user) => {
 };
 
 // Danh dấu yêu cầu đã hoàn thành (kèm ghi chú kết quả)
-exports.completeRequest = async (id, { user = null, resolutionNote = null } = {}) => {
+exports.completeRequest = async (id, { user = null, resolutionNote = null, expectedVersion = null } = {}) => {
   const request = await exports.getRequestById(id);
   if (!request) throw err('Không tìm thấy yêu cầu', 404);
   if (request.request_type === 'ENTRY_APPROVAL') throw err('Yêu cầu duyệt chỉ được hoàn thành bằng thao tác duyệt đề xuất', 400);
@@ -526,6 +529,53 @@ exports.completeRequest = async (id, { user = null, resolutionNote = null } = {}
 
   const cleanNote = String(resolutionNote || '').trim();
   if (!cleanNote) throw err('Vui lòng nhập ghi chú kết quả xử lý', 400);
+
+  if (request.grading_supplement_parts !== null && request.grading_supplement_parts !== undefined) {
+    const version = Number(expectedVersion);
+    if (expectedVersion === null || expectedVersion === undefined || !Number.isInteger(version) || version < 1) {
+      throw err('Vui lòng tải lại yêu cầu bổ sung trước khi hoàn thành', 409);
+    }
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [proposals] = await connection.query('SELECT status FROM station_proposals WHERE id = ? FOR UPDATE', [request.proposal_id]);
+      if (!proposals.length) throw err('Không tìm thấy đề xuất', 404);
+      if (['PAUSED', 'CANCELLED'].includes(proposals[0].status)) throw err('Đề xuất không thể hoàn thành yêu cầu ở trạng thái hiện tại', 409);
+      const [rows] = await connection.query(
+        'SELECT status, grading_supplement_version FROM proposal_requests WHERE id = ? AND proposal_id = ? FOR UPDATE',
+        [id, request.proposal_id]
+      );
+      if (!rows.length || rows[0].status !== 'OPEN') throw err('Yêu cầu đã được xử lý trước đó', 409);
+      if (Number(rows[0].grading_supplement_version) !== version) {
+        throw err('Nội dung yêu cầu đã thay đổi; hãy tải lại trước khi hoàn thành', 409);
+      }
+      await connection.query(
+        "UPDATE proposal_requests SET status = 'DONE', resolved_by = ?, resolved_at = NOW(), resolution_note = ? WHERE id = ?",
+        [user.id, cleanNote, id]
+      );
+      await require('./proposalLifecycle').logActivity({
+        proposalId: request.proposal_id, action: 'request_completed',
+        fromStatus: proposals[0].status, toStatus: proposals[0].status,
+        changedFields: {
+          request: { label: 'Yêu cầu', old: '', new: REQUEST_TYPE_LABELS.SUPPLEMENT },
+          resolution_note: { label: 'Kết quả', old: '', new: cleanNote }
+        },
+        actorId: user.id, actorRole: user.role || null, source: 'user', connection
+      });
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+    try {
+      await require('./proposalLifecycle').notifyStepReceivers(request.proposal_id, request.proposal_status, { actorId: user.id });
+    } catch (error) {
+      console.error(`[ProposalNotifications] Failed to notify grading recipients after supplement ${id}:`, error);
+    }
+    return { id: Number(id), status: 'DONE', resolution_note: cleanNote, resolved_by: Number(user.id) };
+  }
 
   await pool.query(
     `UPDATE proposal_requests

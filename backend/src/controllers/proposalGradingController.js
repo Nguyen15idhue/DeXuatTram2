@@ -135,6 +135,7 @@ exports.requestSupplement = async (req, res) => {
       id: req.params.id,
       user: req.user,
       gradeRole: scope.gradeRole,
+      department: req.body?.department,
       reason: req.body?.reason,
       ip: req.ip
     });

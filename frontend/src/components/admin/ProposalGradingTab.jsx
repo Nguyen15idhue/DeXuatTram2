@@ -346,10 +346,11 @@ const ProposalGradingTab = ({ tab, canGradeQH, canGradePL }) => {
     const regradeAllowedStatuses = ['GRADING', 'GDTTKD_EVALUATING', 'DESIGNING', 'RE_GRADING', 'RE_GDTTKD_EVALUATING'];
     const qhCanGrade = regradeAllowedStatuses.includes(row.status);
     const plCanGrade = regradeAllowedStatuses.includes(row.status);
-    const rowCanGrade = (canGradeQH && qhCanGrade) || (canGradePL && plCanGrade);
+    const rowCanGrade = (canGradeQH && qhCanGrade && !row.quy_hoach_supplement_pending)
+      || (canGradePL && plCanGrade && !row.phap_ly_supplement_pending);
     const bothScored = row.quy_hoach_score !== null && row.quy_hoach_score !== undefined
       && row.phap_ly_score !== null && row.phap_ly_score !== undefined;
-    const rowCanAct = !row.supplement_pending && rowCanGrade;
+    const rowCanAct = rowCanGrade;
     const showAction = active && canGrade && (
       isPending ? rowCanGrade : isAll ? (!bothScored || row.status === 'RE_GRADING' || row.status === 'DESIGNING') && rowCanAct : rowCanAct
     );

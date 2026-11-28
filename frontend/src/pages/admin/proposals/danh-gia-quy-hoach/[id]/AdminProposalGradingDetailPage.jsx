@@ -138,6 +138,7 @@ const AdminProposalGradingDetailPage = () => {
   const [scoreOpen, setScoreOpen] = useState(false);
   const [supplementOpen, setSupplementOpen] = useState(false);
   const [supplementReason, setSupplementReason] = useState("");
+  const [supplementDepartment, setSupplementDepartment] = useState("");
   const [savingSupplement, setSavingSupplement] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configError, setConfigError] = useState("");
@@ -227,11 +228,15 @@ const AdminProposalGradingDetailPage = () => {
     try {
       const response = await proposalGradingService.requestSupplement(
         proposal.id,
-        { reason: supplementReason.trim() },
+        { reason: supplementReason.trim(), department: supplementDepartment || undefined },
         token,
       );
+      if (!response?.success) {
+        throw new Error(response?.message || "Không gửi được yêu cầu bổ sung");
+      }
       setSupplementOpen(false);
       setSupplementReason("");
+      setSupplementDepartment("");
       setToast(response?.message || "Đã gửi yêu cầu bổ sung thông tin");
       setToastType("success");
       await loadDetail();
@@ -420,7 +425,11 @@ const AdminProposalGradingDetailPage = () => {
                 <button
                   type="button"
                   className="btn btn-warning btn-sm"
-                  onClick={() => setSupplementOpen(true)}
+                  onClick={() => {
+                    setSupplementDepartment(detail.permissions?.canRequestSupplementQH && !detail.permissions?.canRequestSupplementPL
+                      ? "QH" : detail.permissions?.canRequestSupplementPL && !detail.permissions?.canRequestSupplementQH ? "PL" : "");
+                    setSupplementOpen(true);
+                  }}
                 >
                   Yêu cầu bổ sung thông tin
                 </button>
@@ -455,6 +464,12 @@ const AdminProposalGradingDetailPage = () => {
               legalDocs.flatMap((document) => document.files),
             )}
           </div>
+          {(detail.requests || []).filter((request) => request.request_type === "SUPPLEMENT").map((request) => (
+            <div key={request.id} className="alert alert-warning mt-3 block text-sm">
+              <p className="font-semibold">Đang chờ bổ sung thông tin</p>
+              <p className="mt-1 whitespace-pre-wrap">{request.description}</p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -625,6 +640,14 @@ const AdminProposalGradingDetailPage = () => {
             <p className="text-sm text-base-content/70 mt-1">
               Nêu rõ nội dung cần người đề xuất bổ sung.
             </p>
+            {detail.permissions?.canRequestSupplementQH && detail.permissions?.canRequestSupplementPL && (
+              <select className="select select-bordered w-full mt-3" value={supplementDepartment}
+                onChange={(event) => setSupplementDepartment(event.target.value)} aria-label="Phòng yêu cầu">
+                <option value="">Chọn phòng yêu cầu</option>
+                <option value="QH">Quy hoạch</option>
+                <option value="PL">Back Office (Pháp lý)</option>
+              </select>
+            )}
             <textarea
               className="textarea textarea-bordered w-full mt-3 min-h-28"
               value={supplementReason}
@@ -646,7 +669,7 @@ const AdminProposalGradingDetailPage = () => {
                 className="btn btn-warning"
                 onClick={submitSupplement}
                 disabled={
-                  savingSupplement || supplementReason.trim().length < 3
+                  savingSupplement || !supplementDepartment || supplementReason.trim().length < 3
                 }
               >
                 {savingSupplement ? "Đang gửi..." : "Gửi yêu cầu"}
