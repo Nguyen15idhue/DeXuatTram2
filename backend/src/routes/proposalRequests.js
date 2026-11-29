@@ -185,7 +185,7 @@ router.put('/:id/proposal', requireAuth, requireProposalInfoManager, validateUpd
  *   post:
  *     tags: [Proposal Requests]
  *     summary: Đánh dấu yêu cầu đã hoàn thành (kèm ghi chú kết quả)
- *     description: SUPER_ADMIN xử lý toàn hệ thống; ADMIN xử lý việc được giao; người tạo, cấp trên hợp lệ hoặc người nhận theo phòng ban có thể xử lý trong phạm vi. Yêu cầu phải đang OPEN, bắt buộc có resolution_note.
+ *     description: SUPER_ADMIN xử lý toàn hệ thống; ADMIN xử lý việc được giao; người tạo, cấp trên hợp lệ hoặc người nhận theo phòng ban có thể xử lý trong phạm vi. Yêu cầu phải đang OPEN, bắt buộc có resolution_note. Yêu cầu bổ sung chấm điểm gộp cần expected_version từ danh sách hoặc chi tiết.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -204,6 +204,9 @@ router.put('/:id/proposal', requireAuth, requireProposalInfoManager, validateUpd
  *             properties:
  *               resolution_note:
  *                 type: string
+ *               expected_version:
+ *                 type: integer
+ *                 description: Phiên bản nội dung yêu cầu bổ sung chấm điểm đang hiển thị.
  *     responses:
  *       200:
  *         description: Thành công

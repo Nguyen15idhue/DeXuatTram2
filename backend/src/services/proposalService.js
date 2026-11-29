@@ -9,7 +9,7 @@ const fileService = require('./fileService');
 exports.getAllProposals = async () => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
-            p.created_at, p.user_id, u.parent_id AS owner_parent_id,
+            p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
             u.role AS owner_role, u.full_name AS user_name, u.phone AS user_phone,
             gdkv.full_name AS gdkv_name, gdkv.phone AS gdkv_phone, JSON_UNQUOTE(JSON_EXTRACT(gdkv.custom_data, '$.chuc_vu')) AS gdkv_chuc_vu,
             ptr.full_name AS phu_trach_name, ptr.phone AS phu_trach_phone, JSON_UNQUOTE(JSON_EXTRACT(ptr.custom_data, '$.chuc_vu')) AS ptr_chuc_vu,
@@ -21,11 +21,13 @@ exports.getAllProposals = async () => {
             JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.loai_tru')) AS loai_tru,
             JSON_EXTRACT(p.custom_data, '$.tdt_tru') AS tdt_tru,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_nq') AS loai_tru_nq,
-            JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk
+            JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
+            COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
       FROM station_proposals p
        LEFT JOIN users u ON p.user_id = u.id
        LEFT JOIN users gdkv ON gdkv.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED)
        LEFT JOIN users ptr ON ptr.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.id')) AS UNSIGNED)
+       LEFT JOIN charging_stations cs ON cs.proposal_id = p.id
        WHERE NOT (p.status IN ('CONTRACT_SIGNED', 'DEPLOYING', 'ACTIVE') AND p.station_id IS NOT NULL)
        ORDER BY p.created_at DESC
        LIMIT 20000`
@@ -36,7 +38,7 @@ exports.getAllProposals = async () => {
 exports.getProposalById = async (id) => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
-            p.created_at, p.user_id, u.parent_id AS owner_parent_id,
+            p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
             u.role AS owner_role, u.full_name AS user_name, u.phone AS user_phone,
             gdkv.full_name AS gdkv_name, gdkv.phone AS gdkv_phone, JSON_UNQUOTE(JSON_EXTRACT(gdkv.custom_data, '$.chuc_vu')) AS gdkv_chuc_vu,
             ptr.full_name AS phu_trach_name, ptr.phone AS phu_trach_phone, JSON_UNQUOTE(JSON_EXTRACT(ptr.custom_data, '$.chuc_vu')) AS ptr_chuc_vu,
@@ -48,11 +50,13 @@ exports.getProposalById = async (id) => {
             JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.loai_tru')) AS loai_tru,
             JSON_EXTRACT(p.custom_data, '$.tdt_tru') AS tdt_tru,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_nq') AS loai_tru_nq,
-            JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk
+            JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
+            COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
       FROM station_proposals p
       LEFT JOIN users u ON p.user_id = u.id
       LEFT JOIN users gdkv ON gdkv.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED)
       LEFT JOIN users ptr ON ptr.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.id')) AS UNSIGNED)
+      LEFT JOIN charging_stations cs ON cs.proposal_id = p.id
       WHERE p.id = ?`,
     [id]
   );

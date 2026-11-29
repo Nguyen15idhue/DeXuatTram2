@@ -221,7 +221,7 @@ const ProposalGradingModal = ({ open, record, canGradeQH, canGradePL, onClose, o
           {!showQH && !showPL && (
             <div className="alert alert-warning py-2 text-sm">
               <AlertTriangle size={16} />
-              <span>Tài khoản không thuộc phòng Quy hoạch hoặc Pháp lý.</span>
+              <span>Tài khoản không thuộc phòng Quy hoạch hoặc Back Office.</span>
             </div>
           )}
         </div>

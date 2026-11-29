@@ -152,6 +152,83 @@ router.get('/filter-options', requireAuth, requireProposalReportManager, proposa
 router.get('/:id/documents', requireAuth, requireProposalReportManager, reportDocuments.list);
 router.post('/:id/documents/prepare', requireAuth, requireProposalReportManager, reportDocuments.prepare);
 router.post('/:id/documents/:documentId/convert', requireAuth, requireProposalReportManager, reportDocuments.convert);
+/**
+ * @swagger
+ * /api/admin/proposal-reports/{id}/documents:
+ *   post:
+ *     tags: [Proposal Reports]
+ *     summary: Thêm tài liệu BCĐX (SUPER_ADMIN, Back Office)
+ *     description: >
+ *       Cho phép SUPER_ADMIN và Back Office thêm tài liệu BCĐX vào hồ sơ đang ở bước
+ *       lập tờ trình hoặc duyệt BCĐX (chưa cấu hình ký). File Word được tự động chuyển PDF.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [files]
+ *             properties:
+ *               files:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties: { id: { type: integer } }
+ *     responses:
+ *       200: { description: Danh sách tài liệu sau khi thêm }
+ *       403: { description: Không có quyền }
+ *       409: { description: Sai bước hoặc tài liệu đã cấu hình ký }
+ */
+router.post('/:id/documents', requireAuth, requireProposalReportManager, reportDocuments.add);
+/**
+ * @swagger
+ * /api/admin/proposal-reports/{id}/documents/{documentId}/replace:
+ *   post:
+ *     tags: [Proposal Reports]
+ *     summary: Thay thế tài liệu BCĐX (SUPER_ADMIN, Back Office)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *       - { in: path, name: documentId, required: true, schema: { type: integer } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [files]
+ *             properties:
+ *               files:
+ *                 type: array
+ *                 maxItems: 1
+ *                 items:
+ *                   type: object
+ *                   properties: { id: { type: integer } }
+ *     responses:
+ *       200: { description: Danh sách tài liệu sau khi thay thế }
+ *       403: { description: Không có quyền }
+ *       409: { description: Tài liệu đã cấu hình ký hoặc đã ký }
+ */
+router.post('/:id/documents/:documentId/replace', requireAuth, requireProposalReportManager, reportDocuments.replace);
+/**
+ * @swagger
+ * /api/admin/proposal-reports/{id}/documents/{documentId}:
+ *   delete:
+ *     tags: [ Proposal Reports ]
+ *     summary: Xóa tài liệu BCĐX (SUPER_ADMIN, Back Office)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *       - { in: path, name: documentId, required: true, schema: { type: integer } }
+ *     responses:
+ *       200: { description: Danh sách tài liệu sau khi xóa }
+ *       403: { description: Không có quyền }
+ *       409: { description: Tài liệu đã cấu hình ký hoặc đã ký }
+ */
+router.delete('/:id/documents/:documentId', requireAuth, requireProposalReportManager, reportDocuments.remove);
 
 /**
  * @swagger

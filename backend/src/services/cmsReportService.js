@@ -13,11 +13,11 @@ const RAW_HEADERS = [
   "Ma_phien_sac", "Ngay_sac", "Thang_sac", "Thoi_gian_bat_dau",
   "Thoi_gian_ket_thuc", "Thoi_luong_gio", "Ma_tram_sac", "Ten_tram_sac",
   "Tru_sac", "Sung_sac", "Ma_khach_hang", "Bien_so_xe", "Tong_kWh",
-  "Doanh_thu_sau_giam_VAT", "Trang_thai",
+  "Chi_phi_truoc_giam_gia", "Doanh_thu_sau_giam_VAT", "Trang_thai",
   "Ma_phien_hien_thi", "Thoi_gian_ket_thuc_dat_cho", "Dong_xe",
   "SOC_bat_dau_pct", "SOC_ket_thuc_pct", "Trang_thai_xuat_hoa_don",
 ];
-const RAW_LEGACY_COLUMNS = 15;
+const RAW_LEGACY_COLUMNS = 16;
 const RAW_STATUS = new Map([
   ["CHARGING", "Đang sạc"], ["FINISHED", "Đã kết thúc"], ["CANCELLED", "Đã hủy"],
 ]);
@@ -441,12 +441,12 @@ const optionalText = value => typeof value === "string" && value.trim() ? value.
 const optionalNumber = (value, max = Infinity) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max ? value : null;
 
-const buildRawRows = (from, transactions, to = from) => {
+const buildRawRows = (from, transactions, to = from, until = null) => {
   const rows = [];
   for (const transaction of transactions) {
     const start = timestamp(transaction.startTime, "thời gian bắt đầu phiên raw");
     const date = dayKey(new Date(start));
-    if (date < from || date > to) continue;
+    if (date < from || date > to || (until !== null && start > until)) continue;
     const end = transaction.endTime == null || transaction.endTime === ""
       ? null
       : timestamp(transaction.endTime, "thời gian kết thúc phiên raw");
@@ -456,6 +456,11 @@ const buildRawRows = (from, transactions, to = from) => {
     if (!/^[A-Z_0-9]+$/.test(transaction.status || ""))
       throw error("CMS trả trạng thái phiên raw thiếu hoặc không hợp lệ");
     const energy = optionalNumber(transaction.energyWh);
+    const costBeforeDiscount = transaction.energyCostBeforeDiscount;
+    if (costBeforeDiscount != null && costBeforeDiscount !== ""
+      && optionalNumber(costBeforeDiscount) === null) {
+      throw error("CMS trả chi phí trước giảm giá không hợp lệ", 502);
+    }
     const reservationEnd = transaction.reservationEndTime == null || transaction.reservationEndTime === ""
       ? null
       : rawTime.format(timestamp(transaction.reservationEndTime, "giờ kết thúc đặt chỗ")).replace(",", "");
@@ -465,7 +470,7 @@ const buildRawRows = (from, transactions, to = from) => {
       end === null ? "" : (end - start) / 3600000,
       optionalText(transaction.stationCode), optionalText(transaction.stationName), optionalText(transaction.pointName),
       optionalText(transaction.connectorName), transaction.userId == null ? null : transaction.userId, optionalText(transaction.plate), energy === null ? null : energy / 1000,
-      optionalNumber(transaction.totalCost),
+      optionalNumber(costBeforeDiscount), optionalNumber(transaction.totalCost),
       RAW_STATUS.get(transaction.status) ?? transaction.status,
       optionalText(transaction.code), reservationEnd, optionalText(transaction.vehicleModel),
       optionalNumber(transaction.startSoc, 100), optionalNumber(transaction.endSoc, 100),
@@ -481,7 +486,7 @@ const createRawSheetWriter = async (config) => {
   let { rowCount } = properties.gridProperties;
   const { columnCount } = properties.gridProperties;
   if (columnCount < RAW_LEGACY_COLUMNS)
-    throw error(`${RAW_TAB} cần có đủ các cột A:O.`, 409);
+    throw error(`${RAW_TAB} cần có đủ các cột A:P và cột N Chi_phi_truoc_giam_gia.`, 409);
 
   const { data } = await sheetCall(() => sheets.spreadsheets.values.get({
     spreadsheetId, range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, RAW_HEADERS.length))}`,
@@ -494,7 +499,7 @@ const createRawSheetWriter = async (config) => {
   const legacyMatch = RAW_HEADERS.slice(0, RAW_LEGACY_COLUMNS).every((header, i) => rows[0]?.[i] === header);
   if (hasData && !headersMatch && (!legacyMatch ||
       rows.some(row => !isEmpty(row.slice(RAW_LEGACY_COLUMNS))))) {
-    throw error(`Header ${RAW_TAB}!A1:U1 không khớp hoặc vùng P:U đã có dữ liệu; không ghi đè tab.`, 409);
+    throw error(`Header ${RAW_TAB}!A1:V1 không khớp hoặc vùng Q:V đã có dữ liệu; không ghi đè tab.`, 409);
   }
   const index = new Map();
   for (let i = 1; i < rows.length; i++) {
@@ -517,7 +522,7 @@ const createRawSheetWriter = async (config) => {
   }
   if (!headersMatch) {
     await sheetCall(() => sheets.spreadsheets.values.update({
-      spreadsheetId, range: `${tab}!${hasData ? "P" : "A"}1:U1`, valueInputOption: "RAW",
+      spreadsheetId, range: `${tab}!${hasData ? "Q" : "A"}1:V1`, valueInputOption: "RAW",
       requestBody: { values: [hasData ? RAW_HEADERS.slice(RAW_LEGACY_COLUMNS) : RAW_HEADERS] },
     }));
   }
@@ -557,10 +562,11 @@ const createRawSheetWriter = async (config) => {
                 ...(row[11] != null && String(row[11]).trim() !== ''
                   ? [{ range: `${tab}!L${n}`, values: [[row[11]]] }]
                   : []),
-                { range: `${tab}!M${n}:N${n}`, values: [row.slice(12, 14)] },
-                { range: `${tab}!O${n}:U${n}`, values: [row.slice(14)] }
+                { range: `${tab}!M${n}`, values: [[row[12]]] },
+                ...(row[13] != null ? [{ range: `${tab}!N${n}`, values: [[row[13]]] }] : []),
+                { range: `${tab}!O${n}:V${n}`, values: [row.slice(14)] }
               ]
-            : [{ range: `${tab}!A${n}:U${n}`, values: [row.map(value => value ?? "")] }];
+            : [{ range: `${tab}!A${n}:V${n}`, values: [row.map(value => value ?? "")] }];
         });
         await sheetCall(() => sheets.spreadsheets.values.batchUpdate({
           spreadsheetId, requestBody: { valueInputOption: "RAW", data },
@@ -580,7 +586,7 @@ const getStatus = () => {
     spreadsheetUrl: config.spreadsheetId
       ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(config.spreadsheetId)}/edit`
       : "",
-    schedule: "07:00 Asia/Ho_Chi_Minh — ngày hôm trước",
+    schedule: "Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại",
     yesterday: offsetDay(today, -1),
     today,
     headers: HEADERS,
@@ -612,9 +618,10 @@ const executeRun = async (run, config) => {
       : null;
     const rawRowsByDate = raw && await capture("raw", null, async () => {
       run.phase = `Đang lấy phiên raw ${run.from} → ${run.to}`;
-      const transactions = await client.getRawTransactions(run.from, run.to);
+      const transactions = await client.getRawTransactions();
       const byDate = new Map();
-      for (const row of buildRawRows(run.from, transactions, run.to)) {
+      const until = run.trigger === "scheduled" ? Date.now() : null;
+      for (const row of buildRawRows(run.from, transactions, run.to, until)) {
         const date = row[1];
         if (!byDate.has(date)) byDate.set(date, []);
         byDate.get(date).push(row);
@@ -624,7 +631,7 @@ const executeRun = async (run, config) => {
     const fetchedAt = new Date().toISOString();
     for (let date = run.from; (summary || rawRowsByDate) && date <= run.to; date = offsetDay(date, 1)) {
       run.phase = `Đang xử lý ${date}`;
-      if (summary) await capture("summary", date, async () => {
+      if (summary && (!run.summaryDates || run.summaryDates.includes(date))) await capture("summary", date, async () => {
         const transactions = await client.getTransactions(date);
         const row = aggregate({ date, points: summary.points, customers: summary.customers, transactions, fetchedAt });
         await summary.writer.write(row);
@@ -651,11 +658,15 @@ const executeRun = async (run, config) => {
     run.phase = "Đã kết thúc";
   }
 };
-const startRun = ({ from, to, trigger = "manual", rawOnly = false } = {}) => {
+const startRun = ({ from, to, trigger = "manual", rawOnly = false, summaryDates = null } = {}) => {
   if (typeof rawOnly !== "boolean") throw error("rawOnly phải là true hoặc false");
   if (currentRun?.status === "RUNNING")
     throw error("Đang có lượt thống kê CMS chạy. Hãy chờ hoàn tất.", 409);
-  const range = validateRange(from, to, new Date(), rawOnly);
+  if (summaryDates !== null && (trigger !== "scheduled" || !Array.isArray(summaryDates)
+    || !summaryDates.length || summaryDates.some(date => !validDate(date) || date < from || date > to))) {
+    throw error("Danh sách ngày tổng hợp không hợp lệ");
+  }
+  const range = validateRange(from, to, new Date(), rawOnly || trigger === "scheduled");
   const config = getConfig();
   if (!config.configured) throw error(config.message, 503);
   if (rawOnly && !config.rawEnabled) throw error("Chưa bật xuất dữ liệu raw (CMS_RAW_SHEET_ENABLED)", 503);
@@ -664,6 +675,7 @@ const startRun = ({ from, to, trigger = "manual", rawOnly = false } = {}) => {
     ...range,
     trigger,
     rawOnly,
+    summaryDates,
     status: "RUNNING",
     processed: 0,
     phase: "Đang kiểm tra key và Google Sheet",

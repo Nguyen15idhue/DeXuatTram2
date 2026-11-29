@@ -127,7 +127,8 @@ router.put('/display-config', requireAuth, requireSuperAdmin, proposalGradingCon
  * /api/admin/proposal-grading/{id}/request-supplement:
  *   post:
  *     tags: [Proposal Grading]
- *     summary: Yêu cầu người đề xuất bổ sung thông tin khi đề xuất đang ở bước GRADING
+ *     summary: Yêu cầu bổ sung thông tin cho phòng đang chấm điểm hoặc chấm lại
+ *     description: Hai phòng dùng chung một yêu cầu đang mở, nội dung được gộp theo phòng. SUPER_ADMIN phải chọn department.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -146,11 +147,17 @@ router.put('/display-config', requireAuth, requireSuperAdmin, proposalGradingCon
  *             properties:
  *               reason:
  *                 type: string
+ *               department:
+ *                 type: string
+ *                 enum: [QH, PL]
+ *                 description: Phòng yêu cầu; bắt buộc với SUPER_ADMIN.
  *     responses:
  *       200:
  *         description: Đã tạo yêu cầu bổ sung
  *       400:
  *         description: Đề xuất không ở bước chấm điểm hoặc lý do không hợp lệ
+ *       409:
+ *         description: Phòng đang chờ bổ sung hoặc trạng thái công việc đã thay đổi
  */
 router.post('/:id/request-supplement', requireAuth, requireProposalManager, proposalGradingController.requestSupplement);
 
@@ -162,7 +169,7 @@ router.post('/:id/request-supplement', requireAuth, requireProposalManager, prop
  *     summary: Cập nhật điểm / đánh giá Quy hoạch hoặc Pháp lý
  *     description: >
  *       ADMIN thuộc phòng Quy hoạch chỉ cập nhật quy_hoach_score/quy_hoach_note;
- *       ADMIN thuộc phòng Pháp lý chỉ cập nhật phap_ly_score/phap_ly_note;
+ *       ADMIN/SALES thuộc Back Office chỉ cập nhật phap_ly_score/phap_ly_note;
  *       SUPER_ADMIN được cập nhật cả hai. Khi chấm lại, chỉ phòng được giao mới được cập nhật.
  *     security:
  *       - bearerAuth: []

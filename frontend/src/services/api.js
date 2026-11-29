@@ -623,6 +623,15 @@ export const proposalReportService = {
   convertDocument(id, documentId, token, owner = false) {
     return api.postWithAuth(owner ? `/my-proposals/${id}/report/documents/${documentId}/convert` : `/admin/proposal-reports/${id}/documents/${documentId}/convert`, {}, token);
   },
+  addDocuments(id, files, token) {
+    return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-reports/${id}/documents`, { files: files.map((file) => ({ id: file.id })) }, token));
+  },
+  replaceDocument(id, documentId, file, token) {
+    return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-reports/${id}/documents/${documentId}/replace`, { files: [{ id: file.id }] }, token));
+  },
+  deleteDocument(id, documentId, token) {
+    return runProposalTaskMutation(() => api.deleteWithAuth(`/admin/proposal-reports/${id}/documents/${documentId}`, token));
+  },
   getAll(queryString, token) {
     const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
     return api.getWithAuth(`/admin/proposal-reports${qs}`, token);
@@ -1046,6 +1055,20 @@ export const proposalSignatureService = {
   },
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
+  },
+  async downloadAllFiles(id, token) {
+    const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/download-all-files`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    handleUnauthorized(response);
+    if (!response.ok) {
+      const body = await parseJsonSafe(response);
+      throw new Error(body?.message || 'Không tải được toàn bộ file');
+    }
+    return {
+      blob: await response.blob(),
+      filename: parseDispositionFilename(response.headers.get('Content-Disposition')) || 'BCDX_files.zip'
+    };
   },
   sign(id, token, documentId) {
     return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-signatures/${id}/sign`, documentId ? { document_id: documentId } : {}, token));

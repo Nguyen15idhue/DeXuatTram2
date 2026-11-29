@@ -676,9 +676,14 @@ const getPreviewUrl = (file) => {
       >
         <div className="flex justify-between items-center mb-3">
           <h3 className="m-0 text-base overflow-hidden text-ellipsis whitespace-nowrap flex-1">
-            {name}
-          </h3>
-          <div className="flex gap-1.5 items-center">
+           {name}
+           </h3>
+           {fileType === "pdf" && (
+             <span className="text-xs text-base-content/60 mr-2">
+               PDF được chuyển đổi tự động; có thể lệch nhẹ so với Word.
+             </span>
+           )}
+           <div className="flex gap-1.5 items-center">
             {fullScreen && (
               <>
                 <button

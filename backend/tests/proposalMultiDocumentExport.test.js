@@ -18,7 +18,7 @@ const loadService = async (name, mocks) => {
   return module.exports;
 };
 
-const makeHarness = async ({ root, actualStamping = false, failSnapshot = false, finance = false } = {}) => {
+const makeHarness = async ({ root, actualStamping = false, failSnapshot = false, finance = false, limitedSigner = false } = {}) => {
   const proposal = { id: 501, user_id: 7, status: 'SIGNATURE_PENDING', ma_de_xuat: 'TEST', custom_data: {} };
   const configs = [
     { id: 1, proposal_id: 501, document_id: 11, file_id: 101, user_id: 7, created_by: 7, full_name: 'Same Signer', status: actualStamping ? 'SIGNED' : 'PENDING', signature_id: 99, signed_at: '2026-01-02T03:04:05Z', page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.3, box_height: 0.25 },
@@ -30,6 +30,7 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     source_file: { id: config.file_id, original_name: `source-${config.document_id}.pdf`, mime_type: 'application/pdf' },
     signing_file: { id: config.file_id, original_name: `source-${config.document_id}.pdf`, mime_type: 'application/pdf' }
   }));
+  if (limitedSigner) configs[0].user_id = 8;
   let releaseLock = null;
   let activeMutations = 0;
   let maximumMutations = 0;
@@ -78,6 +79,7 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     }
     if (sql.includes('FROM proposal_signature_configs')) return [configs.filter((config) => config.status !== 'CANCELLED').map((config) => ({ ...config }))];
     if (sql.includes('FROM proposal_requests')) return [[]];
+    if (sql.includes('FROM field_definitions')) return [[{ key: 'attachment' }]];
     if (sql.includes('FROM users')) return [[{ id: 7, role: 'SUPER_ADMIN' },
       { id: 20, role: 'SALES', custom_data: { department: 'Phòng Tài chính và Kế toán' } },
       { id: 30, role: 'SALES', custom_data: { department: 'Back Office' } }]];
@@ -99,9 +101,9 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
       };
     }
   };
-  const reports = { resolveScope: async () => ({
-    userId: finance ? 20 : 7, role: finance ? 'SALES' : 'SUPER_ADMIN', isAdmin: !finance,
-    isBackOffice: !finance, isFinance: finance
+  const reports = { resolveScope: async (user) => ({
+    userId: limitedSigner ? user.id : finance ? 20 : 7, role: finance || limitedSigner ? 'SALES' : 'SUPER_ADMIN', isAdmin: !finance && !limitedSigner,
+    isBackOffice: !finance && !limitedSigner, isFinance: finance
   }), isBackOffice: () => true, isFinanceDepartment: department => String(department).includes('Tài chính') };
   const notifications = { proposalCode: () => 'TEST', getUserName: async () => 'Same Signer', statusMessage: () => 'mock', create: async value => notices.push(value), statusTitle: () => 'mock' };
   const lifecycle = {
@@ -141,12 +143,14 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
       await new Promise((resolve) => setTimeout(resolve, 10));
       return { bytes: Buffer.from('snapshot') };
     } };
+  let approvals;
   const mocks = {
     '../utils/db': pool,
     './dynamicUtils': { getFieldDefinitionsByEntity: async () => [], mergeData: row => row, enrichUserFields: async row => row },
     './proposalProgressService': { getProgress: async () => ({ requests: [], activity: [] }) },
     './chargingStationService': { createFromApprovedProposal: async () => {} },
     './proposalReportService': reports,
+    './proposalApprovalService': { buildProposalFilesZip: (...args) => approvals.buildProposalFilesZip(...args) },
     './proposalGradingService': { parseCustomData: (value) => value || {}, toFileSummaries: () => [] },
     './proposalReviewService': { resolveRoleKey: () => null },
     './proposalReportDocumentService': { getSigningDocuments: async () => documents, listDocuments: async () => documents },
@@ -163,9 +167,34 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     '../controllers/fileController': { canAccessFile: async () => true }
   };
   const signatures = await loadService('proposalSignatureService.js', mocks);
-  const approvals = await loadService('proposalApprovalService.js', { ...mocks, './proposalSignatureService': signatures });
+  approvals = await loadService('proposalApprovalService.js', { ...mocks, './proposalSignatureService': signatures });
   return { signatures, approvals, proposal, configs, documents, notices, chairmanFiles, snapshots, signedDocuments, maximumMutations: () => maximumMutations };
 };
+
+test('signing viewer can download all proposal files, including unassigned documents; outsider is denied', async (t) => {
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'proposal-zip-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, '101.pdf'), 'first document');
+  await fs.writeFile(path.join(root, '102.pdf'), 'second document');
+  const fixture = await makeHarness({ root, limitedSigner: true });
+  fixture.proposal.custom_data = { attachment: [{ id: 102 }] };
+  const signer = { id: 8, role: 'SALES' };
+  assert.equal((await fixture.signatures.getDetail({ user: signer, id: 501 })).documents.length, 1);
+  const result = await fixture.signatures.downloadAllProposalFiles({ user: signer, id: 501 });
+  const zip = await JSZip.loadAsync(result.buffer);
+  assert.equal(await zip.file('source-11.pdf').async('string'), 'first document');
+  assert.equal(await zip.file('source-12.pdf').async('string'), 'second document');
+  fixture.documents[1].signing_file.original_name = 'source-11.pdf';
+  const duplicateZip = await JSZip.loadAsync((await fixture.signatures.downloadAllProposalFiles({ user: signer, id: 501 })).buffer);
+  assert.equal(await duplicateZip.file('source-11.pdf').async('string'), 'first document');
+  assert.equal(await duplicateZip.file('source-11_102.pdf').async('string'), 'second document');
+  fixture.proposal.custom_data.attachment.push({ id: 999 });
+  await assert.rejects(fixture.signatures.downloadAllProposalFiles({ user: signer, id: 501 }), { statusCode: 404, message: 'Không tìm thấy file #999 của đề xuất' });
+  fixture.proposal.custom_data.attachment.pop();
+  await assert.rejects(fixture.signatures.downloadAllProposalFiles({ user: { id: 9, role: 'SALES' }, id: 501 }), { statusCode: 403 });
+  fixture.proposal.status = 'CANCELLED';
+  await assert.rejects(fixture.signatures.downloadAllProposalFiles({ user: signer, id: 501 }), { statusCode: 400 });
+});
 
 test('Finance reads all completed documents without being a signer but cannot read pending unrelated proposals', async () => {
   const fixture = await makeHarness({ finance: true });

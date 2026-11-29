@@ -184,7 +184,7 @@ exports.transitionSignedApprovalWithinTransaction = async (connection, id, ctx =
   const actorName = actors[0]?.full_name || 'Hệ thống';
   const code = notificationService.proposalCode(proposal.custom_data, id);
   await connection.query(`UPDATE station_proposals SET status='APPROVED',reject_reason=NULL,
-    reviewed_by=?,reviewed_at=NOW(),updated_at=NOW(),supplement_deadline_at=NULL,
+    reviewed_by=?,reviewed_at=NOW(),approved_at=NOW(),updated_at=NOW(),supplement_deadline_at=NULL,
     transition_deadline_at=NULL,countdown_calendar_id=NULL,info_completed_at=NULL WHERE id=?`, [ctx.actorId, id]);
   await exports.logActivity({ proposalId: id, action: 'status_change', fromStatus: proposal.status,
     toStatus: 'APPROVED', actorId: ctx.actorId, actorRole: ctx.actorRole, source: 'user',
@@ -225,13 +225,13 @@ exports.transition = async (id, to, opts = {}) => {
   const {
     reason, actorId, actorRole, source = 'user', manualOverride = false, ip,
     isSuperAdmin = false, force = false, pauseAction = false, resumeAction = false, directOnStation = false,
-    signatureWithdrawal = false, expectedFromStatus, legacyEntryReadiness = false, legacyPurpose = 'create'
+    signatureWithdrawal = false, expectedFromStatus, expectedGrading, legacyEntryReadiness = false, legacyPurpose = 'create'
   } = opts;
   if (!ALL_STATUSES.includes(to)) {
     throw err('Trạng thái không hợp lệ', 400);
   }
   const [rows] = await pool.query(
-    `SELECT id, user_id, status, journey_id, custom_data, signed_file_id,
+    `SELECT id, user_id, status, journey_id, custom_data, signed_file_id, quy_hoach_score, phap_ly_score,
             supplement_deadline_at, transition_deadline_at, countdown_calendar_id, paused_from_status, paused_at
        FROM station_proposals WHERE id = ?`,
     [id]
@@ -243,6 +243,12 @@ exports.transition = async (id, to, opts = {}) => {
   const from = proposal.status;
   if (expectedFromStatus !== undefined && from !== expectedFromStatus) {
     throw err('Trạng thái đề xuất vừa được thay đổi; hãy tải lại danh sách', 409);
+  }
+  if (expectedGrading && (
+    (proposal.quy_hoach_score ?? null) !== expectedGrading.quyHoachScore
+    || (proposal.phap_ly_score ?? null) !== expectedGrading.phapLyScore
+  )) {
+    throw err('Điểm chấm vừa được thay đổi; hãy tải lại danh sách', 409);
   }
   const isSignatureWithdrawal = signatureWithdrawal === true && from === 'SIGNATURE_PENDING'
     && to === 'PROPOSAL_REPORT_REVIEWING' && source === 'user';
@@ -510,14 +516,16 @@ exports.transition = async (id, to, opts = {}) => {
        SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW(), updated_at = NOW(),
            supplement_deadline_at = ?, transition_deadline_at = ?, countdown_calendar_id = ?,
            info_completed_at = NULL,
+           approved_at = CASE WHEN ? = 'APPROVED' THEN NOW() ELSE approved_at END,
            signature_completed_at = CASE WHEN ? = 'SIGNATURE_PENDING' THEN NULL ELSE signature_completed_at END,
            paused_from_status = CASE WHEN ? = 1 THEN NULL ELSE paused_from_status END,
            paused_at = CASE WHEN ? = 1 THEN NULL ELSE paused_at END
-       WHERE id = ? AND status = ?`,
+       WHERE id = ? AND status = ?${expectedGrading ? ' AND quy_hoach_score <=> ? AND phap_ly_score <=> ?' : ''}`,
         [
           to, rejectReasonValue, actorId || null,
           deadlines.supplement, deadlines.transition, deadlines.calendarId,
-          to, isPausedCancellation ? 1 : 0, isPausedCancellation ? 1 : 0, id, from
+          to, to, isPausedCancellation ? 1 : 0, isPausedCancellation ? 1 : 0, id, from,
+          ...(expectedGrading ? [expectedGrading.quyHoachScore, expectedGrading.phapLyScore] : [])
         ]
       );
       if (updateResult.affectedRows !== 1) {
@@ -1612,7 +1620,7 @@ exports.setInfoCompleted = async (id, completed, opts = {}) => {
   try {
     const proposalRequestService = require('./proposalRequestService');
     if (completed) {
-      await proposalRequestService.closeRequests(id, ['UPDATE_INFO', 'SUPPLEMENT'], { resolvedBy: actorId || null });
+      await proposalRequestService.closeRequests(id, ['UPDATE_INFO', 'SUPPLEMENT'], { resolvedBy: actorId || null, exceptGradingSupplements: true });
     } else if (Number(actorId) !== Number(proposal.user_id)) {
       await proposalRequestService.createRequest({
         proposalId: id,

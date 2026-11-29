@@ -183,7 +183,11 @@ const ProposalRequestsTab = ({ token }) => {
     setCompleteSaving(true);
     setCompleteError('');
     try {
-      const res = await proposalRequestService.complete(completeDialog.row.id, { resolution_note: resolutionNote }, token);
+      const res = await proposalRequestService.complete(completeDialog.row.id, {
+        resolution_note: resolutionNote,
+        expected_version: completeDialog.row.grading_supplement_parts != null
+          ? completeDialog.row.grading_supplement_version : undefined
+      }, token);
       if (!res?.success) throw new Error(res?.message || 'Không đánh dấu được yêu cầu');
       setCompleteDialog({ open: false, row: null });
       await load();
@@ -193,7 +197,12 @@ const ProposalRequestsTab = ({ token }) => {
         setToastMessage(res.message || 'Đã đánh dấu yêu cầu hoàn thành');
       }
     } catch (e) {
-      setCompleteError(e?.message || 'Không đánh dấu được yêu cầu');
+      if (completeDialog.row.grading_supplement_parts != null) {
+        await load();
+        setCompleteError(`${e?.message || 'Không đánh dấu được yêu cầu'}. Vui lòng đóng hộp thoại, xem lại yêu cầu và mở lại.`);
+      } else {
+        setCompleteError(e?.message || 'Không đánh dấu được yêu cầu');
+      }
     } finally {
       setCompleteSaving(false);
     }
@@ -239,7 +248,12 @@ const ProposalRequestsTab = ({ token }) => {
         <div className="whitespace-pre-wrap break-words">{value || '-'}</div>
       </div>
     ),
-    requested_by_name: (row, value) => (
+    requested_by_name: (row, value) => row.grading_supplement_parts ? (
+      <span>{[
+        row.grading_supplement_parts.QH && 'Quy hoạch',
+        row.grading_supplement_parts.PL && 'Back Office'
+      ].filter(Boolean).join(', ')}</span>
+    ) : (
       row.requested_by ? <ProposalPersonLink id={row.requested_by} name={value} /> : <span>Hệ thống</span>
     ),
     previous_status: (row, value) => <ProposalStatusBadge value={value} />,

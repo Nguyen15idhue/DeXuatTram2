@@ -29,6 +29,7 @@ const profiles = [
   profile(8, 'CTV', ''),
   profile(9, 'NPP', ''),
   profile(10, 'ADMIN', 'Phòng Công nghệ và Quy hoạch'),
+  profile(11, 'SALES', 'Back Office'),
   { ...profile(20, 'CTV', 'Trung tâm KD miền Bắc'), parent_id: 5 },
   profile(100, 'SALES', 'Trung tâm KD miền Nam')
 ];
@@ -86,10 +87,32 @@ test.after(async () => {
 });
 
 test('ADMIN professional roles come from the department/title, not the administrator label', () => {
-  for (const [id, expected] of [[2, null], [3, 'PL'], [4, 'GDTTKD'], [6, null], [7, 'TGD'], [10, 'QH']]) {
+  for (const [id, expected] of [[2, null], [3, null], [4, 'GDTTKD'], [6, 'PL'], [7, 'TGD'], [10, 'QH'], [11, 'PL']]) {
     const user = profiles.find((item) => item.id === id);
     assert.equal(review.resolveRoleKey({ role: user.role, department: user.custom_data.department, chucVu: user.custom_data.chuc_vu }), expected);
   }
+});
+
+test('Back Office receives legal grading tasks while Strategy cannot grade legal', async t => {
+  t.mock.method(pool, 'getConnection', async () => ({
+    beginTransaction: async () => {}, rollback: async () => {}, release: () => {},
+    query: (...args) => pool.query(...args)
+  }));
+  assert.equal(grading.resolveGradingRole('Phòng Chiến lược KD'), null);
+  assert.equal(grading.resolveGradingRole('Back Office'), 'PL');
+  assert.equal(grading.resolveGradingRole('BackOffice'), 'PL');
+  const recipients = require('../src/services/proposalStepRecipients');
+  const tasks = await recipients.resolveGradingTasks('GRADING', {
+    ...proposal, status: 'GRADING', quy_hoach_score: 2, phap_ly_score: null,
+    custom_data: { legal_document: [1], dkkd_cccd_hkd: [2] }
+  });
+  const eligible = tasks.find(task => task.department === 'PL').userIds;
+  assert.ok(eligible.includes(6));
+  assert.ok(eligible.includes(11));
+  assert.ok(!eligible.includes(3));
+  await assert.rejects(() => grading.updateGrading({
+    id: 101, userId: 3, userRole: 'ADMIN', payload: { phap_ly_score: 2 }
+  }), { statusCode: 403 });
 });
 
 test('unrelated Setup/Strategy ADMIN cannot request regrade, submit to TGD, cancel at review or write another report', async () => {
@@ -236,7 +259,7 @@ test('review detail permissions keep ADMIN read-all while restricting actions to
 test('specialist notifications target only professional handlers or legitimate report owners', async () => {
   const recipients = require('../src/services/proposalStepRecipients');
   assert.deepEqual(await recipients.resolveStepRecipients('DESIGNING', proposal), [1, 10]);
-  assert.deepEqual(await recipients.resolveStepRecipients('PROPOSAL_REPORT_REVIEWING', proposal), [1, 6]);
+  assert.deepEqual(await recipients.resolveStepRecipients('PROPOSAL_REPORT_REVIEWING', proposal), [1, 6, 11]);
   const reportRecipients = await recipients.resolveStepRecipients('PROPOSAL_REPORT_CREATING', proposal);
   assert.equal(reportRecipients.includes(2), false);
   assert.equal(reportRecipients.includes(3), false);

@@ -37,3 +37,25 @@ exports.convert = respond(async req => {
     initializeLegacy: false, ...(rows[0]?.is_current ? {} : { ids: [Number(req.params.documentId)] })
   });
 });
+
+exports.add = respond(async req => {
+  await documents.addDocuments({
+    proposalId: req.params.id, files: req.body?.files, user: req.user, ip: req.ip
+  });
+  return documents.listDocuments(req.params.id, { initializeLegacy: false });
+});
+
+exports.replace = respond(async req => {
+  await documents.replaceDocument({
+    proposalId: req.params.id, documentId: req.params.documentId,
+    files: req.body?.files, user: req.user, ip: req.ip
+  });
+  return documents.listDocuments(req.params.id, { initializeLegacy: false });
+});
+
+exports.remove = respond(async req => {
+  await documents.deleteDocument({
+    proposalId: req.params.id, documentId: req.params.documentId, user: req.user, ip: req.ip
+  });
+  return documents.listDocuments(req.params.id, { initializeLegacy: false });
+});

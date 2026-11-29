@@ -9,9 +9,17 @@ const reportGeneration = require('../src/services/proposalReportGenerationServic
 test('2+2 advances like scores of at least five, without bypassing open regrading or review permissions', async t => {
   let proposal;
   let openRequests;
+  let pendingSupplements = [];
+  t.mock.method(pool, 'getConnection', async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: (...args) => pool.query(...args)
+  }));
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (sql.includes('FROM station_proposals WHERE id = ?') && sql.includes('SELECT id,')) return [[{ ...proposal }]];
-    if (sql.includes("request_type = 'SUPPLEMENT'")) return [[{ n: 0 }]];
+    if (sql.includes("request_type = 'SUPPLEMENT'")) return [[...pendingSupplements]];
     if (sql.includes('SELECT id, target_department, target_title, description')) return [[...openRequests]];
     if (sql.includes("SELECT COUNT(*) AS n FROM proposal_requests")) return [[{ n: openRequests.length }]];
     if (sql.includes("UPDATE proposal_requests SET status = 'DONE'")) {
@@ -22,6 +30,16 @@ test('2+2 advances like scores of at least five, without bypassing open regradin
     if (sql.includes('SELECT id FROM proposal_requests')) return [[]];
     if (sql.includes('UPDATE station_proposals')) {
       if (sql.includes('SET status = ?')) proposal.status = params[0];
+      else if (sql.includes('quy_hoach_score = ?') || sql.includes('phap_ly_score = ?')) {
+        const assignments = sql.split(' SET ')[1].split(' WHERE ')[0].split(',');
+        let index = 0;
+        for (const assignment of assignments) {
+          if (!assignment.includes('?')) continue;
+          if (assignment.includes('quy_hoach_score = ?')) proposal.quy_hoach_score = params[index];
+          if (assignment.includes('phap_ly_score = ?')) proposal.phap_ly_score = params[index];
+          index++;
+        }
+      }
       return [{ affectedRows: 1 }];
     }
     throw new Error(`Unexpected query: ${sql}`);
@@ -41,6 +59,7 @@ test('2+2 advances like scores of at least five, without bypassing open regradin
     proposal = { id: 42, status, quy_hoach_score: qh, phap_ly_score: pl,
       review_level: status === 'RE_GRADING' ? 2 : 1, custom_data: custom };
     openRequests = pending;
+    pendingSupplements = [];
   };
   const update = payload => grading.updateGrading({ id: 42, userId: 1, userRole: 'SUPER_ADMIN', payload });
 
@@ -76,6 +95,21 @@ test('2+2 advances like scores of at least five, without bypassing open regradin
   assert.equal((await update({ phap_ly_score: 3 })).status, 'DESIGNING');
   setup('GRADING', 0, 2);
   assert.equal((await update({ phap_ly_score: 2 })).status, 'CANCELLED');
+
+  setup('GRADING', null, null);
+  pendingSupplements = [{ grading_supplement_parts: JSON.stringify({ QH: { reason: 'Ảnh' } }) }];
+  await assert.rejects(() => update({ quy_hoach_score: 2 }), { statusCode: 400 });
+  assert.equal((await update({ phap_ly_score: 2 })).status, 'GRADING');
+
+  setup('GDTTKD_EVALUATING', null, null);
+  pendingSupplements = [{ grading_supplement_parts: JSON.stringify({ PL: { reason: 'Hồ sơ' } }) }];
+  await assert.rejects(() => update({ phap_ly_score: 2 }), { statusCode: 400 });
+  assert.equal((await update({ quy_hoach_score: 2 })).status, 'GDTTKD_EVALUATING');
+
+  setup('GRADING', null, null);
+  pendingSupplements = [{ grading_supplement_parts: null }];
+  await assert.rejects(() => update({ quy_hoach_score: 2 }), { statusCode: 400 });
+  await assert.rejects(() => update({ phap_ly_score: 2 }), { statusCode: 400 });
 
   setup('GDTTKD_EVALUATING', 2, 2, direct);
   await assert.rejects(lifecycle.transition(42, 'PROPOSAL_REPORT_CREATING', { source: 'user' }), { statusCode: 400 });

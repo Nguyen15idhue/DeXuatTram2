@@ -82,21 +82,82 @@ const initializeDocuments = async (proposalId) => {
   } finally { connection.release(); }
 };
 
+const REVIEW_STATUS = 'PROPOSAL_REPORT_REVIEWING';
+const isReviewManager = (scope) => scope.role === 'SUPER_ADMIN' || scope.isBackOffice;
+
 const assertAccess = async (proposalId, user, { write = false, preparing = false } = {}) => {
   const reports = require('./proposalReportService');
   const proposal = await loadProposal(proposalId);
   const scope = await reports.resolveScope(user);
+  const managerAtReview = proposal.status === REVIEW_STATUS && isReviewManager(scope);
   if (preparing || (write && EDIT_STATUSES.includes(proposal.status))) {
-    if (!EDIT_STATUSES.includes(proposal.status)) throw error('Chỉ chuẩn bị tài liệu trong bước lập tờ trình', 409);
+    if (!EDIT_STATUSES.includes(proposal.status) && !(preparing && managerAtReview)) {
+      throw error('Chỉ chuẩn bị tài liệu trong bước lập tờ trình', 409);
+    }
     if (!await reports.canUploadReport(scope, proposal)) throw error('Bạn không có quyền cập nhật tờ trình này', 403);
   } else {
     await reports.assertReportReadAccess(user, proposalId);
-    if (write && !(scope.role === 'SUPER_ADMIN' || scope.isBackOffice)) throw error('Chỉ SUPER_ADMIN hoặc Back Office được chuyển PDF ở bước duyệt', 403);
+    if (write && !isReviewManager(scope)) throw error('Chỉ SUPER_ADMIN hoặc Back Office được chuyển PDF ở bước duyệt', 403);
   }
-  if (write && ![...EDIT_STATUSES, 'PROPOSAL_REPORT_REVIEWING'].includes(proposal.status)) {
+  if (write && ![...EDIT_STATUSES, REVIEW_STATUS].includes(proposal.status)) {
     throw error('Chỉ được chuyển PDF khi lập hoặc duyệt BCĐX, trước cấu hình ký', 409);
   }
   return proposal;
+};
+
+const assertManageAccess = async (proposalId, user) => {
+  const reports = require('./proposalReportService');
+  const proposal = await loadProposal(proposalId);
+  const scope = await reports.resolveScope(user);
+  if (!isReviewManager(scope)) {
+    throw error('Chỉ SUPER_ADMIN hoặc Back Office được thay đổi tài liệu BCĐX', 403);
+  }
+  if (![...EDIT_STATUSES, REVIEW_STATUS].includes(proposal.status)) {
+    throw error('Chỉ được thay đổi tài liệu BCĐX khi lập hoặc duyệt BCĐX, trước khi cấu hình ký', 409);
+  }
+  return { proposal, scope };
+};
+
+const validateReportFile = async (id, user, ip) => {
+  const data = await fileService.getFilePath(id);
+  if (!data) throw error('File BCĐX không tồn tại', 404);
+  const allowed = await require('../controllers/fileController').canAccessFile(data.file, { user, ip });
+  if (!allowed) throw error('Bạn không có quyền sử dụng file BCĐX này', 403);
+  const ext = path.extname(data.file.original_name || '').toLowerCase();
+  const mime = data.file.mime_type;
+  if (!((ext === '.pdf' && mime === 'application/pdf')
+    || (ext === '.docx' && mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    || (ext === '.doc' && mime === 'application/msword'))) throw error('BCĐX chỉ nhận Word hoặc PDF');
+  if (Number(data.file.size) > 20 * 1024 * 1024) throw error('File BCĐX vượt quá 20 MB');
+  const isPdf = mime === 'application/pdf';
+  if (isPdf) {
+    try {
+      const pdf = await PDFDocument.load(await fs.readFile(data.filePath));
+      if (!pdf.getPageCount()) throw error('File PDF không có trang');
+    } catch (cause) {
+      console.error('[ReportDocument] Invalid PDF:', cause);
+      throw error('File PDF không hợp lệ, không có trang hoặc có mật khẩu. Vui lòng tải file PDF đọc được.');
+    }
+  }
+  return { file: data.file, isPdf };
+};
+
+const syncProposalReportFiles = async (proposalId, executor = pool) => {
+  const [rows] = await executor.query(
+    'SELECT source_file_id, signing_file_id FROM proposal_report_documents WHERE proposal_id=? AND is_current=1 ORDER BY id',
+    [proposalId]
+  );
+  const ids = [...new Set(rows.flatMap(row => [row.source_file_id, row.signing_file_id]).filter(Boolean))];
+  const [files] = ids.length
+    ? await executor.query('SELECT id,original_name,mime_type,size FROM files WHERE id IN (?)', [ids])
+    : [[]];
+  const byId = new Map(files.map(file => [Number(file.id), summary(file)]));
+  const [proposalRows] = await executor.query('SELECT custom_data FROM station_proposals WHERE id=?', [proposalId]);
+  if (!proposalRows.length) return;
+  const custom = parse(proposalRows[0].custom_data);
+  custom.file_bc_dx = rows.map(row => byId.get(Number(row.signing_file_id))).filter(Boolean);
+  custom.file_bc_dx_sources = rows.map(row => byId.get(Number(row.source_file_id))).filter(Boolean);
+  await executor.query('UPDATE station_proposals SET custom_data=? WHERE id=?', [JSON.stringify(custom), proposalId]);
 };
 
 const prepareDocuments = async ({ proposalId, files, user, ip }) => {
@@ -107,26 +168,7 @@ const prepareDocuments = async ({ proposalId, files, user, ip }) => {
   }
   const documents = [];
   for (const id of ids) {
-    const data = await fileService.getFilePath(id);
-    if (!data) throw error('File BCĐX không tồn tại', 404);
-    const allowed = await require('../controllers/fileController').canAccessFile(data.file, { user, ip });
-    if (!allowed) throw error('Bạn không có quyền sử dụng file BCĐX này', 403);
-    const ext = path.extname(data.file.original_name || '').toLowerCase();
-    const mime = data.file.mime_type;
-    if (!((ext === '.pdf' && mime === 'application/pdf')
-      || (ext === '.docx' && mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      || (ext === '.doc' && mime === 'application/msword'))) throw error('BCĐX chỉ nhận Word hoặc PDF');
-    if (Number(data.file.size) > 20 * 1024 * 1024) throw error('File BCĐX vượt quá 20 MB');
-    const isPdf = mime === 'application/pdf';
-    if (isPdf) {
-      try {
-        const pdf = await PDFDocument.load(await fs.readFile(data.filePath));
-        if (!pdf.getPageCount()) throw error('File PDF không có trang');
-      } catch (cause) {
-        console.error('[ReportDocument] Invalid PDF:', cause);
-        throw error('File PDF không hợp lệ, không có trang hoặc có mật khẩu. Vui lòng tải file PDF đọc được.');
-      }
-    }
+    const { isPdf } = await validateReportFile(id, user, ip);
     await pool.query(
       `INSERT INTO proposal_report_documents
         (proposal_id,source_file_id,pdf_file_id,signing_file_id,conversion_status,created_by)
@@ -249,8 +291,140 @@ const activateDocuments = async (proposalId, documents, executor = pool) => {
   await executor.query("UPDATE proposal_signature_configs SET status='CANCELLED' WHERE proposal_id=? AND status<>'CANCELLED'", [proposalId]);
 };
 
+const assertDocumentManageable = async (connection, proposalId, documentId) => {
+  const [rows] = await connection.query(
+    'SELECT * FROM proposal_report_documents WHERE id=? AND proposal_id=? AND is_current=1 FOR UPDATE',
+    [documentId, proposalId]
+  );
+  if (!rows.length) throw error('Không tìm thấy tài liệu BCĐX', 404);
+  const document = rows[0];
+  const [configs] = await connection.query(
+    "SELECT id FROM proposal_signature_configs WHERE proposal_id=? AND status<>'CANCELLED' AND (document_id=? OR file_id=?)",
+    [proposalId, document.id, document.signing_file_id]
+  );
+  if (configs.length || document.signed_file_id) {
+    throw error('Phải thu hồi cấu hình ký trước khi thay đổi tài liệu; tài liệu đã ký không được thay thế hoặc xóa', 409);
+  }
+  return document;
+};
+
+const insertReportDocument = async (executor, { proposalId, fileId, isPdf, userId }) => {
+  await executor.query(
+    `INSERT INTO proposal_report_documents
+      (proposal_id,source_file_id,pdf_file_id,signing_file_id,conversion_status,is_current,created_by)
+      VALUES (?,?,?,?,?,1,?)
+      ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id),is_current=1`,
+    [proposalId, fileId, isPdf ? fileId : null, fileId, isPdf ? 'READY' : 'PENDING', userId]
+  );
+  const [rows] = await executor.query(
+    'SELECT id FROM proposal_report_documents WHERE proposal_id=? AND source_file_id=?',
+    [proposalId, fileId]
+  );
+  return rows[0].id;
+};
+
+const logDocumentChange = async ({ proposalId, action, user, ip, oldName, newName }) => {
+  try {
+    await require('./proposalLifecycle').logActivity({
+      proposalId, action, actorId: user?.id || null, actorRole: user?.role || null, source: 'user', ip,
+      changedFields: {
+        report_document: { label: 'Tài liệu BCĐX', old: oldName || '', new: newName || '' }
+      }
+    });
+  } catch (cause) {
+    console.error('[ReportDocument] Failed to log document change:', cause);
+  }
+};
+
+const addDocuments = async ({ proposalId, files, user, ip }) => {
+  await assertManageAccess(proposalId, user);
+  const ids = fileIds(files);
+  if (!ids.length || ids.length > 10 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw error('Chọn từ 1 đến 10 file BCĐX hợp lệ');
+  }
+  const created = [];
+  const names = [];
+  for (const id of ids) {
+    const { file, isPdf } = await validateReportFile(id, user, ip);
+    created.push(await insertReportDocument(pool, { proposalId, fileId: id, isPdf, userId: user.id }));
+    names.push(file.original_name || String(id));
+  }
+  await syncProposalReportFiles(proposalId);
+  for (const document of await listDocuments(proposalId, { initializeLegacy: false, ids: created })) {
+    if (document.conversion_status === 'READY') continue;
+    try {
+      await convertDocument({ proposalId, documentId: document.id, user, ip });
+    } catch (cause) {
+      console.error('[ReportDocument] Add conversion failed:', cause);
+    }
+  }
+  await logDocumentChange({ proposalId, action: 'report_document_added', user, ip, oldName: '', newName: names.join(', ') });
+  return listDocuments(proposalId, { initializeLegacy: false, ids: created });
+};
+
+const deleteDocument = async ({ proposalId, documentId, user, ip }) => {
+  await assertManageAccess(proposalId, user);
+  const connection = await pool.getConnection();
+  let oldName = '';
+  try {
+    await connection.beginTransaction();
+    await loadProposal(proposalId, connection, true);
+    const document = await assertDocumentManageable(connection, proposalId, documentId);
+    const [fileRows] = await connection.query('SELECT original_name FROM files WHERE id=?', [document.source_file_id]);
+    oldName = fileRows[0]?.original_name || String(document.source_file_id);
+    await connection.query('UPDATE proposal_report_documents SET is_current=0 WHERE id=?', [documentId]);
+    await syncProposalReportFiles(proposalId, connection);
+    await connection.commit();
+  } catch (err) {
+    await connection.rollback();
+    throw err;
+  } finally { connection.release(); }
+  await logDocumentChange({ proposalId, action: 'report_document_deleted', user, ip, oldName, newName: '' });
+};
+
+const replaceDocument = async ({ proposalId, documentId, files, user, ip }) => {
+  await assertManageAccess(proposalId, user);
+  const ids = fileIds(files);
+  if (ids.length !== 1 || !Number.isSafeInteger(ids[0]) || ids[0] <= 0) {
+    throw error('Chọn đúng 1 file BCĐX thay thế');
+  }
+  const fileId = ids[0];
+  const { file, isPdf } = await validateReportFile(fileId, user, ip);
+  const connection = await pool.getConnection();
+  let newDocumentId;
+  let oldName = '';
+  try {
+    await connection.beginTransaction();
+    await loadProposal(proposalId, connection, true);
+    const document = await assertDocumentManageable(connection, proposalId, documentId);
+    const [fileRows] = await connection.query('SELECT original_name FROM files WHERE id=?', [document.source_file_id]);
+    oldName = fileRows[0]?.original_name || String(document.source_file_id);
+    await connection.query('UPDATE proposal_report_documents SET is_current=0 WHERE id=?', [documentId]);
+    newDocumentId = await insertReportDocument(connection, { proposalId, fileId, isPdf, userId: user.id });
+    await syncProposalReportFiles(proposalId, connection);
+    await connection.commit();
+  } catch (err) {
+    await connection.rollback();
+    throw err;
+  } finally { connection.release(); }
+
+  if (!isPdf) {
+    try {
+      await convertDocument({ proposalId, documentId: newDocumentId, user, ip });
+    } catch (cause) {
+      console.error('[ReportDocument] Replace conversion failed:', cause);
+    }
+  }
+  await logDocumentChange({
+    proposalId, action: 'report_document_replaced', user, ip,
+    oldName, newName: file.original_name || String(fileId)
+  });
+  return listDocuments(proposalId, { initializeLegacy: false, ids: [newDocumentId] });
+};
+
 module.exports = {
   listDocuments, getSigningDocuments: listDocuments, prepareDocuments, convertDocument,
   activateDocuments, assertAccess,
+  addDocuments, deleteDocument, replaceDocument,
   convertInBackground: (input) => convertDocument({ ...input, background: true }),
 };

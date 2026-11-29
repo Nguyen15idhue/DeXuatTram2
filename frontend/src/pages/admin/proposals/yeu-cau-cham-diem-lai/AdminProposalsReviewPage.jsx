@@ -37,7 +37,7 @@ const AdminProposalsReviewPage = () => {
         <PageHeader title="Yêu cầu chấm điểm lại" />
         <div className="alert alert-warning text-sm">
           Tài khoản của bạn không thuộc cấp xem xét (GĐTTKD, Phòng Quy hoạch,
-          Phòng Pháp lý hoặc Tổng giám đốc).
+          Back Office hoặc Tổng giám đốc).
         </div>
       </div>
     );

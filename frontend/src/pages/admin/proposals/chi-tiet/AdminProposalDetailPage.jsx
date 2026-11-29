@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../../../contexts/AuthContext";
 import {
+  api,
   adminProposalService,
   fieldDefinitionService,
   proposalSignatureService,
@@ -252,13 +253,13 @@ const FileChips = ({ files, emptyText, onView }) => {
           onClick={() =>
             onView({
               id: file.id,
-              original_name: file.name,
+              original_name: file.original_name || file.name,
               mime_type: file.mime_type,
             })
           }
         >
           <Paperclip size={12} />
-          {file.name || `File #${file.id}`}
+          {file.original_name || file.name || `File #${file.id}`}
         </button>
       ))}
     </div>
@@ -281,6 +282,7 @@ const AdminProposalDetailPage = () => {
   const [signatureDetail, setSignatureDetail] = useState(null);
   const [signatureLoading, setSignatureLoading] = useState(false);
   const [signatureError, setSignatureError] = useState("");
+  const [signedFileError, setSignedFileError] = useState("");
   const [viewing, setViewing] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [extendOpen, setExtendOpen] = useState(false);
@@ -433,16 +435,35 @@ const AdminProposalDetailPage = () => {
       setSignatureDetail(null);
       setSignatureLoading(false);
       setSignatureError("");
+      setSignedFileError("");
       return undefined;
     }
     let cancelled = false;
     setSignatureDetail(null);
     setSignatureLoading(true);
     setSignatureError("");
+    setSignedFileError("");
     proposalSignatureService
       .getDetail(recordId, token)
-      .then((res) => {
-        if (!cancelled) setSignatureDetail(res?.data || null);
+      .then(async (res) => {
+        if (!res?.success || !res.data) {
+          throw new Error(res?.message || "Không tải được thông tin trình ký");
+        }
+        const detail = res.data;
+        if (!cancelled) setSignatureDetail(detail);
+        if (detail.signed_file_id && !detail.chairman_files?.length) {
+          try {
+            const fileResponse = await api.getWithAuth(`/files/${detail.signed_file_id}`, token);
+            if (!fileResponse?.success || !fileResponse.data) {
+              throw new Error(fileResponse?.message || "Không tải được thông tin file BCĐX đã ký");
+            }
+            if (!cancelled) {
+              setSignatureDetail({ ...detail, chairman_files: [fileResponse.data] });
+            }
+          } catch (err) {
+            if (!cancelled) setSignedFileError(err?.message || "Không tải được thông tin file BCĐX đã ký");
+          }
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -798,18 +819,16 @@ const AdminProposalDetailPage = () => {
                   </ul>
                 )}
 
-                {signatureDetail.signed_file_id && (
+                {signedFileError && (
+                  <div className="alert alert-error text-sm">{signedFileError}</div>
+                )}
+                {signatureDetail.chairman_files?.length > 0 && (
                   <div className="pt-1">
                     <p className="text-xs text-base-content/60 mb-1">
                       File BCĐX đã ký
                     </p>
                     <FileChips
-                      files={[
-                        {
-                          id: signatureDetail.signed_file_id,
-                          name: "BCĐX đã ký",
-                        },
-                      ]}
+                      files={signatureDetail.chairman_files}
                       onView={setViewing}
                     />
                   </div>

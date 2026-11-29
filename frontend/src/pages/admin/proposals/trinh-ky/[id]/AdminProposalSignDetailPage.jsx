@@ -98,6 +98,7 @@ const AdminProposalSignDetailPage = () => {
   const [error, setError] = useState("");
   const [signing, setSigning] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
   const [noSignature, setNoSignature] = useState(false);
   const [reworkModal, setReworkModal] = useState(false);
   const [reworkReason, setReworkReason] = useState("");
@@ -222,6 +223,25 @@ const AdminProposalSignDetailPage = () => {
     }
   };
 
+  const handleDownloadAll = async () => {
+    setDownloadingAll(true);
+    try {
+      const { blob, filename } = await proposalSignatureService.downloadAllFiles(id, token);
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    } catch (err) {
+      setToast({ message: err?.message || "Không tải được toàn bộ file", type: "error" });
+    } finally {
+      setDownloadingAll(false);
+    }
+  };
+
   const openRework = () => {
     setReworkConfirm(false);
     setReworkModal(true);
@@ -336,8 +356,17 @@ const AdminProposalSignDetailPage = () => {
       <PageHeader
         title="Chi tiết trình ký"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <ProposalLocationMapButton proposal={detail} />
+            <button
+              type="button"
+              className="btn btn-outline btn-primary btn-sm gap-1"
+              onClick={handleDownloadAll}
+              disabled={downloadingAll}
+            >
+              <Download size={16} />
+              {downloadingAll ? "Đang tải…" : "Tải toàn bộ file (ZIP)"}
+            </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm gap-1"

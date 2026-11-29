@@ -752,11 +752,7 @@ exports.detectSignatureAnchors = async ({ user, id, documentId } = {}) => {
   return { ...(await detectAnchorsForPdf(proposal, context, pdfBuffer)), document_id: document.id };
 };
 
-exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
-  const scope = await proposalReportService.resolveScope(user);
-  assertApprovalAccess(scope);
-  const proposal = await loadProposal(id);
-
+const buildProposalFilesZip = async (proposal) => {
   const fileIds = new Set();
   const documents = await proposalReportDocumentService.listDocuments(proposal.id);
   for (const document of documents || []) {
@@ -783,19 +779,37 @@ exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
 
   const JSZip = require('jszip');
   const zip = new JSZip();
+  const names = new Set();
   let count = 0;
   for (const fileId of fileIds) {
     const located = await require('./fileService').getFilePath(fileId);
-    if (!located) continue;
+    if (!located) throw err(`Không tìm thấy file #${fileId} của đề xuất`, 404);
     const data = await require('fs/promises').readFile(located.filePath);
-    const baseName = located.file.original_name || `file_${fileId}`;
-    zip.file(baseName, data);
+    const baseName = path.basename(String(located.file.original_name || `file_${fileId}`).replace(/\\/g, '/'));
+    const parsedName = path.parse(baseName);
+    let zipName = baseName;
+    let suffix = 0;
+    while (names.has(zipName)) {
+      suffix += 1;
+      zipName = `${parsedName.name}_${fileId}${suffix > 1 ? `_${suffix}` : ''}${parsedName.ext}`;
+    }
+    names.add(zipName);
+    zip.file(zipName, data);
     count += 1;
   }
   if (count === 0) throw err('Đề xuất chưa có file nào để tải', 400);
   const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  const fileName = `BCDX_${proposal.ma_de_xuat_gen || proposal.id}_files.zip`;
+  const fileName = `BCDX_${proposal.ma_de_xuat_gen || proposal.ma_de_xuat || proposal.id}_files.zip`;
   return { buffer, fileName };
+};
+
+exports.buildProposalFilesZip = buildProposalFilesZip;
+
+exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
+  const scope = await proposalReportService.resolveScope(user);
+  assertApprovalAccess(scope);
+  const proposal = await loadProposal(id);
+  return buildProposalFilesZip(proposal);
 };
 const configureSignature = async ({ user, id, fileId, signers, documents: requestedDocuments, ip, mutationConnection } = {}) => {
   const scope = await proposalReportService.resolveScope(user);
