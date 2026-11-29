@@ -484,7 +484,7 @@ exports.transition = async (id, to, opts = {}) => {
            updated_at = NOW(), supplement_deadline_at = ?, transition_deadline_at = ?,
            countdown_calendar_id = ?, info_completed_at = NULL
          WHERE id = ? AND status = 'PENDING'`,
-        [to, rejectReasonValue, actorId || null, deadlines.supplement, deadlines.transition, deadlines.calendarId, to, id]
+        [to, rejectReasonValue, actorId || null, deadlines.supplement, deadlines.transition, deadlines.calendarId, id]
       );
       if (updateResult.affectedRows !== 1) throw err('Trạng thái đề xuất vừa được thay đổi; hãy tải lại danh sách', 409);
       await connection.query(
@@ -524,7 +524,7 @@ exports.transition = async (id, to, opts = {}) => {
         [
           to, rejectReasonValue, actorId || null,
           deadlines.supplement, deadlines.transition, deadlines.calendarId,
-          to, isPausedCancellation ? 1 : 0, isPausedCancellation ? 1 : 0, id, from,
+          to, to, isPausedCancellation ? 1 : 0, isPausedCancellation ? 1 : 0, id, from,
           ...(expectedGrading ? [expectedGrading.quyHoachScore, expectedGrading.phapLyScore] : [])
         ]
       );

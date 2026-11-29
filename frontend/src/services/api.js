@@ -623,6 +623,15 @@ export const proposalReportService = {
   convertDocument(id, documentId, token, owner = false) {
     return api.postWithAuth(owner ? `/my-proposals/${id}/report/documents/${documentId}/convert` : `/admin/proposal-reports/${id}/documents/${documentId}/convert`, {}, token);
   },
+  addDocuments(id, files, token) {
+    return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-reports/${id}/documents`, { files: files.map((file) => ({ id: file.id })) }, token));
+  },
+  replaceDocument(id, documentId, file, token) {
+    return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-reports/${id}/documents/${documentId}/replace`, { files: [{ id: file.id }] }, token));
+  },
+  deleteDocument(id, documentId, token) {
+    return runProposalTaskMutation(() => api.deleteWithAuth(`/admin/proposal-reports/${id}/documents/${documentId}`, token));
+  },
   getAll(queryString, token) {
     const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
     return api.getWithAuth(`/admin/proposal-reports${qs}`, token);

@@ -12,7 +12,7 @@ const PizZip = require('pizzip');
 const { DOMParser } = require('@xmldom/xmldom');
 
 const TIMEOUT_MS = 60000;
-const CONVERSION_VERSION = 'writer-pdf-v2';
+const CONVERSION_VERSION = 'writer-pdf-v4';
 const runFile = promisify(execFile);
 const fontHashes = new Map();
 let conversionTail = Promise.resolve();
@@ -60,6 +60,46 @@ const checkDocumentFonts = async (inputBuffer, ext) => {
   }
 };
 
+const injectCompatSettings = (inputBuffer) => {
+  let zip;
+  try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
+  if (!zip.file('word/document.xml')) return inputBuffer;
+  const compatXml = `<w:compat xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>
+    <w:doNotExpandShiftReturn/>
+  </w:compat>`;
+  const settingsEntry = zip.file('word/settings.xml');
+  let settingsXml;
+  if (settingsEntry) {
+    settingsXml = settingsEntry.asText();
+    if (!settingsXml.includes('w:compat')) {
+      settingsXml = settingsXml.replace('</w:settings>', `${compatXml}</w:settings>`);
+    }
+  } else {
+    settingsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+${compatXml}
+</w:settings>`;
+  }
+  zip.file('word/settings.xml', settingsXml);
+  try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
+};
+
+const forceFixedTableLayout = (inputBuffer) => {
+  let zip;
+  try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
+  const entry = zip.file('word/document.xml');
+  if (!entry) return inputBuffer;
+  let xml = entry.asText();
+  // Thêm tblLayout fixed + tblW dxa cho mọi w:tbl nếu chưa có.
+  // (Chỉ xử lý đơn giản: chèn tblLayout vào tblPr nếu thiếu; không tính gridCol.)
+  xml = xml.replace(/<w:tblPr(\s[^>]*)?>([\s\S]*?)<\/w:tblPr>/g, (match, attrs, inner) => {
+    if (inner.includes('w:tblLayout')) return match;
+    return `<w:tblPr${attrs || ''}>${inner}<w:tblLayout w:type="fixed"/></w:tblPr>`;
+  });
+  zip.file('word/document.xml', xml);
+  try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
+};
 const performConversion = async (inputBuffer, inputExt = '.docx') => {
   const ext = inputExt.toLowerCase().startsWith('.') ? inputExt.toLowerCase() : '.' + inputExt.toLowerCase();
   if (!['.doc', '.docx'].includes(ext)) throw new Error('Chỉ chuyển đổi Word DOC/DOCX sang PDF');
@@ -73,7 +113,12 @@ const performConversion = async (inputBuffer, inputExt = '.docx') => {
 
   try {
     const fontWarnings = await checkDocumentFonts(inputBuffer, ext);
-    fs.writeFileSync(inPath, inputBuffer);
+  let bufferToWrite = inputBuffer;
+  if (ext === '.docx') {
+    bufferToWrite = injectCompatSettings(inputBuffer);
+    bufferToWrite = forceFixedTableLayout(bufferToWrite);
+  }
+  fs.writeFileSync(inPath, bufferToWrite);
 
     await new Promise((resolve, reject) => {
       execFile(

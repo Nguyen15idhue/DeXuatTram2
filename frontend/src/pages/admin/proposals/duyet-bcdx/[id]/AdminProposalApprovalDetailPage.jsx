@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -7,9 +7,11 @@ import {
   Maximize2,
   PenSquare,
   RefreshCw,
+  Upload,
   XCircle,
 } from "lucide-react";
 import PageHeader from "../../../../../components/ui/PageHeader";
+import ConfirmDialog from "../../../../../components/ConfirmDialog";
 import ReviewActionDialog from "../../../../../components/admin/ReviewActionDialog";
 import {
   ProposalModelBadge,
@@ -19,6 +21,7 @@ import FileViewer from "../../../../../components/dynamic/FileViewer";
 import { useAuth } from "../../../../../contexts/AuthContext";
 import {
   API_URL,
+  api,
   fieldDefinitionService,
   proposalApprovalService,
   proposalReportService,
@@ -68,6 +71,12 @@ const AdminProposalApprovalDetailPage = () => {
   const [fileViewing, setFileViewing] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [converting, setConverting] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
+  const [manageError, setManageError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [replaceTarget, setReplaceTarget] = useState(null);
+  const fileInputRef = useRef(null);
+  const configSectionRef = useRef(null);
 
   const loadProposal = useCallback(async () => {
     if (!token || !id) return;
@@ -167,6 +176,104 @@ const AdminProposalApprovalDetailPage = () => {
     (getSelectOptions("status") || []).map((option) => [option.value, option]),
   );
   const reviewable = proposal?.status === "PROPOSAL_REPORT_REVIEWING";
+  const canManageDocuments =
+    !!proposal?.permissions?.canConfigure &&
+    [
+      "PROPOSAL_REPORT_CREATING",
+      "PROPOSAL_REPORT_RE_CREATING",
+      "PROPOSAL_REPORT_UPDATING",
+      "PROPOSAL_REPORT_REVIEWING",
+    ].includes(proposal?.status);
+
+  const refreshAfterManage = useCallback(async () => {
+    if (!token || !id) return;
+    try {
+      const [proposalResponse, documentsResponse] = await Promise.all([
+        proposalApprovalService.getProposal(id, token),
+        proposalReportService.getDocuments(id, token),
+      ]);
+      const nextProposal = ensureDocumentResponse(proposalResponse)?.data;
+      if (nextProposal) setProposal(nextProposal);
+      setDocuments(
+        ensureDocumentResponse(documentsResponse)?.data?.documents || [],
+      );
+    } catch (err) {
+      setManageError(err?.message || "Không tải lại được tài liệu BCĐX");
+    }
+  }, [id, token]);
+
+  const uploadDocuments = async (fileList) => {
+    const list = Array.from(fileList || []);
+    if (!list.length) return;
+    const replacing = replaceTarget;
+    setManageBusy(true);
+    setManageError("");
+    setSuccess("");
+    try {
+      const uploaded = [];
+      for (const file of list) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("originalName", file.name);
+        const res = await api.uploadWithAuth("/files/upload", formData, token);
+        if (!res?.success || !res.data) {
+          throw new Error(res?.message || `Không tải lên được file ${file.name}`);
+        }
+        uploaded.push(Array.isArray(res.data) ? res.data[0] : res.data);
+      }
+      const response = replacing
+        ? await proposalReportService.replaceDocument(
+            id,
+            replacing.id,
+            uploaded[0],
+            token,
+          )
+        : await proposalReportService.addDocuments(id, uploaded, token);
+      ensureDocumentResponse(response);
+      await refreshAfterManage();
+      setSuccess(
+        replacing
+          ? "Đã thay thế tài liệu BCĐX. Cấu hình ký ngay bên dưới khi PDF sẵn sàng."
+          : "Đã thêm tài liệu BCĐX. Cấu hình ký ngay bên dưới khi PDF sẵn sàng.",
+      );
+      setReplaceTarget(null);
+      requestAnimationFrame(() =>
+        configSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        }),
+      );
+    } catch (err) {
+      setManageError(err?.message || "Không cập nhật được tài liệu BCĐX");
+      setReplaceTarget(null);
+    } finally {
+      setManageBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const confirmDeleteDocument = async () => {
+    if (!deleteTarget) return;
+    setManageBusy(true);
+    setManageError("");
+    setSuccess("");
+    try {
+      const response = await proposalReportService.deleteDocument(
+        id,
+        deleteTarget.id,
+        token,
+      );
+      ensureDocumentResponse(response);
+      await refreshAfterManage();
+      setSuccess("Đã xóa tài liệu BCĐX");
+      setDeleteTarget(null);
+    } catch (err) {
+      setManageError(err?.message || "Không xóa được tài liệu BCĐX");
+    } finally {
+      setManageBusy(false);
+    }
+  };
+
   const retryConversion = async (documentId) => {
     setConverting(true);
     setError("");
@@ -348,20 +455,100 @@ const AdminProposalApprovalDetailPage = () => {
       ) : (
         <ProposalEnteredFields record={proposal} fieldDefinitions={fields} onViewFile={setFileViewing} />
       )}
-      {documents.length > 0 && (
-        <section className="space-y-2 rounded-lg border p-4">
-          <h2 className="font-semibold">Tài liệu BCĐX và bản gốc</h2>
-          <ProposalDocumentConversionList
-            documents={documents}
-            onRetry={
-              proposal.permissions?.canConfigure &&
-              canConfigureSignature(proposal)
-                ? retryConversion
-                : undefined
-            }
-            busy={converting}
-          />
+      {(documents.length > 0 || canManageDocuments) && (
+        <section className="space-y-2 rounded-lg border p-4" ref={configSectionRef}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Tài liệu BCĐX và bản gốc</h2>
+            {canManageDocuments && (
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="hidden"
+                  onChange={(event) => uploadDocuments(event.target.files)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary gap-1"
+                  disabled={manageBusy}
+                  onClick={() => {
+                    setReplaceTarget(null);
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <Upload size={14} /> Thêm file BCĐX
+                </button>
+              </div>
+            )}
+          </div>
+          {documents.length === 0 ? (
+            <div className="alert">
+              Chưa có tài liệu BCĐX.
+              {canManageDocuments ? ' Bấm "Thêm file BCĐX" để tải lên.' : ''}
+            </div>
+          ) : (
+            <ProposalDocumentConversionList
+              documents={documents}
+              onRetry={
+                proposal.permissions?.canConfigure &&
+                canConfigureSignature(proposal)
+                  ? retryConversion
+                  : undefined
+              }
+              onReplace={
+                canManageDocuments
+                  ? (document) => {
+                      setReplaceTarget(document);
+                      setManageError("");
+                      fileInputRef.current?.click();
+                    }
+                  : undefined
+              }
+              onDelete={
+                canManageDocuments
+                  ? (document) => {
+                      setManageError("");
+                      setDeleteTarget(document);
+                    }
+                  : undefined
+              }
+              busy={converting}
+              manageBusy={manageBusy}
+            />
+          )}
+          {manageBusy && (
+            <p className="text-sm text-base-content/60">
+              Đang tải lên và chuyển PDF, vui lòng đợi...
+            </p>
+          )}
+          {manageError && <p className="text-error text-sm">{manageError}</p>}
           {actionError && <p className="text-error text-sm">{actionError}</p>}
+          {canManageDocuments && allDocumentsReady && (
+            <div className="flex flex-wrap items-center gap-2 rounded border border-success/40 bg-success/5 p-2">
+              <span className="text-sm">
+                Tài liệu đã sẵn sàng PDF. Cấu hình ký ngay bên dưới.
+              </span>
+              <button
+                type="button"
+                className="btn btn-success btn-sm gap-1"
+                disabled={!reviewable}
+                title={
+                  !reviewable
+                    ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX"
+                    : ""
+                }
+                onClick={() =>
+                  navigate(
+                    `/admin/proposals/duyet-bcdx/${proposal.id}/cau-hinh-ky`,
+                  )
+                }
+              >
+                <PenSquare size={14} /> Cấu hình ký ngay
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -551,6 +738,20 @@ const AdminProposalApprovalDetailPage = () => {
           if (!saving) setDialogType("");
         }}
         onConfirm={submitAction}
+      />
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Xóa tài liệu BCĐX"
+        message={`Bạn có chắc muốn xóa tài liệu "${
+          deleteTarget?.source_file?.original_name ||
+          deleteTarget?.source_file_id ||
+          ""
+        }"? Tài liệu sẽ không còn dùng để cấu hình ký.`}
+        confirmText={manageBusy ? "Đang xóa..." : "Xóa tài liệu"}
+        onCancel={() => {
+          if (!manageBusy) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteDocument}
       />
       {fileViewing && (
         <FileViewer
