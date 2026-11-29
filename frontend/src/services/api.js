@@ -1047,6 +1047,20 @@ export const proposalSignatureService = {
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
   },
+  async downloadAllFiles(id, token) {
+    const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/download-all-files`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    handleUnauthorized(response);
+    if (!response.ok) {
+      const body = await parseJsonSafe(response);
+      throw new Error(body?.message || 'Không tải được toàn bộ file');
+    }
+    return {
+      blob: await response.blob(),
+      filename: parseDispositionFilename(response.headers.get('Content-Disposition')) || 'BCDX_files.zip'
+    };
+  },
   sign(id, token, documentId) {
     return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-signatures/${id}/sign`, documentId ? { document_id: documentId } : {}, token));
   },

@@ -86,6 +86,32 @@ router.get('/:id', requireAuth, proposalSignatureController.detail);
 
 /**
  * @swagger
+ * /api/admin/proposal-signatures/{id}/download-all-files:
+ *   get:
+ *     tags: [Proposal Signatures]
+ *     summary: Tải ZIP các tệp đề xuất và tài liệu BCĐX như trang duyệt
+ *     description: Người có quyền xem hồ sơ trình ký được tải toàn bộ tệp trong ZIP.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       200:
+ *         description: Tệp ZIP
+ *       400:
+ *         description: Sai trạng thái hoặc không có tệp
+ *       403:
+ *         description: Không có quyền xem hồ sơ trình ký
+ *       404:
+ *         description: Không tìm thấy đề xuất
+ */
+router.get('/:id/download-all-files', requireAuth, proposalSignatureController.downloadAllFiles);
+
+/**
+ * @swagger
  * /api/admin/proposal-signatures/{id}/sign:
  *   post:
  *     tags: [Proposal Signatures]

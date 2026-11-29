@@ -546,6 +546,11 @@ exports.getDetail = async ({ user, id } = {}) => {
   };
 };
 
+exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
+  const detail = await exports.getDetail({ user, id });
+  return require('./proposalApprovalService').buildProposalFilesZip(detail);
+};
+
 const buildMessage = async (proposal, actorId, { status, actionLabel, reason }) => {
   const code = notificationService.proposalCode(proposal.custom_data, proposal.id);
   const actorName = (await notificationService.getUserName(actorId)) || 'Hệ thống';

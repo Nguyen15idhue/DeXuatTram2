@@ -65,6 +65,22 @@ exports.detail = async (req, res) => {
   }
 };
 
+exports.downloadAllFiles = async (req, res) => {
+  try {
+    const result = await proposalSignatureService.downloadAllProposalFiles({
+      user: req.user, id: req.params.id
+    });
+    const filename = String(result.fileName).replace(/[\\/\r\n"]/g, '_');
+    const safeFilename = filename.replace(/[^\x20-\x7E]/g, '_');
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    res.send(result.buffer);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 exports.sign = async (req, res) => {
   try {
     const body = req.body || {};
