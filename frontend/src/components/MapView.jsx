@@ -282,7 +282,7 @@ function getProposalStatusDate(item) {
   }
   if (item.status === 'DEPLOYING') {
     const value = item.contract_date || item.reviewed_at;
-    return value ? { label: 'Ngày ký Hợp đồng', value: fmt(value) } : null;
+    return { label: 'Ngày ký Hợp đồng', value: value ? fmt(value) : 'chưa ký' };
   }
   return null;
 }
