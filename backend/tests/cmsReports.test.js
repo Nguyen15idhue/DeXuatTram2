@@ -429,13 +429,13 @@ for (const { label, rows, message } of [
 
 test("raw rows use Vietnam start date, retain charging and zero-cost sessions, and omit customer names", () => {
   const rows = reports.buildRawRows("2026-11-16", [
-    { id: "fixture-1", startTime: "2026-11-16T16:30:00Z", endTime: "2026-11-16T18:30:00Z", status: "FINISHED", totalCost: 0 },
+    { id: "fixture-1", startTime: "2026-11-16T16:30:00Z", endTime: "2026-11-16T18:30:00Z", status: "FINISHED", totalCost: 0, energyCostBeforeDiscount: 12.5 },
     { id: "fixture-2", startTime: "2026-11-15T17:00:00Z", status: "CHARGING", plate: "fixture-plate", customer: "not-exported", totalCost: 99 },
     { id: "fixture-next", startTime: "2026-11-16T17:00:00Z", status: "CHARGING" },
   ]);
   assert.deepEqual(rows, [
-    ["fixture-1", "2026-11-16", "11/2026", "16/11/2026 23:30", "17/11/2026 01:30", 2, ...Array(7).fill(null), 0, "Đã kết thúc", ...Array(6).fill(null)],
-    ["fixture-2", "2026-11-16", "11/2026", "16/11/2026 00:00", "", "", ...Array(5).fill(null), "fixture-plate", null, 99, "Đang sạc", ...Array(6).fill(null)],
+    ["fixture-1", "2026-11-16", "11/2026", "16/11/2026 23:30", "17/11/2026 01:30", 2, ...Array(7).fill(null), 12.5, 0, "Đã kết thúc", ...Array(6).fill(null)],
+    ["fixture-2", "2026-11-16", "11/2026", "16/11/2026 00:00", "", "", ...Array(5).fill(null), "fixture-plate", null, null, 99, "Đang sạc", ...Array(6).fill(null)],
   ]);
   assert.doesNotMatch(JSON.stringify(rows), /not-exported/);
   assert.deepEqual(reports.buildRawRows("2026-11-16", [
@@ -451,30 +451,35 @@ test("raw writer upserts by ID and preserves existing unverified columns", async
   const writer = await reports.createRawSheetWriter(config);
   const transactions = ["fixture-old", "fixture-new"].map(id => ({
     id, startTime: "2026-11-16T11:00:00Z", status: "CHARGING", totalCost: 7501,
+    ...(id === "fixture-new" && { energyCostBeforeDiscount: 0 }),
   }));
   const rows = reports.buildRawRows("2026-11-16", transactions);
   await writer.write(rows);
   await writer.write(rows);
-  assert.equal(reads[0].range, "'Phien_sac_raw'!A:U");
+  assert.equal(reads[0].range, "'Phien_sac_raw'!A:V");
   assert.equal(requests[0].requestBody.requests[0].updateSheetProperties.properties.gridProperties.rowCount, 3);
   assert.deepEqual(writes.map(item => item.requestBody.data.map(entry => entry.range)), [
-    ["'Phien_sac_raw'!A2:J2", "'Phien_sac_raw'!M2:N2", "'Phien_sac_raw'!O2:U2", "'Phien_sac_raw'!A3:U3"],
-    ["'Phien_sac_raw'!A2:J2", "'Phien_sac_raw'!M2:N2", "'Phien_sac_raw'!O2:U2", "'Phien_sac_raw'!A3:J3", "'Phien_sac_raw'!M3:N3", "'Phien_sac_raw'!O3:U3"],
+    ["'Phien_sac_raw'!A2:J2", "'Phien_sac_raw'!M2", "'Phien_sac_raw'!O2:V2", "'Phien_sac_raw'!A3:V3"],
+    ["'Phien_sac_raw'!A2:J2", "'Phien_sac_raw'!M2", "'Phien_sac_raw'!O2:V2", "'Phien_sac_raw'!A3:J3", "'Phien_sac_raw'!M3", "'Phien_sac_raw'!N3", "'Phien_sac_raw'!O3:V3"],
   ]);
-  assert.deepEqual(writes[0].requestBody.data[1].values, [[null, 7501]]);
+  assert.deepEqual(writes[0].requestBody.data[2].values[0].slice(0, 2), [7501, "Đang sạc"]);
   assert.deepEqual(writes[0].requestBody.data[3].values, [rows[1].map(cell => cell ?? "")]);
+  assert.deepEqual(writes[1].requestBody.data[5].values, [[0]]);
+  rows[0][13] = 125.5;
+  await writer.write([rows[0]]);
+  assert.deepEqual(writes[2].requestBody.data.find(item => item.range === "'Phien_sac_raw'!N2").values, [[125.5]]);
 });
 
-test("legacy raw tab extends only a blank P:U and preserves its existing header", async (t) => {
+test("legacy raw tab extends only a blank Q:V and preserves its existing header", async (t) => {
   const row = ["fixture-old"];
-  const { config, writes } = fakeSheets(t, [reports.RAW_HEADERS.slice(0, 15), row], { title: "Phien_sac_raw" });
-  row[15] = '=IF(TRUE,"","")';
-  await assert.rejects(reports.createRawSheetWriter(config), /P:U đã có dữ liệu/);
+  const { config, writes } = fakeSheets(t, [reports.RAW_HEADERS.slice(0, 16), row], { title: "Phien_sac_raw" });
+  row[16] = '=IF(TRUE,"","")';
+  await assert.rejects(reports.createRawSheetWriter(config), /Q:V đã có dữ liệu/);
   assert.equal(writes.length, 0);
   row.length = 1;
   await reports.createRawSheetWriter(config);
-  assert.equal(writes[0].range, "'Phien_sac_raw'!P1:U1");
-  assert.deepEqual(writes[0].requestBody.values, [reports.RAW_HEADERS.slice(15)]);
+  assert.equal(writes[0].range, "'Phien_sac_raw'!Q1:V1");
+  assert.deepEqual(writes[0].requestBody.values, [reports.RAW_HEADERS.slice(16)]);
 });
 
 test("raw writer rejects duplicate and incompatible tabs without writing", async (t) => {
@@ -483,7 +488,20 @@ test("raw writer rejects duplicate and incompatible tabs without writing", async
   await assert.rejects(reports.createRawSheetWriter(config), /trùng tại ô A2 và A3/);
   existing[0] = ["Header khác"];
   await assert.rejects(reports.createRawSheetWriter(config), /Header Phien_sac_raw/);
+  existing[0] = reports.RAW_HEADERS.filter(header => header !== "Chi_phi_truoc_giam_gia");
+  await assert.rejects(reports.createRawSheetWriter(config), /Header Phien_sac_raw/);
   assert.equal(writes.length, 0);
+});
+
+test("raw cost accepts zero and missing values but rejects invalid CMS values", () => {
+  const transaction = { id: "cost-test", startTime: "2026-11-16T00:00:00Z", status: "FINISHED" };
+  for (const [value, expected] of [[0, 0], [125.5, 125.5], [null, null], [undefined, null]]) {
+    assert.equal(reports.buildRawRows("2026-11-16", [{ ...transaction, energyCostBeforeDiscount: value }])[0][13], expected);
+  }
+  for (const value of [-1, "100", NaN]) {
+    assert.throws(() => reports.buildRawRows("2026-11-16", [{ ...transaction, energyCostBeforeDiscount: value }]),
+      /chi phí trước giảm giá không hợp lệ/);
+  }
 });
 
 test("raw sync writes paginated CMS session API records into the configured spreadsheet", async (t) => {
@@ -518,7 +536,7 @@ test("raw sync writes paginated CMS session API records into the configured spre
     return Response.json({ ...body, page, total: 3, limit: 1, chargeTransactions: [{
       transactionId: 1234 + page, startTime: `2026-11-${16 + page}T00:00:00Z`,
       status: "CHARGING", totalCost: 0, transactionCode: `CT-TEST-${page}`,
-      energy: 16325, startSoc: 0, endSoc: 62, invoiceId: "9999999876543210", invoiceSerial: "123456789",
+      energy: 16325, energyCostBeforeDiscount: 12345, startSoc: 0, endSoc: 62, invoiceId: "9999999876543210", invoiceSerial: "123456789",
       vehicle: { model: { name: "Dòng thử" }, plate: "private-fixture" },
       chargeConnector: { name: "Súng thử", chargePoint: {
         name: "Trụ thử", chargeStation: { stationCode: "E.TEST", name: "Trạm thử" }
@@ -532,16 +550,16 @@ test("raw sync writes paginated CMS session API records into the configured spre
   assert.equal(run.status, "SUCCESS");
   assert.deepEqual(pages, [0, 1, 2]);
   assert.deepEqual(run.rawResults, [{ date: "2026-11-16", count: 1 }, { date: "2026-11-17", count: 1 }]);
-  assert.equal(writes[0].range, "'Phien_sac_raw'!A1:U1");
+  assert.equal(writes[0].range, "'Phien_sac_raw'!A1:V1");
   assert.deepEqual(writes[0].requestBody.values, [reports.RAW_HEADERS]);
   assert.equal(writes[1].spreadsheetId, "fixture-sheet");
-  assert.deepEqual(writes.slice(1).flatMap(write => write.requestBody.data.map(({ range, values }) => [range, values[0][0], values[0][14]])), [
-    ["'Phien_sac_raw'!A2:U2", "1234", "Đang sạc"],
-    ["'Phien_sac_raw'!A3:U3", "1235", "Đang sạc"],
+  assert.deepEqual(writes.slice(1).flatMap(write => write.requestBody.data.map(({ range, values }) => [range, values[0][0], values[0][15]])), [
+    ["'Phien_sac_raw'!A2:V2", "1234", "Đang sạc"],
+    ["'Phien_sac_raw'!A3:V3", "1235", "Đang sạc"],
   ]);
   const first = writes[1].requestBody.data[0].values[0];
-  assert.deepEqual(first.slice(6, 14), ["E.TEST", "Trạm thử", "Trụ thử", "Súng thử", "", "", 16.325, 0]);
-  assert.deepEqual(first.slice(15), ["CT-TEST-0", "", "Dòng thử", 0, 62, "Đã xuất"]);
+  assert.deepEqual(first.slice(6, 15), ["E.TEST", "Trạm thử", "Trụ thử", "Súng thử", "", "", 16.325, 12345, 0]);
+  assert.deepEqual(first.slice(16), ["CT-TEST-0", "", "Dòng thử", 0, 62, "Đã xuất"]);
   assert.doesNotMatch(JSON.stringify(writes), /private-fixture|9999999876543210|123456789|987654321/);
 });
 
@@ -580,7 +598,7 @@ test("raw-only uses the selected range and writes only the existing raw tab", as
   assert.deepEqual(rawRead.mock.calls.map(call => call.arguments), [[]]);
   assert.equal(summaryRead.mock.callCount(), 0);
   assert.equal(createSummary.mock.callCount(), 0);
-  assert.deepEqual(writes.flatMap(write => write.requestBody.data.map(item => item.range)), ["'phien_sac_raw'!A2:U2"]);
+  assert.deepEqual(writes.flatMap(write => write.requestBody.data.map(item => item.range)), ["'phien_sac_raw'!A2:V2"]);
   process.env.CMS_RAW_SHEET_ENABLED = "false";
   assert.throws(() => reports.startRun(range), { statusCode: 503 });
   assert.throws(() => reports.startRun({ ...range, rawOnly: "true" }), { statusCode: 400 });

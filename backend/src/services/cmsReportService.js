@@ -13,11 +13,11 @@ const RAW_HEADERS = [
   "Ma_phien_sac", "Ngay_sac", "Thang_sac", "Thoi_gian_bat_dau",
   "Thoi_gian_ket_thuc", "Thoi_luong_gio", "Ma_tram_sac", "Ten_tram_sac",
   "Tru_sac", "Sung_sac", "Ma_khach_hang", "Bien_so_xe", "Tong_kWh",
-  "Doanh_thu_sau_giam_VAT", "Trang_thai",
+  "Chi_phi_truoc_giam_gia", "Doanh_thu_sau_giam_VAT", "Trang_thai",
   "Ma_phien_hien_thi", "Thoi_gian_ket_thuc_dat_cho", "Dong_xe",
   "SOC_bat_dau_pct", "SOC_ket_thuc_pct", "Trang_thai_xuat_hoa_don",
 ];
-const RAW_LEGACY_COLUMNS = 15;
+const RAW_LEGACY_COLUMNS = 16;
 const RAW_STATUS = new Map([
   ["CHARGING", "Đang sạc"], ["FINISHED", "Đã kết thúc"], ["CANCELLED", "Đã hủy"],
 ]);
@@ -456,6 +456,11 @@ const buildRawRows = (from, transactions, to = from, until = null) => {
     if (!/^[A-Z_0-9]+$/.test(transaction.status || ""))
       throw error("CMS trả trạng thái phiên raw thiếu hoặc không hợp lệ");
     const energy = optionalNumber(transaction.energyWh);
+    const costBeforeDiscount = transaction.energyCostBeforeDiscount;
+    if (costBeforeDiscount != null && costBeforeDiscount !== ""
+      && optionalNumber(costBeforeDiscount) === null) {
+      throw error("CMS trả chi phí trước giảm giá không hợp lệ", 502);
+    }
     const reservationEnd = transaction.reservationEndTime == null || transaction.reservationEndTime === ""
       ? null
       : rawTime.format(timestamp(transaction.reservationEndTime, "giờ kết thúc đặt chỗ")).replace(",", "");
@@ -465,7 +470,7 @@ const buildRawRows = (from, transactions, to = from, until = null) => {
       end === null ? "" : (end - start) / 3600000,
       optionalText(transaction.stationCode), optionalText(transaction.stationName), optionalText(transaction.pointName),
       optionalText(transaction.connectorName), transaction.userId == null ? null : transaction.userId, optionalText(transaction.plate), energy === null ? null : energy / 1000,
-      optionalNumber(transaction.totalCost),
+      optionalNumber(costBeforeDiscount), optionalNumber(transaction.totalCost),
       RAW_STATUS.get(transaction.status) ?? transaction.status,
       optionalText(transaction.code), reservationEnd, optionalText(transaction.vehicleModel),
       optionalNumber(transaction.startSoc, 100), optionalNumber(transaction.endSoc, 100),
@@ -481,7 +486,7 @@ const createRawSheetWriter = async (config) => {
   let { rowCount } = properties.gridProperties;
   const { columnCount } = properties.gridProperties;
   if (columnCount < RAW_LEGACY_COLUMNS)
-    throw error(`${RAW_TAB} cần có đủ các cột A:O.`, 409);
+    throw error(`${RAW_TAB} cần có đủ các cột A:P và cột N Chi_phi_truoc_giam_gia.`, 409);
 
   const { data } = await sheetCall(() => sheets.spreadsheets.values.get({
     spreadsheetId, range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, RAW_HEADERS.length))}`,
@@ -494,7 +499,7 @@ const createRawSheetWriter = async (config) => {
   const legacyMatch = RAW_HEADERS.slice(0, RAW_LEGACY_COLUMNS).every((header, i) => rows[0]?.[i] === header);
   if (hasData && !headersMatch && (!legacyMatch ||
       rows.some(row => !isEmpty(row.slice(RAW_LEGACY_COLUMNS))))) {
-    throw error(`Header ${RAW_TAB}!A1:U1 không khớp hoặc vùng P:U đã có dữ liệu; không ghi đè tab.`, 409);
+    throw error(`Header ${RAW_TAB}!A1:V1 không khớp hoặc vùng Q:V đã có dữ liệu; không ghi đè tab.`, 409);
   }
   const index = new Map();
   for (let i = 1; i < rows.length; i++) {
@@ -517,7 +522,7 @@ const createRawSheetWriter = async (config) => {
   }
   if (!headersMatch) {
     await sheetCall(() => sheets.spreadsheets.values.update({
-      spreadsheetId, range: `${tab}!${hasData ? "P" : "A"}1:U1`, valueInputOption: "RAW",
+      spreadsheetId, range: `${tab}!${hasData ? "Q" : "A"}1:V1`, valueInputOption: "RAW",
       requestBody: { values: [hasData ? RAW_HEADERS.slice(RAW_LEGACY_COLUMNS) : RAW_HEADERS] },
     }));
   }
@@ -557,10 +562,11 @@ const createRawSheetWriter = async (config) => {
                 ...(row[11] != null && String(row[11]).trim() !== ''
                   ? [{ range: `${tab}!L${n}`, values: [[row[11]]] }]
                   : []),
-                { range: `${tab}!M${n}:N${n}`, values: [row.slice(12, 14)] },
-                { range: `${tab}!O${n}:U${n}`, values: [row.slice(14)] }
+                { range: `${tab}!M${n}`, values: [[row[12]]] },
+                ...(row[13] != null ? [{ range: `${tab}!N${n}`, values: [[row[13]]] }] : []),
+                { range: `${tab}!O${n}:V${n}`, values: [row.slice(14)] }
               ]
-            : [{ range: `${tab}!A${n}:U${n}`, values: [row.map(value => value ?? "")] }];
+            : [{ range: `${tab}!A${n}:V${n}`, values: [row.map(value => value ?? "")] }];
         });
         await sheetCall(() => sheets.spreadsheets.values.batchUpdate({
           spreadsheetId, requestBody: { valueInputOption: "RAW", data },

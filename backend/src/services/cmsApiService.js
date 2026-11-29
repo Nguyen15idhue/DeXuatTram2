@@ -88,6 +88,7 @@ const createClient = () => {
       stationName: row.chargeStation?.name ?? point?.chargeStation?.name,
       vehicleModel: row.vehicle?.model?.name,
       energyWh: row.energy,
+      energyCostBeforeDiscount: row.energyCostBeforeDiscount,
       startSoc: row.startSoc,
       endSoc: row.endSoc,
       invoiced: Object.hasOwn(row, 'invoiceId') || Object.hasOwn(row, 'invoiceSerial')
