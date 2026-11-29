@@ -268,6 +268,25 @@ function createStationPopupContent(item, user) {
   return div;
 }
 
+function getProposalStatusDate(item) {
+  if (!item) return null;
+  const fmt = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
+    return date.toLocaleDateString('vi-VN');
+  };
+  if (item.status === 'APPROVED') {
+    const value = item.approved_at || item.reviewed_at;
+    return value ? { label: 'Ngày duyệt BCĐX', value: fmt(value) } : null;
+  }
+  if (item.status === 'DEPLOYING') {
+    const value = item.contract_date || item.reviewed_at;
+    return value ? { label: 'Ngày ký Hợp đồng', value: fmt(value) } : null;
+  }
+  return null;
+}
+
 function createProposalPopupContent(item, user) {
   const div = document.createElement('div');
   div.className = 'popup-content';
@@ -300,6 +319,8 @@ function createProposalPopupContent(item, user) {
   statusP.appendChild(statusSpan);
   div.appendChild(statusP);
   addRow('Trạng thái đề xuất', getMapStatusLabel(item.status, 'proposal'));
+  const statusDate = getProposalStatusDate(item);
+  if (statusDate) addRow(statusDate.label, statusDate.value);
   if (canShowProposalMapField(item, user, 'mo_hinh_dau_tu')) addRow('Mô hình', MO_HINH_LABELS[item.mo_hinh_dau_tu] || item.mo_hinh_dau_tu || '');
   const proposalTru = item.map_pole_summary ?? pickProposalTru(item);
   addRow('Trụ', proposalTru);

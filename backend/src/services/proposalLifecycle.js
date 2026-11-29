@@ -184,7 +184,7 @@ exports.transitionSignedApprovalWithinTransaction = async (connection, id, ctx =
   const actorName = actors[0]?.full_name || 'Hệ thống';
   const code = notificationService.proposalCode(proposal.custom_data, id);
   await connection.query(`UPDATE station_proposals SET status='APPROVED',reject_reason=NULL,
-    reviewed_by=?,reviewed_at=NOW(),updated_at=NOW(),supplement_deadline_at=NULL,
+    reviewed_by=?,reviewed_at=NOW(),approved_at=NOW(),updated_at=NOW(),supplement_deadline_at=NULL,
     transition_deadline_at=NULL,countdown_calendar_id=NULL,info_completed_at=NULL WHERE id=?`, [ctx.actorId, id]);
   await exports.logActivity({ proposalId: id, action: 'status_change', fromStatus: proposal.status,
     toStatus: 'APPROVED', actorId: ctx.actorId, actorRole: ctx.actorRole, source: 'user',
@@ -484,7 +484,7 @@ exports.transition = async (id, to, opts = {}) => {
            updated_at = NOW(), supplement_deadline_at = ?, transition_deadline_at = ?,
            countdown_calendar_id = ?, info_completed_at = NULL
          WHERE id = ? AND status = 'PENDING'`,
-        [to, rejectReasonValue, actorId || null, deadlines.supplement, deadlines.transition, deadlines.calendarId, id]
+        [to, rejectReasonValue, actorId || null, deadlines.supplement, deadlines.transition, deadlines.calendarId, to, id]
       );
       if (updateResult.affectedRows !== 1) throw err('Trạng thái đề xuất vừa được thay đổi; hãy tải lại danh sách', 409);
       await connection.query(
@@ -516,6 +516,7 @@ exports.transition = async (id, to, opts = {}) => {
        SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW(), updated_at = NOW(),
            supplement_deadline_at = ?, transition_deadline_at = ?, countdown_calendar_id = ?,
            info_completed_at = NULL,
+           approved_at = CASE WHEN ? = 'APPROVED' THEN NOW() ELSE approved_at END,
            signature_completed_at = CASE WHEN ? = 'SIGNATURE_PENDING' THEN NULL ELSE signature_completed_at END,
            paused_from_status = CASE WHEN ? = 1 THEN NULL ELSE paused_from_status END,
            paused_at = CASE WHEN ? = 1 THEN NULL ELSE paused_at END

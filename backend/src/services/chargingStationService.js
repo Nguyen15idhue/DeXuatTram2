@@ -1387,8 +1387,9 @@ const completeContract = async (id, body, user, ctx = {}) => {
     await connection.query(
       `UPDATE charging_stations SET contract_status = 'DONE', contract_file_id = ?,
        contract_number = ?, contract_effective_date = ?, contract_expiry_date = ?, contract_note = ?,
+       contract_signed_date = COALESCE(contract_signed_date, ?, CURDATE()),
        payment_status=CASE WHEN payment_status='NOT' THEN 'DOING' ELSE payment_status END WHERE id = ?`,
-      [normalizedFileId, contractNumber, contractDates.contract_effective_date, contractDates.contract_expiry_date, contractNote || null, stationId]
+      [normalizedFileId, contractNumber, contractDates.contract_effective_date, contractDates.contract_expiry_date, contractNote || null, contractDates.contract_effective_date, stationId]
     );
     if (expectedOnDate !== undefined) {
       await connection.query('UPDATE charging_stations SET expected_on_days = ? WHERE id = ?', [body.expected_on_days, stationId]);
@@ -2111,7 +2112,8 @@ const markOnStationActive = async (id, { cms_station_code: cmsStationCode, on_da
     await connection.query(
       `UPDATE charging_stations
           SET cms_station_code = ?, on_date = ?, status = 'OPERATING', sub_status = 'ACTIVE',
-              contract_status='DONE', infra_power_status='DONE', infra_site_status='DONE', workflow_override=?
+              contract_status='DONE', contract_signed_date = COALESCE(contract_signed_date, CURDATE()),
+              infra_power_status='DONE', infra_site_status='DONE', workflow_override=?
         WHERE id = ?`,
       [cleanCmsCode, normalizedOnDate, override, stationId]
     );
