@@ -37,7 +37,7 @@ const getConversionSignature = async () => {
 
 const checkDocumentFonts = async (inputBuffer, ext) => {
   if (ext !== '.docx') return [];
-  const warnings = [];
+  const missingFamilies = [];
   const zip = new PizZip(inputBuffer);
   const families = new Set();
   for (const name of Object.keys(zip.files).filter((name) => /^word\/(?:document|styles|header\d+|footer\d+)\.xml$/.test(name))) {
@@ -54,37 +54,52 @@ const checkDocumentFonts = async (inputBuffer, ext) => {
     const match = await runFile('fc-match', ['--format', '%{family}', '--', family], { timeout: TIMEOUT_MS, windowsHide: true });
     if (!match.stdout.split(',').some((value) => value.trim().toLowerCase() === family.toLowerCase())) {
       console.warn(`[Word preview] Missing font "${family}"; substituted with "${match.stdout.trim()}". Pagination may differ from Microsoft Word.`);
-      warnings.push(`Thiếu font "${family}", dùng "${match.stdout.trim()}"; phân trang có thể khác Word.`);
+      missingFamilies.push(`Thiếu font "${family}", dùng "${match.stdout.trim()}"; phân trang có thể khác Word.`);
     }
-    return warnings;
   }
+  return missingFamilies;
 };
 
 const injectCompatSettings = (inputBuffer) => {
   let zip;
   try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
   if (!zip.file('word/document.xml')) return inputBuffer;
-  const compatXml = `<w:compat xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>
-    <w:doNotExpandShiftReturn/>
-  </w:compat>`;
+  const documentXml = zip.file('word/document.xml').asText();
+  const hasTable = documentXml.includes('<w:tbl');
+  const fullCompatLines = [
+    '<w:compat xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
+    '  <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
+    '  <w:doNotExpandShiftReturn/>',
+    '  <w:doNotUseHTMLParagraphAutoSpacing/>',
+    '  <w:adjustLineHeightInTable/>',
+    '  <w:doNotWrapTextWithPunct/>',
+    '  <w:useWord2010TableStyleRules/>',
+    '</w:compat>',
+  ];
+  const baseCompatLines = [
+    '<w:compat xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
+    '  <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
+    '  <w:doNotExpandShiftReturn/>',
+    '</w:compat>',
+  ];
+  const newline = String.fromCharCode(10);
+  const compatXml = hasTable ? fullCompatLines.join(newline) : baseCompatLines.join(newline);
   const settingsEntry = zip.file('word/settings.xml');
   let settingsXml;
   if (settingsEntry) {
     settingsXml = settingsEntry.asText();
     if (!settingsXml.includes('w:compat')) {
-      settingsXml = settingsXml.replace('</w:settings>', `${compatXml}</w:settings>`);
+      settingsXml = settingsXml.replace('</w:settings>', compatXml + '</w:settings>');
     }
   } else {
-    settingsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-${compatXml}
-</w:settings>`;
+    settingsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + newline +
+      '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + newline +
+      compatXml + newline +
+      '</w:settings>';
   }
   zip.file('word/settings.xml', settingsXml);
   try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
 };
-
 const forceFixedTableLayout = (inputBuffer) => {
   let zip;
   try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
@@ -100,6 +115,156 @@ const forceFixedTableLayout = (inputBuffer) => {
   zip.file('word/document.xml', xml);
   try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
 };
+const getCellText = (cellXml) => {
+  const parts = [];
+  const regex = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+  let m;
+  while ((m = regex.exec(cellXml)) !== null) parts.push(m[1]);
+  return parts.join("");
+};
+
+const getCellFontSize = (cellXml) => {
+  const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(cellXml);
+  const sz = rPr ? /<w:sz w:val="(\d+)"/.exec(rPr[0]) : null;
+  return sz ? parseInt(sz[1], 10) : 22;
+};
+
+const widenTableColumns = (xml) => {
+  const gridM = xml.match(/<w:tblGrid>[\s\S]*?<\/w:tblGrid>/);
+  if (!gridM) return xml;
+  const gridOpenLen = '<w:tblGrid>'.length;
+  const gridClose = '</w:tblGrid>';
+  const start = gridM.index + gridOpenLen;
+  const end = gridM.index + gridM[0].length - gridClose.length;
+  const gridInner = xml.slice(start, end);
+  const colRe = /<w:gridCol\b[^>]*\/>/g;
+  const cols = [];
+  let cm;
+  while ((cm = colRe.exec(gridInner)) !== null) {
+    const wAttr = /w:w="(\d+)"/.exec(cm[0]);
+    cols.push({ width: parseInt(wAttr ? wAttr[1] : "0", 10) });
+  }
+  const required = new Array(cols.length).fill(0);
+  const rowRe = /<w:tr\b[\s\S]*?<\/w:tr>/g;
+  let rm;
+  while ((rm = rowRe.exec(xml)) !== null) {
+    const rowXml = rm[0];
+    const cellRe = /<w:tc\b[\s\S]*?<\/w:tc>/g;
+    let cmm;
+    let colCursor = 0;
+    while ((cmm = cellRe.exec(rowXml)) !== null) {
+      const cellXml = cmm[0];
+      const spanM = /<w:gridSpan\b[^>]*\/>/.exec(cellXml);
+      const spanVal = spanM ? parseInt(/w:val="(\d+)"/.exec(spanM[0])[1], 10) : 1;
+      const text = getCellText(cellXml);
+      const size = getCellFontSize(cellXml);
+      const factor = /[^\x00-\x7F]/.test(text) ? 0.65 : 0.5;
+      const w = Math.max(1, Math.ceil(text.length * size * factor * 20));
+      const colStart = colCursor;
+      colCursor += spanVal;
+      for (let k = 0; k < spanVal; k += 1) {
+        const idx = colStart + k;
+        if (idx < required.length && w > required[idx]) required[idx] = w;
+      }
+    }
+  }
+  const finalW = cols.map((c, i) => c.width);
+  const deficits = [];
+  for (let i = 0; i < finalW.length; i += 1) {
+    const need = required[i] - finalW[i];
+    if (need > 0) deficits.push({ i, need });
+  }
+  if (deficits.length > 0) {
+    const surpluses = [];
+    for (let i = 0; i < finalW.length; i += 1) {
+      const slack = finalW[i] - required[i];
+      if (slack > 0) surpluses.push({ i, avail: slack });
+    }
+    surpluses.sort((a, b) => b.avail - a.avail);
+    let remaining = deficits.reduce((s, d) => s + d.need, 0);
+    const deficitList = deficits.slice().sort((a, b) => b.need - a.need);
+    for (const s of surpluses) {
+      if (remaining <= 0) break;
+      for (const d of deficitList) {
+        if (remaining <= 0) break;
+        const give = Math.min(s.avail, d.need);
+        finalW[s.i] -= give;
+        finalW[d.i] += give;
+        d.need -= give;
+        remaining -= give;
+      }
+    }
+  }
+  const newInner = finalW.map((w) => '<w:gridCol w:w="' + w + '"/>').join("");
+  const newGrid = '<w:tblGrid>' + newInner + '</w:tblGrid>';
+  const newXml = xml.slice(0, gridM.index) + newGrid + xml.slice(gridM.index + gridM[0].length);
+  return newXml;
+};
+
+const normalizeTableLayout = (tableXml) => {
+  let xml = tableXml;
+  const cellMar = '<w:tblCellMar><w:top w:w="0"/><w:left w:w="8"/><w:bottom w:w="0"/><w:right w:w="8"/></w:tblCellMar>';
+  xml = xml.replace(/<w:tblCellMar>[\s\S]*?<\/w:tblCellMar>/, cellMar);
+  xml = xml.replace(/<w:tblCellMar\/>/, cellMar);
+  xml = xml.replace(/<w:ind(?:\s[^>]*)?<\/>/g, "");
+  xml = xml.replace(/<w:trPr>/g, '<w:trPr><w:cantSplit/>');
+  xml = widenTableColumns(xml);
+  return xml;
+};
+
+const normalizeDocxXml = (xml) => {
+  const pattern = /<w:tbl[\s\S]*?<\/w:tbl>/g;
+  let lastIndex = 0;
+  let result = '';
+  let match;
+  while ((match = pattern.exec(xml)) !== null) {
+    result += xml.slice(lastIndex, match.index);
+    result += normalizeTableLayout(match[0]);
+    lastIndex = pattern.lastIndex;
+  }
+  return result + xml.slice(lastIndex);
+};
+
+const normalizeDocumentTables = (inputBuffer) => {
+  let zip;
+  try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
+  const entry = zip.file('word/document.xml');
+  if (!entry) return inputBuffer;
+  const xml = normalizeDocxXml(entry.asText());
+  zip.file('word/document.xml', xml);
+  try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
+};
+const FONT_FALLBACKS = {
+  Times_New_Roman: 'Times New Roman',
+  TimesNewRoman: 'Times New Roman',
+  'Times New Roman': 'Times New Roman',
+  Arial: 'Arial',
+  Helvetica: 'Arial',
+  Calibri: 'Calibri',
+  'Calibri Light': 'Calibri',
+  Verdana: 'Verdana',
+  Tahoma: 'Tahoma',
+};
+
+const resolveFontFallback = (family) => FONT_FALLBACKS[String(family)] || 'Arial';
+
+const replaceFontInXml = (xml, from, to) => {
+  const re = /<w:rFonts\b[^>]*>/g;
+  return xml.replace(re, (el) => el.split(from).join(to));
+};
+
+const replaceFontsInDocument = (inputBuffer, family) => {
+  let zip;
+  try { zip = new PizZip(inputBuffer); } catch { return inputBuffer; }
+  const entry = zip.file('word/document.xml');
+  if (!entry) return inputBuffer;
+  const xml = entry.asText();
+  const next = replaceFontInXml(xml, family, resolveFontFallback(family));
+  if (next === xml) return inputBuffer;
+  zip.file('word/document.xml', next);
+  try { return zip.generate({ type: 'nodebuffer' }); } catch { return inputBuffer; }
+};
+
 const performConversion = async (inputBuffer, inputExt = '.docx') => {
   const ext = inputExt.toLowerCase().startsWith('.') ? inputExt.toLowerCase() : '.' + inputExt.toLowerCase();
   if (!['.doc', '.docx'].includes(ext)) throw new Error('Chỉ chuyển đổi Word DOC/DOCX sang PDF');
@@ -117,24 +282,39 @@ const performConversion = async (inputBuffer, inputExt = '.docx') => {
   if (ext === '.docx') {
     bufferToWrite = injectCompatSettings(inputBuffer);
     bufferToWrite = forceFixedTableLayout(bufferToWrite);
+    bufferToWrite = normalizeDocumentTables(bufferToWrite);
+    for (const family of fontWarnings) {
+      bufferToWrite = replaceFontsInDocument(bufferToWrite, family);
+    }
   }
   fs.writeFileSync(inPath, bufferToWrite);
 
-    await new Promise((resolve, reject) => {
-      execFile(
-        'soffice',
-        [`-env:UserInstallation=${pathToFileURL(path.join(tmpDir, 'profile')).href}`,
-          '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', tmpDir, inPath],
-        { timeout: TIMEOUT_MS, windowsHide: true },
-        (err, stdout, stderr) => {
-          if (err) {
-            reject(new Error('LibreOffice convert failed: ' + (err.message || stderr || stdout)));
-            return;
-          }
-          resolve();
-        }
-      );
-    });
+    let conversionError = null;
+    let convertedOk = false;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        await new Promise((resolve, reject) => {
+          execFile(
+            'soffice',
+            [`-env:UserInstallation=${pathToFileURL(path.join(tmpDir, 'profile')).href}`,
+              '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', tmpDir, inPath],
+            { timeout: TIMEOUT_MS, windowsHide: true },
+            (err, stdout, stderr) => {
+              if (err) {
+                reject(new Error('LibreOffice convert failed: ' + (err.message || stderr || stdout)));
+                return;
+              }
+              resolve();
+            }
+          );
+        });
+        convertedOk = true;
+        break;
+      } catch (err) {
+        conversionError = err;
+      }
+    }
+    if (!convertedOk) throw conversionError;
 
     if (!fs.existsSync(outPath)) {
       throw new Error('LibreOffice khong tao duoc file PDF');
@@ -157,4 +337,4 @@ const convertToPdf = (inputBuffer, inputExt) => {
   return result;
 };
 
-module.exports = { convertToPdf, getConversionSignature };
+module.exports = { convertToPdf, getConversionSignature, normalizeDocumentTables, widenTableColumns, normalizeTableLayout };
