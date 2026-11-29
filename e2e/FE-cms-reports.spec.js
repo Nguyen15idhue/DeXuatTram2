@@ -24,7 +24,7 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
       data = {
         configured, message: configured ? '' : 'Thiếu cấu hình: CMS_API_KEY',
         yesterday: '2026-11-16', today: '2026-11-17', headers: HEADERS,
-        schedule: '07:00 Asia/Ho_Chi_Minh — ngày hôm trước',
+        schedule: 'Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại',
         spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/cms-fixture/edit',
         ...(raw && { raw: { enabled: true, tabName: 'Phien_sac_raw', unmapped: ['Tong_kWh'] } }),
         run: started ? {
@@ -81,6 +81,7 @@ test('vehicle sync uses its own selected date range and shows update counts', as
 test('raw-only button submits the selected range and shows only raw results', async ({ page }) => {
   const { posts, errors } = await setup(page, { raw: true });
   await page.goto('/admin/cms-reports');
+  await expect(page.getByText(/Mỗi giờ \(Asia\/Ho_Chi_Minh\)/)).toBeVisible();
   await page.getByLabel('Chế độ lấy dữ liệu').selectOption('range');
   await page.getByLabel('Từ ngày', { exact: true }).fill('2026-11-12');
   await page.getByLabel('Đến ngày', { exact: true }).fill('2026-11-17');
@@ -103,7 +104,7 @@ test('ADMIN sees raw counts and separate raw errors alongside the summary', asyn
   await expect(page.getByText('Các ngày đã ghi thành công lên Google Sheet')).toBeVisible({ timeout: 10000 });
   await expect(page.getByRole('table', { name: 'Đã đồng bộ Phien_sac_raw' }).getByRole('cell', { name: '32', exact: true })).toBeVisible();
   await expect(page.getByText('[Raw] 2026-11-15: CMS dữ liệu thiếu', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Không xuất mã khách hàng, biển số/)).toContainText('số điện thoại');
+  await expect(page.getByText(/Raw có mã khách hàng và biển số/)).toContainText('số điện thoại');
 });
 
 for (const role of ['ADMIN', 'SUPER_ADMIN']) {

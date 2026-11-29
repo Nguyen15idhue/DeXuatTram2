@@ -441,12 +441,12 @@ const optionalText = value => typeof value === "string" && value.trim() ? value.
 const optionalNumber = (value, max = Infinity) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max ? value : null;
 
-const buildRawRows = (from, transactions, to = from) => {
+const buildRawRows = (from, transactions, to = from, until = null) => {
   const rows = [];
   for (const transaction of transactions) {
     const start = timestamp(transaction.startTime, "thời gian bắt đầu phiên raw");
     const date = dayKey(new Date(start));
-    if (date < from || date > to) continue;
+    if (date < from || date > to || (until !== null && start > until)) continue;
     const end = transaction.endTime == null || transaction.endTime === ""
       ? null
       : timestamp(transaction.endTime, "thời gian kết thúc phiên raw");
@@ -580,7 +580,7 @@ const getStatus = () => {
     spreadsheetUrl: config.spreadsheetId
       ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(config.spreadsheetId)}/edit`
       : "",
-    schedule: "07:00 Asia/Ho_Chi_Minh — ngày hôm trước",
+    schedule: "Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại",
     yesterday: offsetDay(today, -1),
     today,
     headers: HEADERS,
@@ -612,9 +612,10 @@ const executeRun = async (run, config) => {
       : null;
     const rawRowsByDate = raw && await capture("raw", null, async () => {
       run.phase = `Đang lấy phiên raw ${run.from} → ${run.to}`;
-      const transactions = await client.getRawTransactions(run.from, run.to);
+      const transactions = await client.getRawTransactions();
       const byDate = new Map();
-      for (const row of buildRawRows(run.from, transactions, run.to)) {
+      const until = run.trigger === "scheduled" ? Date.now() : null;
+      for (const row of buildRawRows(run.from, transactions, run.to, until)) {
         const date = row[1];
         if (!byDate.has(date)) byDate.set(date, []);
         byDate.get(date).push(row);
@@ -624,7 +625,7 @@ const executeRun = async (run, config) => {
     const fetchedAt = new Date().toISOString();
     for (let date = run.from; (summary || rawRowsByDate) && date <= run.to; date = offsetDay(date, 1)) {
       run.phase = `Đang xử lý ${date}`;
-      if (summary) await capture("summary", date, async () => {
+      if (summary && (!run.summaryDates || run.summaryDates.includes(date))) await capture("summary", date, async () => {
         const transactions = await client.getTransactions(date);
         const row = aggregate({ date, points: summary.points, customers: summary.customers, transactions, fetchedAt });
         await summary.writer.write(row);
@@ -651,11 +652,15 @@ const executeRun = async (run, config) => {
     run.phase = "Đã kết thúc";
   }
 };
-const startRun = ({ from, to, trigger = "manual", rawOnly = false } = {}) => {
+const startRun = ({ from, to, trigger = "manual", rawOnly = false, summaryDates = null } = {}) => {
   if (typeof rawOnly !== "boolean") throw error("rawOnly phải là true hoặc false");
   if (currentRun?.status === "RUNNING")
     throw error("Đang có lượt thống kê CMS chạy. Hãy chờ hoàn tất.", 409);
-  const range = validateRange(from, to, new Date(), rawOnly);
+  if (summaryDates !== null && (trigger !== "scheduled" || !Array.isArray(summaryDates)
+    || !summaryDates.length || summaryDates.some(date => !validDate(date) || date < from || date > to))) {
+    throw error("Danh sách ngày tổng hợp không hợp lệ");
+  }
+  const range = validateRange(from, to, new Date(), rawOnly || trigger === "scheduled");
   const config = getConfig();
   if (!config.configured) throw error(config.message, 503);
   if (rawOnly && !config.rawEnabled) throw error("Chưa bật xuất dữ liệu raw (CMS_RAW_SHEET_ENABLED)", 503);
@@ -664,6 +669,7 @@ const startRun = ({ from, to, trigger = "manual", rawOnly = false } = {}) => {
     ...range,
     trigger,
     rawOnly,
+    summaryDates,
     status: "RUNNING",
     processed: 0,
     phase: "Đang kiểm tra key và Google Sheet",

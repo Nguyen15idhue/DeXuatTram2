@@ -1,25 +1,40 @@
 const reports = require('../services/cmsReportService');
 
-let lastDay = null;
-let pendingDate = null;
+let lastHour = null;
+let pending = false;
+let finalizedDate = null;
+let scheduledRun = null;
 const tick = (now = new Date()) => {
-  const hourMinute = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  const hour = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', hourCycle: 'h23'
   }).format(now);
   const day = reports.dayKey(now);
-  if (hourMinute === '07:00' && lastDay !== day) {
-    lastDay = day;
-    pendingDate = reports.yesterday(now);
+  const previous = reports.yesterday(now);
+  if (scheduledRun && scheduledRun.status !== 'RUNNING') {
+    if (scheduledRun.rows.some((row) => row[0] === scheduledRun.finalizeDate)) {
+      finalizedDate = scheduledRun.finalizeDate;
+    }
+    scheduledRun = null;
   }
-  if (!pendingDate || reports.getStatus().run?.status === 'RUNNING') return;
+  const slot = `${day}T${hour}`;
+  if (lastHour !== slot) {
+    lastHour = slot;
+    pending = true;
+  }
+  if (!pending || reports.getStatus().run?.status === 'RUNNING') return;
   if (!reports.getConfig().configured) {
-    console.warn('[CmsReportWorker] Bỏ lượt 07:00: chưa cấu hình CMS/Google Sheet');
-    pendingDate = null;
+    console.warn('[CmsReportWorker] Bỏ lượt theo giờ: chưa cấu hình CMS/Google Sheet');
+    pending = false;
     return;
   }
   try {
-    reports.startRun({ from: pendingDate, to: pendingDate, trigger: 'scheduled' });
-    pendingDate = null;
+    const finalizeDate = finalizedDate === previous ? null : previous;
+    scheduledRun = reports.startRun({
+      from: previous, to: day, trigger: 'scheduled',
+      summaryDates: finalizeDate ? [finalizeDate, day] : [day]
+    });
+    scheduledRun.finalizeDate = finalizeDate;
+    pending = false;
   } catch (cause) {
     console.error('[CmsReportWorker] start:', cause.message);
   }

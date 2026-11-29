@@ -137,7 +137,7 @@ const createClient = () => {
   getCustomers: () => list('/admin/driver', 'drivers', 'userId', {},
       row => ({ createdAt: row.createdAt })),
     getTransactions: date => listTransactions({ from: date, to: date }),
-    getRawTransactions: (from, to) => listTransactions({ dateFilter: '30_NGAY_GAN_NHAT', from, to }, 10, true)
+    getRawTransactions: () => listTransactions({}, 10, true)
   };
 };
 

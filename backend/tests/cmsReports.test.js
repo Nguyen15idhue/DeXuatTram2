@@ -427,16 +427,21 @@ for (const { label, rows, message } of [
   });
 }
 
-test("raw rows use Vietnam start date, retain charging and zero-cost sessions, and omit unverified and personal values", () => {
+test("raw rows use Vietnam start date, retain charging and zero-cost sessions, and omit customer names", () => {
   const rows = reports.buildRawRows("2026-11-16", [
     { id: "fixture-1", startTime: "2026-11-16T16:30:00Z", endTime: "2026-11-16T18:30:00Z", status: "FINISHED", totalCost: 0 },
-    { id: "fixture-2", startTime: "2026-11-15T17:00:00Z", status: "CHARGING", plate: "not-exported", customer: "not-exported", totalCost: 99 },
+    { id: "fixture-2", startTime: "2026-11-15T17:00:00Z", status: "CHARGING", plate: "fixture-plate", customer: "not-exported", totalCost: 99 },
     { id: "fixture-next", startTime: "2026-11-16T17:00:00Z", status: "CHARGING" },
   ]);
   assert.deepEqual(rows, [
     ["fixture-1", "2026-11-16", "11/2026", "16/11/2026 23:30", "17/11/2026 01:30", 2, ...Array(7).fill(null), 0, "Đã kết thúc", ...Array(6).fill(null)],
-    ["fixture-2", "2026-11-16", "11/2026", "16/11/2026 00:00", "", "", ...Array(7).fill(null), 99, "Đang sạc", ...Array(6).fill(null)],
+    ["fixture-2", "2026-11-16", "11/2026", "16/11/2026 00:00", "", "", ...Array(5).fill(null), "fixture-plate", null, 99, "Đang sạc", ...Array(6).fill(null)],
   ]);
+  assert.doesNotMatch(JSON.stringify(rows), /not-exported/);
+  assert.deepEqual(reports.buildRawRows("2026-11-16", [
+    { id: "before", startTime: "2026-11-16T08:00:00Z", status: "CHARGING" },
+    { id: "future", startTime: "2026-11-16T09:00:00Z", status: "CHARGING" },
+  ], "2026-11-16", Date.parse("2026-11-16T08:30:00Z")).map(row => row[0]), ["before"]);
 });
 
 test("raw writer upserts by ID and preserves existing unverified columns", async (t) => {
@@ -498,18 +503,18 @@ test("raw sync writes paginated CMS session API records into the configured spre
     if (url.pathname.endsWith("/admin/driver")) return Response.json({ ...body, drivers: [] });
     assert.equal(url.pathname, "/api/v1/admin/ct");
     const page = Number(url.searchParams.get("page"));
-    if (!url.searchParams.has("dateFilter")) {
+    if (url.searchParams.get("limit") === "100") {
       assert.equal(url.searchParams.get("limit"), "100");
       assert.equal(url.searchParams.get("from"), url.searchParams.get("to"));
       return Response.json({ ...body, chargeTransactions: [] });
     }
     pages.push(page);
-    assert.equal(url.searchParams.get("dateFilter"), "30_NGAY_GAN_NHAT");
+    assert.equal(url.searchParams.has("dateFilter"), false);
     assert.equal(url.searchParams.get("limit"), "10");
     assert.equal(url.searchParams.get("isTestTransaction"), "0");
     assert.equal(url.searchParams.get("exclusionZeroCost"), "false");
-    assert.equal(url.searchParams.get("from"), "2026-11-16");
-    assert.equal(url.searchParams.get("to"), "2026-11-17");
+    assert.equal(url.searchParams.has("from"), false);
+    assert.equal(url.searchParams.has("to"), false);
     return Response.json({ ...body, page, total: 3, limit: 1, chargeTransactions: [{
       transactionId: 1234 + page, startTime: `2026-11-${16 + page}T00:00:00Z`,
       status: "CHARGING", totalCost: 0, transactionCode: `CT-TEST-${page}`,
@@ -572,13 +577,43 @@ test("raw-only uses the selected range and writes only the existing raw tab", as
   assert.equal(run.processed, 2);
   assert.deepEqual(run.rows, []);
   assert.deepEqual(run.rawResults, [{ date: range.from, count: 1 }, { date: range.to, count: 0 }]);
-  assert.deepEqual(rawRead.mock.calls.map(call => call.arguments), [[range.from, range.to]]);
+  assert.deepEqual(rawRead.mock.calls.map(call => call.arguments), [[]]);
   assert.equal(summaryRead.mock.callCount(), 0);
   assert.equal(createSummary.mock.callCount(), 0);
   assert.deepEqual(writes.flatMap(write => write.requestBody.data.map(item => item.range)), ["'phien_sac_raw'!A2:U2"]);
   process.env.CMS_RAW_SHEET_ENABLED = "false";
   assert.throws(() => reports.startRun(range), { statusCode: 503 });
   assert.throws(() => reports.startRun({ ...range, rawOnly: "true" }), { statusCode: 400 });
+});
+
+test("scheduled run writes only selected summary dates while raw covers both days", async (t) => {
+  setEnv(t, {
+    CMS_API_KEY: "fixture-key", CMS_GOOGLE_SHEETS_SPREADSHEET_ID: "fixture-sheet",
+    GOOGLE_APPLICATION_CREDENTIALS: "fixture.json", CMS_RAW_SHEET_ENABLED: "true",
+  });
+  t.mock.method(fs, "existsSync", () => true);
+  const today = reports.dayKey();
+  const previous = reports.yesterday();
+  const summaryDates = [];
+  const rawIds = [];
+  const makeTx = (id, date) => ({ id, startTime: `${date}T00:00:00+07:00`, status: "CHARGING", totalCost: 0 });
+  t.mock.method(cmsApi, "createClient", () => ({
+    renewKey: async () => {}, getPoints: async () => [], getCustomers: async () => [],
+    getTransactions: async date => { summaryDates.push(date); return []; },
+    getRawTransactions: async () => [makeTx("previous", previous), makeTx("today", today)],
+  }));
+  t.mock.method(reports, "createSheetWriter", async () => ({ write: async () => {} }));
+  t.mock.method(reports, "createRawSheetWriter", async () => ({
+    write: async rows => rawIds.push(...rows.map(row => row[0])),
+  }));
+  const run = reports.startRun({ from: previous, to: today, trigger: "scheduled", summaryDates: [today] });
+  for (let i = 0; i < 50 && run.status === "RUNNING"; i++)
+    await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.status, "SUCCESS");
+  assert.deepEqual(summaryDates, [today]);
+  assert.deepEqual(rawIds, ["previous", "today"]);
+  assert.deepEqual(run.rows.map(row => row[0]), [today]);
+  assert.throws(() => reports.startRun({ from: previous, to: today, summaryDates: [today] }), { statusCode: 400 });
 });
 
 test("raw init and per-day errors do not prevent summary writes, and status contains counts only", async (t) => {
@@ -659,7 +694,7 @@ test("background run rejects concurrency, surfaces per-day errors and allows exp
   assert.equal(retry.status, "SUCCESS");
 });
 
-test("worker runs yesterday at 07:00 Vietnam time once, regardless of host timezone", (t) => {
+test("hourly worker finalizes yesterday once, retries failures and waits for active runs", (t) => {
   const worker = require("../src/workers/cmsReportWorker");
   const starts = [];
   let busy = false;
@@ -667,19 +702,42 @@ test("worker runs yesterday at 07:00 Vietnam time once, regardless of host timez
   t.mock.method(reports, "getStatus", () => ({
     run: { status: busy ? "RUNNING" : "SUCCESS" },
   }));
-  t.mock.method(reports, "startRun", (input) => starts.push(input));
-  worker.tick(new Date("2027-01-01T23:59:00Z"));
-  worker.tick(new Date("2027-01-02T00:00:00Z"));
-  worker.tick(new Date("2027-01-02T00:00:30Z"));
-  assert.deepEqual(starts, [
-    { from: "2027-01-01", to: "2027-01-01", trigger: "scheduled" },
-  ]);
+  t.mock.method(reports, "startRun", (input) => {
+    const run = { status: "RUNNING", rows: [] };
+    starts.push({ input, run });
+    return run;
+  });
+  worker.tick(new Date("2027-01-01T14:00:00Z"));
+  worker.tick(new Date("2027-01-01T14:00:30Z"));
+  assert.deepEqual(starts[0].input, {
+    from: "2026-12-31", to: "2027-01-01", trigger: "scheduled",
+    summaryDates: ["2026-12-31", "2027-01-01"]
+  });
+  assert.equal(starts.length, 1);
+  starts[0].run.status = "PARTIAL";
+  starts[0].run.rows = [["2027-01-01"]];
   busy = true;
-  worker.tick(new Date("2027-01-03T00:00:00Z"));
+  worker.tick(new Date("2027-01-01T15:00:00Z"));
   assert.equal(starts.length, 1);
   busy = false;
-  worker.tick(new Date("2027-01-03T00:05:00Z"));
-  assert.equal(starts[1].from, "2027-01-02");
+  worker.tick(new Date("2027-01-01T15:05:00Z"));
+  assert.deepEqual(starts[1].input.summaryDates, ["2026-12-31", "2027-01-01"]);
+  starts[1].run.status = "SUCCESS";
+  starts[1].run.rows = [["2026-12-31"], ["2027-01-01"]];
+  worker.tick(new Date("2027-01-01T16:00:00Z"));
+  assert.deepEqual(starts[2].input.summaryDates, ["2027-01-01"]);
+  starts[2].run.status = "SUCCESS";
+  starts[2].run.rows = [["2027-01-01"]];
+  worker.tick(new Date("2027-01-01T17:00:00Z"));
+  assert.deepEqual(starts[3].input.summaryDates, ["2027-01-01", "2027-01-02"]);
+  starts[3].run.status = "SUCCESS";
+  starts[3].run.rows = [["2027-01-01"], ["2027-01-02"]];
+  worker.tick(new Date("2027-01-01T18:00:00Z"));
+  assert.deepEqual(starts[4].input.summaryDates, ["2027-01-02"]);
+  starts[4].run.status = "SUCCESS";
+  starts[4].run.rows = [["2027-01-02"]];
+  worker.tick(new Date("2027-01-02T17:00:00Z"));
+  assert.deepEqual(starts[5].input.summaryDates, ["2027-01-02", "2027-01-03"]);
 });
 
 test("CMS status/run endpoints reject non-admins and never expose the CMS key", async (t) => {

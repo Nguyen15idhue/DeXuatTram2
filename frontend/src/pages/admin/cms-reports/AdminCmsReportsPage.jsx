@@ -104,7 +104,7 @@ const AdminCmsReportsPage = () => {
       <div className="card bg-base-100 shadow-sm border border-base-200">
         <div className="card-body gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm">Tự động: {data?.schedule || '07:00 Asia/Ho_Chi_Minh — ngày hôm trước'}</p>
+            <p className="text-sm">Tự động: {data?.schedule || 'Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại'}</p>
             <div className="flex gap-2">
               <button type="button" className="btn btn-sm btn-ghost" onClick={load}><RefreshCw size={16} /> Làm mới</button>
               {data?.spreadsheetUrl && <a className="btn btn-sm btn-outline" href={data.spreadsheetUrl} target="_blank" rel="noopener noreferrer">
@@ -140,7 +140,7 @@ const AdminCmsReportsPage = () => {
             </button>
           </form>
           <div className="text-sm text-base-content/70 space-y-1">
-            <p>Trụ mới: ngày tạo cách ngày báo cáo không quá 1 tháng lịch. Phiên FINISHED, gồm phiên 0 đồng; thời lượng và doanh thu tính theo ngày bắt đầu.</p>
+            <p>Trụ mới: ngày tạo cách ngày báo cáo không quá 1 tháng lịch. Thống kê chỉ tính phiên FINISHED có chi phí lớn hơn 0; thời lượng và doanh thu tính theo ngày bắt đầu.</p>
             <p>Phiên FINISHED thiếu thời gian kết thúc bị loại khỏi tất cả chỉ số phiên sạc; số phiên bị loại được ghi tại cột Cảnh báo dữ liệu.</p>
             <p>Online/offline là trạng thái lúc lấy dữ liệu, không phải lịch sử. Ngày đã có trên Sheet sẽ được cập nhật, không thêm dòng trùng.</p>
             {data?.raw && <p>
@@ -149,7 +149,7 @@ const AdminCmsReportsPage = () => {
                 : 'chưa bật đồng bộ raw.'}
             </p>}
             {data?.raw?.enabled && <p>
-              Chỉ nút raw lấy được ngày hôm nay. Không xuất mã khách hàng, biển số, tên chủ xe, số điện thoại hoặc số hóa đơn.
+              Khi chạy thủ công chỉ nút raw lấy được ngày hôm nay. Raw có mã khách hàng và biển số; không xuất tên chủ xe, số điện thoại hoặc số hóa đơn.
             </p>}
             <p>Tiến độ và kết quả dưới đây chỉ giữ trong bộ nhớ của một backend. Khởi động lại sẽ mất tiến độ; có thể chạy lại ngày cần lấy.</p>
           </div>
