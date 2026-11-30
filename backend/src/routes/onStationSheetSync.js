@@ -25,7 +25,7 @@ router.get('/status', requireAuth, requireAdmin, controller.status);
  *   post:
  *     tags: [Admin - Proposals]
  *     summary: Xếp toàn bộ trạm ON hiện có vào hàng đợi đồng bộ Google Sheet
- *     description: Đồng bộ cột A–T, dùng Mã trạm CMS ở B làm khóa cập nhật/thêm. E giống S, F giống T; giữ nguyên U trở đi. Mã cũ khi đổi được giữ lại và cảnh báo xử lý thủ công.
+ *     description: Đồng bộ cột A–T, dùng Mã trạm CMS ở B làm khóa cập nhật/thêm. E giống S, F giống T; giữ nguyên U trở đi. Mã cũ khi đổi được giữ lại và cảnh báo xử lý thủ công. Đợt đồng bộ hằng ngày/cuối ngày chỉ thêm các trạm mới chưa có trên Sheet, không cập nhật lại các dòng đã có.
  *     security:
  *       - bearerAuth: []
  *     responses:

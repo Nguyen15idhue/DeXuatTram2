@@ -201,6 +201,20 @@ test('sheet updates, inserts and clears A-T using the CMS code in B while preser
   } finally { pool.query = originalQuery; }
 });
 
+test('daily add-only mode skips updates for existing stations and appends only new ones', async (t) => {
+  t.mock.method(pool, 'query', async () => [[]]);
+  const existing = service.buildRow(proposal(), 5);
+  const sheet = sheetMock([service.HEADER_ROW, existing]);
+  await service.writeSheetRows(sheet, config, jobs, new Map([[1, proposal()]]), keys(), { updateExisting: false });
+  assert.equal(sheet.calls.length, 1);
+  assert.equal(sheet.calls[0].requestBody.data.length, 1);
+  const empty = sheetMock([service.HEADER_ROW]);
+  await service.writeSheetRows(empty, config, jobs, new Map([[1, proposal()]]), keys(), { updateExisting: false });
+  assert.equal(empty.calls.length, 1);
+  assert.equal(empty.calls[0].requestBody.data.length, 2);
+  assert.equal(empty.calls[0].requestBody.data[1].range, "'ON stations'!A2:T2");
+});
+
 test('CMS key wins even when R contains a different proposal code', async (t) => {
   t.mock.method(pool, 'query', async () => [[]]);
   const first = service.buildRow(proposal(), 1);
@@ -441,6 +455,16 @@ test('legacy R detects old CMS for warning without using it to select update row
   await service.writeSheetRows(sheet, config, jobs, new Map([[1, proposal()]]), keys());
   assert.equal(sheet.calls[0].requestBody.data[1].range, "'ON stations'!A3:T3");
   assert.deepEqual(queries[0][1], [1, 'LEGACY', 'EMS001']);
+});
+
+test('source returns NPP when the responsible person belongs to Kênh Nhà phân phối', () => {
+  const sourceOf = (creatorCustomData, creatorRole) => service.buildRow(
+    proposal({ creator_custom_data: creatorCustomData, creator_role: creatorRole }), 1
+  )[5];
+  assert.equal(sourceOf({ department: 'Kênh Nhà phân phối' }, 'SALES'), 'NPP');
+  assert.equal(sourceOf({ department: 'Kênh Nhà Phân Phối' }, 'SALES'), 'NPP');
+  assert.equal(sourceOf({ department: 'Trung tâm Kinh doanh miền Bắc' }, 'SALES'), 'MB');
+  assert.equal(sourceOf({ department: 'Phòng Chính sách và Phát triển dự án' }, 'SALES'), 'PDA');
 });
 
 test('historical rows do not reopen warnings after current CMS was already synchronized', async t => {

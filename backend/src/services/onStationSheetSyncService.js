@@ -213,6 +213,7 @@ const resolveSource = (proposal, model) => {
   if (proposal.creator_role === 'NPP') return 'NPP';
   const department = scalarValue(parseObject(proposal.creator_custom_data).department)
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  if (department.includes('phan phoi')) return 'NPP';
   if (department.includes('chinh sach') && department.includes('phat trien du an')) return 'PDA';
   if (/(kinh doanh|\bkd\b)/.test(department)) {
     if (department.includes('mien bac')) return 'MB';
@@ -379,10 +380,11 @@ const resolveKey = (keyById, proposalId, proposal, operation) => {
   return key;
 };
 
-const writeSheetRows = async (sheets, config, jobs, proposalsById, keyById) => {
+const writeSheetRows = async (sheets, config, jobs, proposalsById, keyById, options = {}) => {
   const tab = quoteTab(config.tabName);
   const sheetIndex = await readSheetRows(sheets, config);
   const { rowById, rowsByProposal, maxSerial } = sheetIndex;
+  const updateExisting = options.updateExisting !== false;
   const updates = [];
   const clears = [];
   const completed = [];
@@ -414,6 +416,10 @@ const writeSheetRows = async (sheets, config, jobs, proposalsById, keyById) => {
       : new Set(rowsByProposal.get(code) || []);
     priorKeys.delete(key);
     const warnings = [...priorKeys];
+    if (existing && !updateExisting) {
+      completed.push({ job, key, code, warnings, skipped: true });
+      continue;
+    }
     const serial = existing && existing.serial ? existing.serial : nextSerial++;
     const row = buildRow(proposal, serial);
     row[KEY_COLUMN_INDEX] = key;
@@ -485,7 +491,7 @@ const writeSheetRows = async (sheets, config, jobs, proposalsById, keyById) => {
   }
 };
 
-const processBatch = async (limit = BATCH_SIZE) => {
+const processBatch = async (limit = BATCH_SIZE, options = {}) => {
   const config = getConfig();
   if (!config.configured) return { processed: 0, disabled: true };
   const connection = await pool.getConnection();
@@ -557,7 +563,7 @@ const processBatch = async (limit = BATCH_SIZE) => {
     selectedJobs = validJobs;
     if (!validJobs.length) return { processed: 0, failed: jobs.length };
     const sheets = await createSheetsClient(config);
-    await writeSheetRows(sheets, config, validJobs, proposalsById, keyById);
+    await writeSheetRows(sheets, config, validJobs, proposalsById, keyById, options);
     return { processed: validJobs.length, failed: jobs.length - validJobs.length };
   } catch (error) {
     console.error('[OnStationSheetSync] Batch failed:', error);

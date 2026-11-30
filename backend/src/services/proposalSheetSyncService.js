@@ -431,13 +431,27 @@ const salesProfile = (user) => ({
   chucVu: user?.chuc_vu || ''
 });
 
-const resolveProposalManagers = (proposal) => {
+const resolveProposalManagers = (proposal, usersById = new Map()) => {
+  const salesManager = salesProfile({
+    full_name: proposal.sales_quan_ly_name || '',
+    department: proposal.sales_quan_ly_department || '',
+    chuc_vu: proposal.sales_quan_ly_chuc_vu || ''
+  });
+  const responsibleUser = (value) => {
+    const id = userFieldId(value);
+    const user = id ? usersById.get(Number(id)) : null;
+    if (!user) return salesProfile({});
+    return salesProfile({ full_name: user.full_name, department: user.department, chuc_vu: user.chuc_vu });
+  };
   const chain = [
+    salesManager,
+    responsibleUser(parseObject(proposal.custom_data).nguoi_phu_trach),
+    responsibleUser(parseObject(proposal.custom_data).nguoi_de_xuat),
     salesProfile({ full_name: proposal.submitter_name, department: proposal.submitter_department, chuc_vu: proposal.submitter_chuc_vu }),
     salesProfile({ full_name: proposal.parent_name, department: proposal.parent_department, chuc_vu: proposal.parent_chuc_vu }),
     salesProfile({ full_name: proposal.grandparent_name, department: proposal.grandparent_department, chuc_vu: proposal.grandparent_chuc_vu })
   ];
-  const areaDirector = chain.find((user) => isGdkv(user.chucVu, user.department));
+  const areaDirector = chain.find((user) => isGdkv(user.chucVu, user.department) || isGdtt(user.chucVu, user.department));
   return {
     areaDirector: areaDirector?.name || '',
     areaDepartment: areaDirector?.department || '',
@@ -586,7 +600,7 @@ const resolveBaseRowValues = (proposal, definitions, serial, usersById) => {
   const noteLabel = GRADING_NOTE_LABELS[noteCode] || noteCode;
   const legalName = scalarValue(custom.lk_ten_phap_nhan || custom.nq_ten_khach_hang || proposal.owner_name);
   const phone = scalarValue(custom.lk_sdt || custom.nq_sdt || proposal.owner_phone);
-  const managers = resolveProposalManagers(proposal);
+  const managers = resolveProposalManagers(proposal, usersById);
   const province = scalarValue(custom.province);
   const ward = scalarValue(custom.xa_phuong || custom.ward);
   const region = optionLabel(definitions, 'vung_mien', custom.vung_mien, scalarValue(custom.vung_mien));
@@ -811,6 +825,9 @@ const loadProposals = async (proposalIds, tabName) => {
             grandparent.full_name AS grandparent_name,
             JSON_UNQUOTE(JSON_EXTRACT(grandparent.custom_data, '$.department')) AS grandparent_department,
             JSON_UNQUOTE(JSON_EXTRACT(grandparent.custom_data, '$.chuc_vu')) AS grandparent_chuc_vu,
+            sm.full_name AS sales_quan_ly_name,
+            JSON_UNQUOTE(JSON_EXTRACT(sm.custom_data, '$.department')) AS sales_quan_ly_department,
+            JSON_UNQUOTE(JSON_EXTRACT(sm.custom_data, '$.chuc_vu')) AS sales_quan_ly_chuc_vu,
             EXISTS (
               SELECT 1 FROM proposal_requests r
                WHERE r.proposal_id = p.id AND r.request_type = 'RE_GRADE' AND r.status = 'OPEN'
@@ -828,6 +845,7 @@ const loadProposals = async (proposalIds, tabName) => {
         LEFT JOIN users u ON u.id = p.user_id
         LEFT JOIN users parent ON parent.id = u.parent_id
         LEFT JOIN users grandparent ON grandparent.id = parent.parent_id
+        LEFT JOIN users sm ON sm.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED)
         WHERE p.id IN (${proposalIds.map(() => '?').join(',')})`,
     proposalIds
   );

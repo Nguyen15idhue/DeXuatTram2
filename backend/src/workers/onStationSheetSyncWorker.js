@@ -9,7 +9,7 @@ const tick = async () => {
   try {
     const config = onStationSheetSyncService.getConfig();
     if (!config.configured) return;
-    const result = await onStationSheetSyncService.processBatch();
+    const result = await onStationSheetSyncService.processBatch(undefined, { updateExisting: false });
     if (result.processed > 0) {
       console.log(`[OnStationSheetSyncWorker] processed ${result.processed}`);
     }
