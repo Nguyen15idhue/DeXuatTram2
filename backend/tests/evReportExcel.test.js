@@ -72,7 +72,7 @@ test('export endpoint authorizes only the current EV report manager roles', asyn
         requireUserManager
       };
       if (request === '../middlewares/rateLimits') return {
-        guestSubmitLimiter: pass, guestTrackLimiter: pass, adminLimiter: pass, excelLimiter: pass
+        guestSubmitLimiter: pass, guestTrackLimiter: pass, adminLimiter: pass, excelLimiter: pass, publicDataLimiter: pass
       };
       if (request === '../controllers/evReportController') {
         const controller = new Proxy({}, { get: (target, key) => target[key] || ((req, res) => res.sendStatus(204)) });

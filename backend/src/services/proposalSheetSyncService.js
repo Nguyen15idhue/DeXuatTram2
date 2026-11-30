@@ -446,16 +446,21 @@ const resolveProposalManagers = (proposal, usersById = new Map()) => {
   const chain = [
     salesManager,
     responsibleUser(parseObject(proposal.custom_data).nguoi_phu_trach),
+    responsibleUser(parseObject(proposal.custom_data).nguoi_gio_phu_trach),
     responsibleUser(parseObject(proposal.custom_data).nguoi_de_xuat),
     salesProfile({ full_name: proposal.submitter_name, department: proposal.submitter_department, chuc_vu: proposal.submitter_chuc_vu }),
     salesProfile({ full_name: proposal.parent_name, department: proposal.parent_department, chuc_vu: proposal.parent_chuc_vu }),
     salesProfile({ full_name: proposal.grandparent_name, department: proposal.grandparent_department, chuc_vu: proposal.grandparent_chuc_vu })
   ];
   const areaDirector = chain.find((user) => isGdkv(user.chucVu, user.department) || isGdtt(user.chucVu, user.department));
+  const centerDirectorUser = responsibleUser(parseObject(proposal.custom_data).nguoi_gio_phu_trach);
+  const centerDirector = centerDirectorUser && isGdtt(centerDirectorUser.chucVu, centerDirectorUser.department)
+    ? centerDirectorUser.name
+    : chain.find((user) => isGdtt(user.chucVu, user.department))?.name || '';
   return {
     areaDirector: areaDirector?.name || '',
     areaDepartment: areaDirector?.department || '',
-    centerDirector: chain.find((user) => isGdtt(user.chucVu, user.department))?.name || ''
+    centerDirector
   };
 };
 
