@@ -229,7 +229,7 @@ const ProposalReportUpdateModal = ({
     [record],
   );
   const pricesByName = useMemo(
-    () => new Map(truTypes.map((item) => [String(item.ten), Number(item.gia)])),
+    () => new Map(truTypes.map((item) => [String(item.ten), { gia: Number(item.gia), gia_uu_dai: Number(item.gia_uu_dai) }])),
     [truTypes],
   );
   const totalValue = useMemo(
@@ -251,7 +251,7 @@ const ProposalReportUpdateModal = ({
         Number.isInteger(Number(row.so_luong)) &&
         Number(row.so_luong) > 0 &&
         row.loai_tru &&
-        Number.isFinite(pricesByName.get(String(row.loai_tru))),
+        Number.isFinite(pricesByName.get(String(row.loai_tru))?.gia),
     );
 
   useEffect(() => {
@@ -290,6 +290,7 @@ const ProposalReportUpdateModal = ({
         const rows = (res?.data?.rows || []).map((item) => item.data || {});
         const nameKey = cols.find((col) => col.key === "ten")?.key || "ten";
         const priceKey = cols.find((col) => col.key === "gia")?.key || "gia";
+        const uuDaiKey = cols.find((col) => col.key === "gia_uu_dai")?.key || "gia_uu_dai";
         const nextTypes = rows
           .filter(
             (item) => item[nameKey] && Number.isFinite(Number(item[priceKey])),
@@ -297,18 +298,18 @@ const ProposalReportUpdateModal = ({
           .map((item) => ({
             ten: String(item[nameKey]),
             gia: Number(item[priceKey]),
+            gia_uu_dai: Number.isFinite(Number(item[uuDaiKey]))
+              ? Number(item[uuDaiKey])
+              : Number(item[priceKey]),
           }));
         setTruTypes(nextTypes);
         setChotRows((current) =>
-          current.map((row) =>
-            row.loai_tru && nextTypes.some((item) => item.ten === row.loai_tru)
-              ? {
-                  ...row,
-                  gia_chot: nextTypes.find((item) => item.ten === row.loai_tru)
-                    .gia,
-                }
-              : row,
-          ),
+          current.map((row) => {
+            if (!row.loai_tru || !nextTypes.some((item) => item.ten === row.loai_tru)) return row;
+            const type = nextTypes.find((item) => item.ten === row.loai_tru);
+            const price = row.mo_hinh === "NQ" ? type.gia_uu_dai : type.gia;
+            return { ...row, gia_chot: price };
+          }),
         );
       })
       .catch((err) => {
@@ -330,8 +331,17 @@ const ProposalReportUpdateModal = ({
       current.map((row, rowIndex) => {
         if (rowIndex !== index) return row;
         const next = { ...row, ...patch };
-        if (Object.prototype.hasOwnProperty.call(patch, "loai_tru")) {
-          next.gia_chot = pricesByName.get(String(patch.loai_tru)) ?? "";
+        const typeChanged = Object.prototype.hasOwnProperty.call(patch, "loai_tru");
+        const modelChanged = Object.prototype.hasOwnProperty.call(patch, "mo_hinh");
+        if (typeChanged || modelChanged) {
+          const loaiTru = typeChanged ? patch.loai_tru : row.loai_tru;
+          const moHinh = modelChanged ? patch.mo_hinh : row.mo_hinh;
+          const info = pricesByName.get(String(loaiTru));
+          if (info) {
+            next.gia_chot = moHinh === "NQ" ? info.gia_uu_dai : info.gia;
+          } else if (typeChanged) {
+            next.gia_chot = pricesByName.get(String(patch.loai_tru)) ?? "";
+          }
         }
         return next;
       }),
@@ -375,7 +385,7 @@ const ProposalReportUpdateModal = ({
         return `Dòng ${index + 1}: số lượng phải là số nguyên lớn hơn 0`;
       }
       if (!row.loai_tru) return `Dòng ${index + 1}: vui lòng chọn loại trụ`;
-      if (!Number.isFinite(pricesByName.get(String(row.loai_tru)))) {
+      if (!Number.isFinite(pricesByName.get(String(row.loai_tru))?.gia)) {
         return `Dòng ${index + 1}: loại trụ chưa có giá hiện tại`;
       }
     }
@@ -533,7 +543,8 @@ const ProposalReportUpdateModal = ({
                   </thead>
                   <tbody>
                     {chotRows.map((row, index) => {
-                      const price = pricesByName.get(String(row.loai_tru));
+                      const info = pricesByName.get(String(row.loai_tru));
+                      const price = info ? (row.mo_hinh === "NQ" ? info.gia_uu_dai : info.gia) : undefined;
                       const quantity = Number(row.so_luong);
                       const lineTotal =
                         Number.isInteger(quantity) &&

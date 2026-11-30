@@ -151,7 +151,8 @@ exports.update = async (id, body, user, ctx = {}) => {
       const same = previous && model === previous.mo_hinh && Number(pole.id) === Number(previous.pole_id);
       const priceInfo = state.prices.get(pole.name);
       const old = same ? originals.get(key) : null;
-      const price = old?.gia_chot != null && old.gia_chot !== '' ? old.gia_chot : priceInfo?.price;
+      const basePrice = priceInfo ? (model === 'NQ' ? priceInfo.preferential : priceInfo.price) : undefined;
+      const price = old?.gia_chot != null && old.gia_chot !== '' ? old.gia_chot : basePrice;
       const priceCents = centsOf(price);
       if (priceCents === null) throw fail(`Dòng ${index + 1}: giá chốt không hợp lệ cho ${pole.name}`);
       const amountCents = BigInt(quantity) * priceCents;
