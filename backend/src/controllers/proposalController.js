@@ -1,12 +1,13 @@
 const proposalService = require('../services/proposalService');
 const proximityService = require('../services/proximityService');
-const { forMap } = require('../services/proposalMapDisplay');
+const { forMap, canViewMapPoleGroups } = require('../services/proposalMapDisplay');
 
 exports.getAll = async (req, res) => {
   try {
-    const proposals = await proposalService.getAllProposals();
+    const showPoleGroups = await canViewMapPoleGroups(req.user);
+    const proposals = await proposalService.getAllProposals(showPoleGroups);
     res.set('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: proposals.map(p => forMap(p, req.user)) });
+    res.json({ success: true, data: proposals.map(p => forMap(p, req.user, showPoleGroups)) });
   } catch (error) {
     console.error('Get proposals error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
@@ -15,12 +16,13 @@ exports.getAll = async (req, res) => {
 
 exports.getById = async (req, res) => {
   try {
-    const proposal = await proposalService.getProposalById(req.params.id);
+    const showPoleGroups = await canViewMapPoleGroups(req.user);
+    const proposal = await proposalService.getProposalById(req.params.id, showPoleGroups);
     if (!proposal) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
     }
     res.set('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: forMap(proposal, req.user) });
+    res.json({ success: true, data: forMap(proposal, req.user, showPoleGroups) });
   } catch (error) {
     console.error('Get proposal error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });

@@ -1,19 +1,26 @@
 const { test, expect } = require('@playwright/test');
 
-test.use({ baseURL: 'http://127.0.0.1:5174' });
+const baseURL = new URL(process.env.E2E_BASE_URL || 'http://127.0.0.1:5174').origin;
+test.use({ baseURL });
 
 for (const renderer of ['leaflet', 'maplibre']) {
-  for (const { role, status } of ['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT']
-    .flatMap(role => ['PENDING', 'ACTIVE'].map(status => ({ role, status })))) {
-    test(`${renderer}: ${role} sees permitted ${status} proposal fields on both maps`, async ({ page }) => {
+  for (const { role, department, status } of [
+    ...['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT'].map(role => ({ role, department: '' })),
+    { role: 'SALES', department: 'Ban Tổng Giám đốc' },
+    { role: 'MKT', department: 'Ban Tổng Giám đốc' }
+  ].flatMap(profile => ['PENDING', 'ACTIVE'].map(status => ({ ...profile, status })))) {
+    test(`${renderer}: ${role}${department ? ' executive office' : ''} sees permitted ${status} proposal fields on both maps`, async ({ page }) => {
       test.setTimeout(90000);
+      const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+      const canSeeGroups = isAdmin || !!department;
       const proposal = {
         id: 501, user_id: 1, latitude: 21.03, longitude: 105.85,
         status, ma_de_xuat: 'DX-TEST', address: 'Địa chỉ đề xuất riêng',
         mo_hinh_dau_tu: 'NQ_LK', loai_tru_nq: [{ loai_tru: 'DC 30', so_luong: 1 }],
         loai_tru_lk: [{ loai_tru: 'DC 60', so_luong: 2 }],
-        map_pole_summary: '1× DC 30 + 2× DC 60 (tổng 3 trụ)',
-        nearby_pole_summary: '1× DC 30 + 2× DC 60 (tổng 3 trụ)'
+        ...(canSeeGroups
+          ? { map_pole_groups: [{ label: 'Trụ NQ', value: '3× DC 120' }, { label: 'Trụ LK', value: '6× DC 60' }] }
+          : { map_pole_summary: '1× DC 30 + 2× DC 60 (tổng 3 trụ)', nearby_pole_summary: '1× DC 30 + 2× DC 60 (tổng 3 trụ)' })
       };
       const station = {
         id: 502, latitude: 21.031, longitude: 105.851, status: 'ACTIVE',
@@ -23,7 +30,7 @@ for (const renderer of ['leaflet', 'maplibre']) {
       await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
         let data = [];
-        if (path === '/api/auth/me') data = { user: { id: 1, role, full_name: 'Tester', custom_data: {} } };
+        if (path === '/api/auth/me') data = { user: { id: 1, role, department, full_name: 'Tester', custom_data: {} } };
         if (path === '/api/proposals') data = [proposal];
         if (path === '/api/stations') data = [station];
         if (path === '/api/map-configs') data = {
@@ -33,7 +40,7 @@ for (const renderer of ['leaflet', 'maplibre']) {
         };
         await route.fulfill({ json: { success: true, data } });
       });
-      await page.route(/^https?:\/\/(?!127\.0\.0\.1:5174)/, route => route.abort());
+      await page.route(/^https?:\/\//, route => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
       await page.goto('/map');
       await expect(page.locator(renderer === 'leaflet' ? '.leaflet-container' : '.maplibregl-canvas')).toBeVisible({ timeout: 45000 });
       await page.waitForFunction(expected => window.__mapRuntime?.id === expected, renderer, { timeout: 45000 });
@@ -57,8 +64,16 @@ for (const renderer of ['leaflet', 'maplibre']) {
       }
 
       async function checkProposal(popup) {
-        await expect(popup).toContainText('1× DC 30 + 2× DC 60 (tổng 3 trụ)');
-        if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
+        if (canSeeGroups) {
+          await expect(popup).toContainText('Trụ NQ: 3× DC 120');
+          await expect(popup).toContainText('Trụ LK: 6× DC 60');
+          await expect(popup).not.toContainText('DC 30');
+        } else {
+          await expect(popup).toContainText('1× DC 30 + 2× DC 60 (tổng 3 trụ)');
+          await expect(popup).not.toContainText('Trụ NQ:');
+          await expect(popup).not.toContainText('Trụ LK:');
+        }
+        if (isAdmin) {
           await expect(popup).toContainText('Địa chỉ: Địa chỉ đề xuất riêng');
           await expect(popup).toContainText('Mô hình: Nhượng quyền + Liên kết');
         } else {
