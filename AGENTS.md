@@ -233,6 +233,11 @@ Swagger UI:  http://localhost:3000/api-docs
 - API gán trụ cho nhà cung cấp giữ nguyên tồn nếu không truyền `quantity`; gán mới mặc định 0. Thay đổi tồn trực tiếp qua API này cũng chỉ ADMIN/SUPER_ADMIN và phải gửi `expected_quantity`; Back Office SALES vẫn gán được quan hệ thông thường nhưng không chỉnh tồn.
 - Kiểm thử: `node --test backend\tests\warehouseStock.test.js`; thêm `RUN_WAREHOUSE_INTEGRATION_TESTS=1` để kiểm tra MySQL bằng fixture tự dọn. UI: `npx playwright test FE-warehouse-stock --project=chromium --workers=1`, dùng `E2E_BASE_URL` trỏ Vite đang chạy.
 
+### 4.17. Quản lý hoàn tiền (chưa tích hợp CMS)
+- Migration `259` tạo danh mục dòng xe CMS và chính sách hoàn tiền; `/admin/hoan-tien/cai-dat` có ba tab hiện tại/cũ/dự kiến. SUPER_ADMIN quản lý; ADMIN Back Office hoặc Công nghệ và Quy hoạch quản lý, ADMIN khác và SALES Ban Tổng giám đốc chỉ xem. Danh mục hãng/dòng xe được đồng bộ thủ công từ CMS, giữ dòng không còn hoạt động để xem lịch sử.
+- Chính sách bắt đầu hôm nay có hiệu lực từ lúc lưu, kết thúc sau hết ngày đã chọn theo giờ Việt Nam. Sửa chính sách hiện tại kết thúc phiên bản cũ và tạo phiên bản mới với ranh giới nửa mở; bản dự kiến có thể sửa/xóa. Lịch sử thao tác lưu trong `refund_policy_audit`.
+- Có service nội bộ lưu phiên, snapshot chính sách và outbox `BLOCKED`, chống trùng theo mã phiên; chưa có đường gọi từ CMS. **Chưa hoàn tiền thực tế:** chưa có webhook nhận phiên, gửi CMS, retry hay callback; trang Phiên sạc raw và Lịch sử hoàn tiền chỉ là trang chờ. Cần thống nhất hợp đồng CMS (gồm xác thực, modelId và idempotency) trước khi triển khai, không bật gửi tiền dựa trên phần hiện tại.
+
 ## 5. Coding Conventions
 ```
 Frontend components:     PascalCase.jsx

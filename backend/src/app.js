@@ -149,6 +149,7 @@ app.use('/api/admin/historical-on-import', adminLimiter, require('./routes/histo
 app.use('/api/admin/proposal-sheet-sync', adminLimiter, proposalSheetSyncRoutes);
 app.use('/api/admin/on-station-sheet-sync', adminLimiter, onStationSheetSyncRoutes);
 app.use('/api/admin/cms-reports', adminLimiter, require('./routes/cmsReports'));
+app.use('/api/admin/refund-policies', adminLimiter, require('./routes/refundPolicies'));
 app.use('/api/admin/proposal-requests', adminLimiter, proposalRequestsRoutes);
 app.use('/api/admin/proposal-grading', adminLimiter, proposalGradingRoutes);
 app.use('/api/admin/proposal-reviews', adminLimiter, proposalReviewRoutes);

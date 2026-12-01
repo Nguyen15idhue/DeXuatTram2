@@ -27,6 +27,7 @@ import {
 } from "./utils/leadAccess";
 import RouteFallback from "./components/RouteFallback";
 import { isOnStationFullManager } from "./utils/chargingFulfillment";
+import { canAccessRefund } from "./utils/refundAccess";
 
 const LoginPage = lazy(() => import("./pages/auth/LoginPage"));
 const RegisterPage = lazy(() => import("./pages/auth/RegisterPage"));
@@ -129,6 +130,7 @@ const AdminEvReportsPage = lazy(
 const AdminCmsReportsPage = lazy(
   () => import("./pages/admin/cms-reports/AdminCmsReportsPage"),
 );
+const AdminRefundPage = lazy(() => import("./pages/admin/refund/AdminRefundPage"));
 const AdminCustomExcelExportPage = lazy(
   () => import("./pages/admin/excel-export/AdminCustomExcelExportPage"),
 );
@@ -692,6 +694,12 @@ function AppRoutes() {
               </RoleRoute>
             }
           />
+          <Route path="/admin/hoan-tien" element={<Navigate to="/admin/hoan-tien/cai-dat" replace />} />
+          <Route path="/admin/hoan-tien/:section" element={
+            <RoleRoute allowed={ADMIN_AND_SALES} accessCheck={canAccessRefund}>
+              <AdminRefundPage />
+            </RoleRoute>
+          } />
           <Route path="/admin/ev-reports/*" element={<AdminEvReportsPage />} />
           <Route
             path="/admin/excel-export"

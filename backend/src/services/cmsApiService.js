@@ -135,6 +135,29 @@ const createClient = () => {
       idTag: Array.isArray(row.cards) ? row.cards.map(c => c?.idTag).filter(Boolean).join(', ') : null,
       evcc: row.vehicleIdentity?.code || null,
     })),
+    async getBrands() {
+      const brands = [];
+      const seen = new Set();
+      let total;
+      for (let page = 0; ; page++) {
+        const body = await get('/admin/brand', { limit: 100, page });
+        if (!Array.isArray(body.brands) || !Number.isSafeInteger(body.total) || body.total < 0
+          || (body.page !== undefined && body.page !== page)
+          || (body.limit !== undefined && (!Number.isSafeInteger(body.limit) || body.limit <= 0))) {
+          throw fail('CMS trả danh mục hãng xe không hợp lệ');
+        }
+        if (total === undefined) total = body.total;
+        if (total !== body.total) throw fail('Danh mục hãng xe thay đổi khi phân trang; hãy thử lại');
+        for (const brand of body.brands) {
+          const id = Number(brand?.brandId);
+          if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) throw fail('CMS trả mã hãng xe thiếu hoặc trùng');
+          seen.add(id);
+          brands.push({ brandId: id, name: brand.name, models: brand.models });
+        }
+        if (brands.length === total) return brands;
+        if (!body.brands.length || brands.length > total) throw fail('CMS trả thiếu hoặc thừa hãng xe');
+      }
+    },
   getCustomers: () => list('/admin/driver', 'drivers', 'userId', {},
       row => ({ createdAt: row.createdAt })),
     getTransactions: date => listTransactions({ from: date, to: date }),

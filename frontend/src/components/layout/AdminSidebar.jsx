@@ -6,6 +6,7 @@ import {
   canManageBusinessCalendar,
 } from "../../utils/leadAccess";
 import useLeadTaskCounts from "../../hooks/useLeadTaskCounts";
+import { canAccessRefund } from "../../utils/refundAccess";
 import {
   proposalApprovalService,
   proposalGradingService,
@@ -204,6 +205,18 @@ const navigationItems = [
     roles: ["SUPER_ADMIN", "ADMIN"],
   },
   {
+    path: "/admin/hoan-tien",
+    label: "Quản lý hoàn tiền",
+    icon: Wallet,
+    roles: ["SUPER_ADMIN", "ADMIN", "SALES"],
+    access: canAccessRefund,
+    children: [
+      { path: "/admin/hoan-tien/cai-dat", label: "Cài đặt hoàn tiền", icon: FileText, roles: ["SUPER_ADMIN", "ADMIN", "SALES"], access: canAccessRefund },
+      { path: "/admin/hoan-tien/phien-sac-raw", label: "Phiên sạc raw", icon: List, roles: ["SUPER_ADMIN", "ADMIN", "SALES"], access: canAccessRefund },
+      { path: "/admin/hoan-tien/lich-su", label: "Lịch sử hoàn tiền", icon: History, roles: ["SUPER_ADMIN", "ADMIN", "SALES"], access: canAccessRefund },
+    ],
+  },
+  {
     path: "/admin/excel-export",
     label: "Xuất Excel",
     icon: FileSpreadsheet,
@@ -248,6 +261,7 @@ const configGroups = [
       "/admin/tai-chinh",
       "/admin/kho",
       "/admin/cms-reports",
+      "/admin/hoan-tien",
     ].map((path) => navigationItems.find((item) => item.path === path)),
   },
   {
