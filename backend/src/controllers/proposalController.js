@@ -35,7 +35,8 @@ exports.create = async (req, res) => {
       actorRole: req.user.role || null,
       ip: req.ip || null,
       formId,
-      entryFlow: true
+      entryFlow: true,
+      skipNearbyCheck: req.query.skipNearby === '1' || req.query.skipNearby === 'true',
     });
     const { autoInfoCompleted, ...data } = proposal;
     res.status(201).json({ success: true, data, infoCompleted: autoInfoCompleted || null, message: 'Tạo đề xuất thành công' });

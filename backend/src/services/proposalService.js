@@ -97,11 +97,13 @@ exports.createProposal = async (userId, data, opts = {}) => {
   let initialStatus = opts.initialStatus || await resolveInitialStatus(opts.formId);
   const provinceForZone = String(fixedData.province ?? dynamicData.province ?? '').trim();
   const radiusForZone = proximityService.getMinProposalDistanceM(provinceForZone);
-  const nearbyForZone = await proximityService.checkNearby(Number(fixedData.latitude), Number(fixedData.longitude), radiusForZone);
-  if (nearbyForZone.is_duplicate) {
-    const zoneErr = new Error(`Vị trí này nằm trong vùng không thể tạo đề xuất (cách ${nearbyForZone.nearest.distance_m}m < ${radiusForZone}m). Vui lòng chọn vị trí khác.`);
-    zoneErr.statusCode = 400;
-    throw zoneErr;
+  if (!opts.skipNearbyCheck) {
+    const nearbyForZone = await proximityService.checkNearby(Number(fixedData.latitude), Number(fixedData.longitude), radiusForZone);
+    if (nearbyForZone.is_duplicate) {
+      const zoneErr = new Error(`Vị trí này nằm trong vùng không thể tạo đề xuất (cách ${nearbyForZone.nearest.distance_m}m < ${radiusForZone}m). Vui lòng chọn vị trí khác.`);
+      zoneErr.statusCode = 400;
+      throw zoneErr;
+    }
   }
   const conn = opts.connection || await pool.getConnection();
   let recordId;
