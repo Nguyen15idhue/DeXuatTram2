@@ -2,6 +2,9 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+import { installPreloadRecovery } from './utils/preloadRecovery'
+
+if (import.meta.env.PROD) installPreloadRecovery()
 
 // App chỉ dùng theme sáng của daisyUI. Ghim `data-theme="light"` để trình duyệt
 // không tự đổi sang theme tối khi hệ điều hành (máy tính/điện thoại) đang bật
