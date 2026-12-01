@@ -161,11 +161,19 @@ export const getProposalCostRows = (row) => {
 export const isProposalFieldForModel = (fieldKey, row) => {
   const model = getProposalModelCode(row);
   if (!model) return true;
-  if (['chinh_sach_nq', 'loai_tru_nq', 'chinh_sach_lk', 'loai_tru_lk', 'chi_phi_lk', 'dat_coc', 'ghi_chu_dat_coc', 'tong_chi_phi'].includes(fieldKey)) {
+  if (fieldKey === 'loai_tru_nq') return model === 'NQ' || model === 'NQ_LK';
+  if (fieldKey === 'loai_tru_lk') return model === 'LK' || model === 'NQ_LK';
+  if (['chinh_sach_nq', 'chinh_sach_lk', 'chi_phi_lk', 'dat_coc', 'ghi_chu_dat_coc', 'tong_chi_phi'].includes(fieldKey)) {
     return model === 'NQ_LK';
   }
   if (fieldKey === 'tdt_tru') return model === 'TDT';
   return true;
+};
+
+export const getProposalFieldLabel = (field) => {
+  if (field.key === 'loai_tru_nq') return 'Loại trụ NQ';
+  if (field.key === 'loai_tru_lk') return 'Loại trụ LK';
+  return field.label || field.key;
 };
 
 export const formatProposalMoney = (value) => {

@@ -5,6 +5,8 @@ import { useAuth } from "../../../../../contexts/AuthContext";
 import { proposalLayoutService } from "../../../../../services/api";
 import {
   getLegalDocFiles,
+  getFieldValue,
+  getProposalFieldLabel,
   isProposalFieldForModel,
 } from "../../../../../utils/proposalGrading";
 import { getLayoutFiles } from "../../../../../utils/proposalDesign";
@@ -56,7 +58,7 @@ const FieldValue = ({ record, field, onViewFile }) => {
     );
   }
 
-  const value = record[field.key];
+  const value = getFieldValue(record, field.key);
   if (field.type === "table") {
     return <ProposalTableFieldValue record={record} field={field} />;
   }
@@ -108,7 +110,7 @@ const AdminProposalLayoutDetailPage = () => {
         .filter(
           (field) =>
             field.status !== "inactive" &&
-            hasValue(proposal?.[field.key]) &&
+            hasValue(getFieldValue(proposal, field.key)) &&
             !PROPOSAL_PROCESS_FIELD_KEYS.includes(field.key) &&
             isProposalFieldForModel(field.key, proposal),
         )
@@ -262,7 +264,7 @@ const AdminProposalLayoutDetailPage = () => {
                   className="min-w-0 border-b border-base-200 pb-3"
                 >
                   <p className="mb-1 text-xs font-semibold text-base-content/60">
-                    {field.label || field.key}
+                    {getProposalFieldLabel(field)}
                   </p>
                   <FieldValue
                     record={proposal}

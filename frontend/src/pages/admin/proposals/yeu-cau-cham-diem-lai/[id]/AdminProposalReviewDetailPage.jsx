@@ -21,6 +21,7 @@ import {
   formatProposalCost,
   formatProposedScale,
   isProposalFieldForModel,
+  getProposalFieldLabel,
   getProposalAddress,
   getProposalLegalName,
   getProposalPhone,
@@ -392,7 +393,7 @@ const AdminProposalReviewDetailPage = () => {
           <h2 className="mb-3 font-semibold">{group.title}</h2>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {group.fields.map((field) => (
-              <DetailField key={field.key} label={field.label || field.key}>
+              <DetailField key={field.key} label={getProposalFieldLabel(field)}>
                 <FieldValue
                   field={field}
                   record={proposal}

@@ -20,6 +20,7 @@ import ProposalDocumentRecoveryModal from "../../../../../components/admin/Propo
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { ProposalProposerCell } from "../../../../../components/admin/ProposalLinkCells";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
@@ -36,6 +37,9 @@ import {
 } from "../../../../../utils/proposalSignature";
 import {
   formatProposalCost,
+  getFieldValue,
+  getProposalFieldLabel,
+  getProposalModelCode,
   getProposalAddress,
   getProposalLegalName,
   getProposalPhone,
@@ -349,6 +353,13 @@ const AdminProposalSignDetailPage = () => {
     ...initialProposalData,
     custom_data: initialProposalData.custom_data || detail.custom_data,
   };
+  const poleFields = getProposalModelCode(proposalInfo) === "NQ_LK"
+    ? ["loai_tru_nq", "loai_tru_lk"].map((key) => ({
+        key,
+        field: (detail.fieldDefinitions || []).find((item) => item.key === key),
+        value: getFieldValue(proposalInfo, key),
+      })).filter(({ field, value }) => field?.status !== "inactive" && (field || value))
+    : [];
 
   return (
     <div className="p-4 md:p-6 space-y-3 pb-20">
@@ -459,7 +470,28 @@ const AdminProposalSignDetailPage = () => {
       </div>
 
       {detail.can_view && (
-        <ProposalStaticInfo record={proposalInfo} onViewFile={setViewing} />
+        <>
+          <ProposalStaticInfo record={proposalInfo} onViewFile={setViewing} />
+          {poleFields.length > 0 && (
+            <section className="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h2 className="mb-3 text-sm font-semibold">Loại trụ đề xuất</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {poleFields.map(({ key, field }) => (
+                  <div key={key} className="min-w-0">
+                    <h3 className="mb-1 text-xs font-semibold text-base-content/60">
+                      {getProposalFieldLabel(field || { key })}
+                    </h3>
+                    {field?.type === "table" ? (
+                      <ProposalTableFieldValue record={proposalInfo} field={field} />
+                    ) : (
+                      <p role="alert" className="text-sm text-error">Không có cấu hình bảng loại trụ hợp lệ.</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {chotRows.length > 0 && (

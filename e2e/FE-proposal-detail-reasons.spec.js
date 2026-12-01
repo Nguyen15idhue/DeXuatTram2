@@ -46,7 +46,7 @@ const progress = {
   ],
 };
 
-const setup = async (page, dataProgress = progress) => {
+const setup = async (page, dataProgress = progress, fixture = {}) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('token', 'proposal-reasons-test'));
@@ -55,15 +55,17 @@ const setup = async (page, dataProgress = progress) => {
     const proposal = { id: 101, ma_de_xuat: 'DX-101', status: 'SIGNATURE_PENDING', user_id: 1,
       review_level: 3, quy_hoach_score: 3, quy_hoach_note: 'QH hiện tại',
       phap_ly_score: 2, phap_ly_note: 'PL hiện tại', custom_data: {}, progress: dataProgress,
-      permissions: {}, documents: [], signers: [], report_files: [], layout_files: [] };
+      permissions: {}, documents: [], signers: [], report_files: [], layout_files: [], can_view: true,
+      ...fixture.proposal, fieldDefinitions: fixture.fieldDefinitions || [] };
     let data = [];
     if (path.endsWith('/auth/me')) data = { user: { id: 1, role: 'SUPER_ADMIN' } };
+    else if (path.endsWith('/field-definitions/entity/station_proposals')) data = fixture.fieldDefinitions || [];
     else if (path.endsWith('/admin/proposals/101') || path.endsWith('/proposal-approvals/101')
       || path.endsWith('/proposal-signatures/101')) data = proposal;
     else if (path.endsWith('/proposal-reports/101/documents')) data = { documents: [] };
     else if (['/proposal-grading/101', '/proposal-reviews/101', '/proposal-layouts/101', '/proposal-reports/101']
       .some(suffix => path.endsWith(suffix))) {
-      data = { proposal, progress: dataProgress, fieldDefinitions: [], requests: dataProgress?.requests || [], permissions: {} };
+      data = { proposal, progress: dataProgress, fieldDefinitions: fixture.fieldDefinitions || [], requests: dataProgress?.requests || [], permissions: {} };
     }
     await route.fulfill({ json: { success: true, data } });
   });
@@ -84,43 +86,27 @@ for (const [path, kind] of pages) {
     await requests.locator('summary').click();
     await expect(requests.getByText('Sửa lại tờ trình')).toBeVisible();
     await expect(requests.getByText('Đã bổ sung')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Lịch sử chấm điểm và xem xét' })).toHaveCount(0);
     if (!['general', 'grading'].includes(kind)) {
       const assessment = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kết quả chấm điểm và xem xét' }) });
       await expect(assessment).toContainText('QH hiện tại');
       await expect(assessment).toContainText('PL hiện tại');
       for (const text of ['Ghi chú lần đầu', 'Ghi chú chấm lại', 'Kiểm tra lại', 'Lý do trình TGĐ', 'Lý do duyệt', 'Lý do không duyệt']) {
-        await expect(assessment.getByText(text, { exact: false })).toBeVisible();
+        await expect(assessment.getByText(text, { exact: false })).toHaveCount(0);
       }
-      await expect(assessment.getByText('Kiểm tra lại', { exact: false })).toHaveCount(1);
       await expect(assessment.getByText('Tác vụ tự động')).toHaveCount(0);
     }
     expect(errors).toEqual([]);
   });
 }
 
-test('dữ liệu cũ không có nhật ký hiển thị rõ và không dựng lý do', async ({ page }) => {
+test('dữ liệu cũ không có nhật ký vẫn hiển thị kết quả hiện tại', async ({ page }) => {
   const errors = await setup(page, { requests: [], activity: [] });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/101');
-  await expect(page.getByText('Không có dữ liệu lịch sử được ghi nhận.')).toBeVisible();
+  await expect(page.getByText('QH hiện tại')).toBeVisible();
+  await expect(page.getByText('PL hiện tại')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lịch sử chấm điểm và xem xét' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Yêu cầu bổ sung / cập nhật thông tin' })).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
-
-test('giữ cả hai phòng khi chỉ còn yêu cầu chấm lại, không gán nhầm vòng', async ({ page }) => {
-  const errors = await setup(page, {
-    requests: [
-      { id: 11, request_type: 'RE_GRADE', current_status: 'RE_GRADING', round_no: 4,
-        target_title: 'Quy hoạch', description: 'Đề nghị chấm lại', requested_by_name: 'GĐTTKD' },
-      { id: 12, request_type: 'RE_GRADE', current_status: 'RE_GRADING', round_no: 4,
-        target_title: 'Pháp lý', description: 'Đề nghị chấm lại', requested_by_name: 'GĐTTKD' },
-    ],
-    activity: [],
-  });
-  await page.goto('/admin/proposals/danh-gia-layout/101');
-  const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kết quả chấm điểm và xem xét' }) });
-  await expect(history.getByText('Đề nghị chấm lại', { exact: false })).toHaveCount(2);
-  await expect(history.getByText('Giao cho: Quy hoạch')).toBeVisible();
-  await expect(history.getByText('Giao cho: Pháp lý')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -131,12 +117,137 @@ test('thiếu dữ liệu tiến trình báo lỗi thay vì hiển thị như ch
   expect(errors).toEqual([]);
 });
 
-test('nội dung thay đổi không đọc được không bị nhầm là không có lịch sử', async ({ page }) => {
-  const errors = await setup(page, {
-    requests: [],
-    activity: [{ id: 8, action: 'grading_updated', changed_fields: '{invalid', actor_name: 'Người chấm' }],
+const poleFields = ['loai_tru_nq', 'loai_tru_lk'].map(key => ({
+  key, label: 'Loại trụ', type: 'table', status: 'active',
+  source_config: { columns: [
+    { key: 'loai_tru', label: 'Loại trụ' },
+    { key: 'so_luong', label: 'Số lượng' },
+    { key: 'gia_niem_yet', label: 'Giá niêm yết' },
+  ] },
+}));
+const poleProposal = {
+  mo_hinh_dau_tu: 'NQ_LK',
+  loai_tru_nq: [{ loai_tru: 'DC NQ 120kW', so_luong: 2, gia_niem_yet: 1000000 }],
+  custom_data: { mo_hinh_dau_tu: 'NQ_LK',
+    loai_tru_lk: JSON.stringify([{ loai_tru: 'DC LK 60kW', so_luong: 3, gia_niem_yet: 2000000 }]) },
+};
+
+for (const [path, kind] of pages.filter(([, kind]) => kind !== 'grading')) {
+  test(`${kind}: hiển thị đầy đủ hai bảng trụ NQ và LK, không trùng`, async ({ page }) => {
+    const errors = await setup(page, progress, { proposal: poleProposal, fieldDefinitions: poleFields });
+    await page.goto(path);
+    for (const [label, pole, quantity] of [
+      ['Loại trụ NQ', 'DC NQ 120kW', '2'],
+      ['Loại trụ LK', 'DC LK 60kW', '3'],
+    ]) {
+      const heading = page.getByText(label, { exact: true });
+      await expect(heading).toHaveCount(1);
+      const table = heading.locator('..').locator('table');
+      await expect(table).toBeVisible();
+      await expect(table).toContainText('Giá niêm yết');
+      await expect(table.locator('tbody tr')).toContainText([pole]);
+      await expect(table.locator('tbody tr')).toContainText([quantity]);
+    }
+    expect(errors).toEqual([]);
   });
-  await page.goto('/admin/proposals/danh-gia-layout/101');
-  await expect(page.getByText('Không đọc được dữ liệu thay đổi: {invalid')).toBeVisible();
+}
+
+for (const [path, kind] of pages.filter(([, kind]) => ['report', 'approval', 'review'].includes(kind))) {
+  for (const [model, label, pole, hiddenLabel] of [
+    ['NQ', 'Loại trụ NQ', 'DC NQ 120kW', 'Loại trụ LK'],
+    ['LK', 'Loại trụ LK', 'DC LK 60kW', 'Loại trụ NQ'],
+  ]) {
+    test(`${kind}: mô hình ${model} chỉ hiện bảng trụ tương ứng`, async ({ page }) => {
+      const errors = await setup(page, progress, {
+        proposal: { ...poleProposal, mo_hinh_dau_tu: model, chinh_sach_nq: 'Chính sách riêng NQ_LK' },
+        fieldDefinitions: [...poleFields, { key: 'chinh_sach_nq', label: 'Chính sách NQ_LK', type: 'text', status: 'active' }],
+      });
+      await page.goto(path);
+      const heading = page.getByText(label, { exact: true });
+      await expect(heading).toHaveCount(1);
+      const table = heading.locator('..').locator('table');
+      await expect(table).toBeVisible();
+      await expect(table).toContainText(pole);
+      await expect(page.getByText(hiddenLabel, { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Chính sách NQ_LK', { exact: true })).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
+test('lập tờ trình báo dữ liệu bảng trụ NQ không đúng định dạng', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, mo_hinh_dau_tu: 'NQ', loai_tru_nq: '{invalid' },
+    fieldDefinitions: poleFields,
+  });
+  await page.goto('/admin/proposals/lap-to-trinh/101');
+  await expect(page.getByText('Không thể hiển thị bảng do dữ liệu không đúng định dạng.')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('duyệt BCĐX không hiện bảng trụ LK khi chưa có dữ liệu', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, mo_hinh_dau_tu: 'LK', custom_data: { loai_tru_lk: [] } },
+    fieldDefinitions: poleFields,
+  });
+  await page.goto('/admin/proposals/duyet-bcdx/101');
+  await expect(page.getByRole('heading', { name: 'Thông tin đã nhập khi tạo đề xuất' })).toBeVisible();
+  await expect(page.getByText('Loại trụ LK', { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('trình ký không hiện bảng NQ_LK cho mô hình khác', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, mo_hinh_dau_tu: 'TDT', custom_data: { ...poleProposal.custom_data, mo_hinh_dau_tu: 'TDT' } },
+    fieldDefinitions: poleFields,
+  });
+  await page.goto('/admin/proposals/trinh-ky/101');
+  await expect(page.getByText('Loại trụ NQ', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Loại trụ LK', { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('trình ký báo lỗi cấu hình thiếu và dữ liệu bảng sai định dạng', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, loai_tru_nq: '{invalid' },
+    fieldDefinitions: [poleFields[0]],
+  });
+  await page.goto('/admin/proposals/trinh-ky/101');
+  await expect(page.getByText('Không thể hiển thị bảng do dữ liệu không đúng định dạng.')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Không có cấu hình bảng loại trụ hợp lệ.' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('trình ký hiển thị rõ bảng trụ trống', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, loai_tru_nq: [], custom_data: { ...poleProposal.custom_data, loai_tru_lk: [] } },
+    fieldDefinitions: poleFields,
+  });
+  await page.goto('/admin/proposals/trinh-ky/101');
+  for (const label of ['Loại trụ NQ', 'Loại trụ LK']) {
+    await expect(page.getByText(label, { exact: true }).locator('..')).toContainText('Chưa có dữ liệu');
+  }
+  expect(errors).toEqual([]);
+});
+
+test('trình ký hiển thị hai bảng trên màn hình hẹp', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await setup(page, progress, { proposal: poleProposal, fieldDefinitions: poleFields });
+  await page.goto('/admin/proposals/trinh-ky/101');
+  for (const label of ['Loại trụ NQ', 'Loại trụ LK']) {
+    const table = page.getByText(label, { exact: true }).locator('..').locator('table');
+    await expect(table).toBeVisible();
+    await expect(table.locator('..')).toHaveCSS('overflow-x', 'auto');
+  }
+  expect(errors).toEqual([]);
+});
+
+test('trình ký giữ giới hạn hiển thị thông tin đề xuất', async ({ page }) => {
+  const errors = await setup(page, progress, {
+    proposal: { ...poleProposal, can_view: false }, fieldDefinitions: poleFields,
+  });
+  await page.goto('/admin/proposals/trinh-ky/101');
+  await expect(page.getByText('Loại trụ NQ', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Loại trụ LK', { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

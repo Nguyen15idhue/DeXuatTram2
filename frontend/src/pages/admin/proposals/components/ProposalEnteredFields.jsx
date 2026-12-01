@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import ProposalTableFieldValue from "../../../../components/admin/ProposalTableFieldValue";
-import { getLegalDocFiles, isProposalFieldForModel } from "../../../../utils/proposalGrading";
+import { getFieldValue, getLegalDocFiles, getProposalFieldLabel, isProposalFieldForModel } from "../../../../utils/proposalGrading";
 import { PROPOSAL_PROCESS_FIELD_KEYS } from "../../../../utils/proposalProgress";
 
 const hasValue = (value) => {
@@ -10,7 +10,7 @@ const hasValue = (value) => {
 };
 
 const FieldValue = ({ record, field, onViewFile }) => {
-  const value = record[field.key];
+  const value = getFieldValue(record, field.key);
   if (field.type === "file") {
     const files = getLegalDocFiles(record, field.key);
     if (files.length === 0) return <span className="text-base-content/50">—</span>;
@@ -47,7 +47,7 @@ const FieldValue = ({ record, field, onViewFile }) => {
 const ProposalEnteredFields = ({ record, fieldDefinitions, onViewFile }) => {
   const fields = useMemo(
     () => (fieldDefinitions || [])
-      .filter(field => field.status !== "inactive" && hasValue(record?.[field.key])
+      .filter(field => field.status !== "inactive" && hasValue(getFieldValue(record, field.key))
         && !PROPOSAL_PROCESS_FIELD_KEYS.includes(field.key)
         && isProposalFieldForModel(field.key, record))
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
@@ -64,7 +64,7 @@ const ProposalEnteredFields = ({ record, fieldDefinitions, onViewFile }) => {
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {fields.map(field => (
               <div key={field.key} className="min-w-0 border-b border-base-200 pb-3">
-                <p className="text-xs font-semibold text-base-content/60 mb-1">{field.label || field.key}</p>
+                <p className="text-xs font-semibold text-base-content/60 mb-1">{getProposalFieldLabel(field)}</p>
                 <FieldValue record={record} field={field} onViewFile={onViewFile} />
               </div>
             ))}
