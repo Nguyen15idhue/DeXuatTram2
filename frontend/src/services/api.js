@@ -366,8 +366,11 @@ export const proposalService = {
   getById(id) {
     return api.get(`/proposals/${id}`);
   },
-  create(proposal, token, formId) {
-    const q = formId ? `?formId=${formId}` : '';
+  create(proposal, token, formId, skipNearby) {
+    const params = [];
+    if (formId) params.push(`formId=${formId}`);
+    if (skipNearby) params.push('skipNearby=1');
+    const q = params.length ? `?${params.join('&')}` : '';
     return api.postWithAuth(`/proposals${q}`, proposal, token);
   },
   checkNearby(data, token) {

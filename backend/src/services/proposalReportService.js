@@ -440,18 +440,20 @@ const normalizeChotRows = (rows, prices) => {
       throw err(`Dòng ${index + 1}: thiếu loại trụ`, 400);
     }
     const priceInfo = prices.get(loaiTru);
-    const giaChot = priceInfo ? priceInfo.gia : undefined;
-    const giaUuDai = priceInfo ? priceInfo.gia_uu_dai : undefined;
-    if (giaChot === undefined || !Number.isFinite(giaChot) || giaChot < 0) {
+    const giaChotListed = priceInfo ? priceInfo.gia : undefined;
+    const giaUuDaiRaw = priceInfo ? priceInfo.gia_uu_dai : undefined;
+    const giaUuDai = Number.isFinite(giaUuDaiRaw) ? giaUuDaiRaw : giaChotListed;
+    if (giaChotListed === undefined || !Number.isFinite(giaChotListed) || giaChotListed < 0) {
       throw err(`Dòng ${index + 1}: thiếu giá chốt cho loại trụ "${loaiTru}"`, 400);
     }
+    const giaChot = moHinh === 'NQ' && Number.isFinite(giaUuDai) ? giaUuDai : giaChotListed;
     result.push({
       mo_hinh: moHinh,
       so_luong: soLuong,
       loai_tru: loaiTru,
       gia_chot: giaChot,
-      gia_niem_yet: giaChot,
-      gia_uu_dai: Number.isFinite(giaUuDai) ? giaUuDai : giaChot,
+      gia_niem_yet: giaChotListed,
+      gia_uu_dai: Number.isFinite(giaUuDai) ? giaUuDai : giaChotListed,
       thanh_tien: soLuong * giaChot,
       ghi_chu: String(row.ghi_chu || '').trim(),
     });

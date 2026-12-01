@@ -107,6 +107,7 @@ import {
   Pause,
   Play,
   CheckCircle2,
+  Copy,
 } from "lucide-react";
 import { notifyBellRefresh } from "../../../components/layout/NotificationBell";
 import { PROPOSAL_TASK_COUNTS_CHANGED_EVENT } from "../../../utils/proposalTaskCounts";
@@ -239,6 +240,8 @@ const AdminProposalsPage = () => {
     ? proposals.find((p) => p.id === directOnStationModal.id)
     : null;
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [supplementSource, setSupplementSource] = useState(null);
+  const isSupplementMode = supplementSource !== null;
   const [dupMode, setDupMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [batchLoading, setBatchLoading] = useState(false);
@@ -1350,6 +1353,12 @@ const AdminProposalsPage = () => {
 
   const handleCreateSubmit = async (formData) => {
     const submitData = { ...formData };
+    if (isSupplementMode && supplementSource) {
+      const ref = supplementSource.ma_de_xuat_gen || `#${supplementSource.id}`;
+      const marker = `[Bổ sung từ ${ref}]`;
+      const existing = String(submitData.ghi_chu || "").trim();
+      submitData.ghi_chu = existing ? `${marker} ${existing}` : marker;
+    }
     if (!submitData.latitude && mapCoords.latitude)
       submitData.latitude = mapCoords.latitude;
     if (!submitData.longitude && mapCoords.longitude)
@@ -1362,21 +1371,23 @@ const AdminProposalsPage = () => {
     ) {
       throw new Error("Vui lòng nhập đầy đủ thông tin bắt buộc");
     }
-    const radiusM = getProposalMinDistanceM(submitData.province);
-    const check = await proposalService.checkNearby(
-      {
-        latitude: submitData.latitude,
-        longitude: submitData.longitude,
-        radius_m: radiusM,
-      },
-      token,
-    );
-    if (check?.data?.is_duplicate) {
-      throw new Error(
-        `Vị trí này nằm trong vùng không thể tạo đề xuất (cách ${check.data.nearest.distance_m}m < ${radiusM}m). Vui lòng chọn vị trí khác.`,
+    if (!isSupplementMode) {
+      const radiusM = getProposalMinDistanceM(submitData.province);
+      const check = await proposalService.checkNearby(
+        {
+          latitude: submitData.latitude,
+          longitude: submitData.longitude,
+          radius_m: radiusM,
+        },
+        token,
       );
+      if (check?.data?.is_duplicate) {
+        throw new Error(
+          `Vị trí này nằm trong vùng không thể tạo đề xuất (cách ${check.data.nearest.distance_m}m < ${radiusM}m). Vui lòng chọn vị trí khác.`,
+        );
+      }
     }
-    const res = await proposalService.create(submitData, token, createFormId);
+    const res = await proposalService.create(submitData, token, createFormId, isSupplementMode);
     if (res.success) {
       const transitionError = res.infoCompleted?.error;
       const movedToGrading = res.infoCompleted?.movedTo === "GRADING";
@@ -1387,6 +1398,7 @@ const AdminProposalsPage = () => {
         type: transitionError ? "warning" : "success",
       });
       setShowCreateForm(false);
+      setSupplementSource(null);
       loadProposals(1);
     } else {
       throw new Error(res.message || "Tạo đề xuất thất bại");
@@ -1394,6 +1406,7 @@ const AdminProposalsPage = () => {
   };
 
   const openCreateForm = (formId) => {
+    setSupplementSource(null);
     setCreateFormId(formId || PROPOSALS_CREATE_FORM_ID);
     setFormCoords({ latitude: "", longitude: "" });
     setMapCoords({ latitude: "", longitude: "" });
@@ -1404,12 +1417,38 @@ const AdminProposalsPage = () => {
     setShowCreateForm(true);
   };
 
+  const openSupplementForm = async (row) => {
+    try {
+      const res = await adminProposalService.getById(row.id, token);
+      if (!res?.success) throw new Error(res?.message || "Không tải được đề xuất");
+      const src = res.data;
+      setSupplementSource(src);
+      setMapCoords({
+        latitude: src.latitude ?? "",
+        longitude: src.longitude ?? "",
+      });
+      setFormCoords({
+        latitude: src.latitude ?? "",
+        longitude: src.longitude ?? "",
+      });
+      setCreateFormId(PROPOSALS_CREATE_FORM_ID);
+      setMapLink("");
+      setLinkError("");
+      setShowPreview(false);
+      setPreviewSnapshot(null);
+      setShowCreateForm(true);
+    } catch (e) {
+      setToast({ message: e?.message || "Không tải được đề xuất", type: "error" });
+    }
+  };
+
   const closeCreateForm = () => {
     setShowCreateForm(false);
     setShowPreview(false);
     setPreviewSnapshot(null);
     setMapLink("");
     setLinkError("");
+    setSupplementSource(null);
   };
 
   const handleGoogleMapLink = async () => {
@@ -1438,13 +1477,59 @@ const AdminProposalsPage = () => {
     }
   };
 
-  const createInitialData = useMemo(
-    () => ({
+  const createInitialData = useMemo(() => {
+    if (supplementSource) {
+      const src = supplementSource;
+      const excluded = new Set([
+        "mo_hinh_dau_tu",
+        "loai_tru",
+        "loai_tru_nq",
+        "loai_tru_lk",
+        "tdt_tru",
+        "so_luong_tru",
+        "chot_so_luong_tru",
+        "tong_gia_tri_chot",
+        "ngay_du_kien_on",
+        "note",
+        "reject_reason",
+        "status",
+        "nguoi_de_xuat",
+        "sales_quan_ly",
+        "nguoi_phu_trach",
+        "nguoi_giao_phu_trach",
+        "id",
+        "user_id",
+        "created_at",
+        "updated_at",
+        "ma_de_xuat",
+        "ma_de_xuat_gen",
+        "latitude",
+        "longitude",
+        "custom_data",
+        "user_name",
+        "owner_role",
+        "lead_id",
+        "lead_code",
+        "owner_update_request_open",
+        "submitter_name",
+      ]);
+      const data = {
+        latitude: src.latitude ?? "",
+        longitude: src.longitude ?? "",
+        supplementary_to: src.ma_de_xuat_gen || (src.id ? `#${src.id}` : ""),
+      };
+      Object.keys(src).forEach((k) => {
+        if (excluded.has(k)) return;
+        if (src[k] === null || src[k] === undefined || src[k] === "") return;
+        data[k] = src[k];
+      });
+      return data;
+    }
+    return {
       latitude: mapCoords.latitude,
       longitude: mapCoords.longitude,
-    }),
-    [mapCoords.latitude, mapCoords.longitude],
-  );
+    };
+  }, [mapCoords.latitude, mapCoords.longitude, supplementSource]);
 
   const parsePreviewCoords = (c) => {
     const lat = parseFloat(c.latitude);
@@ -1562,6 +1647,11 @@ const AdminProposalsPage = () => {
         ),
       );
     }
+    items.push(
+      item("supplement", <Copy size={14} />, "Tạo đề xuất bổ sung", () =>
+        openSupplementForm(row),
+      ),
+    );
     items.push(
       item("log", <History size={14} />, "Xem log", () =>
         setLogProposalId(row.id),
@@ -2754,7 +2844,11 @@ const AdminProposalsPage = () => {
         <div className="modal-overlay">
           <div className="legacy-modal legacy-modal-lg popup-detail">
             <div className="popup-header">
-              <h2>Tạo đề xuất mới</h2>
+              <h2>
+                {isSupplementMode
+                  ? `Tạo đề xuất bổ sung (từ #${supplementSource?.id})`
+                  : "Tạo đề xuất mới"}
+              </h2>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -2781,6 +2875,11 @@ const AdminProposalsPage = () => {
               </div>
             </div>
             <div className="popup-body">
+               {isSupplementMode && (
+                 <div className="alert alert-info mb-4">
+                   <span>Đang tạo đề xuất bổ sung từ đề xuất #{supplementSource?.id}. Vị trí và giấy tờ đã được sao chép; vui lòng chọn mô hình và số lượng trụ mới.</span>
+                 </div>
+               )}
               <div className="border border-base-300 rounded-lg p-3 mb-4">
                 <label className="text-sm font-medium block mb-2">
                   Lấy tọa độ từ link Google Maps
