@@ -101,7 +101,7 @@ test('a late response from a closed dialog cannot overwrite another proposal or 
   await expect(reason).toHaveValue('Lý do nhập cho đề xuất thứ hai');
 });
 
-test('review detail shows the latest actual reasons above scores and retains multiline text', async ({ page }) => {
+test('review detail shows all recorded reasons and retains multiline text', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('token', 'review-reasons-fixture'));
@@ -118,19 +118,22 @@ test('review detail shows the latest actual reasons above scores and retains mul
           { id: 4, request_type: 'RE_GRADE', current_status: 'GDTTKD_EVALUATING', description: 'Tác vụ tự động' },
           { id: 5, request_type: 'TGD_REVIEW', description: 'Lý do trình TGĐ' }
         ],
-        progress: { requests: [], activity: [] }, permissions: {}
+        progress: { requests: [
+          { id: 1, request_type: 'RE_GRADE', current_status: 'RE_GRADING', description: 'Lý do cũ', round_no: 1 },
+          { id: 2, request_type: 'RE_GRADE', current_status: 'RE_GRADING', description: 'Lý do mới\nDòng thứ hai', round_no: 2 },
+          { id: 3, request_type: 'RE_GRADE', current_status: 'GDTTKD_EVALUATING', description: 'Tác vụ tự động' },
+          { id: 4, request_type: 'TGD_REVIEW', description: 'Lý do trình TGĐ' }
+        ], activity: [] }, permissions: {}
       } : [];
     await route.fulfill({ json: { success: true, data } });
   });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/1082');
-  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lý do xem xét' }) });
+  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kết quả chấm điểm và xem xét' }) });
   await expect(reasons.getByText('Lý do mới Dòng thứ hai')).toBeVisible();
-  await expect(reasons.getByText('Lý do trình TGĐ', { exact: true })).toBeVisible();
+  await expect(reasons.getByText('Lý do trình TGĐ')).toBeVisible();
   await expect(reasons.getByText('Tác vụ tự động')).toHaveCount(0);
-  await expect(reasons.getByText('Lý do cũ')).toHaveCount(0);
-  await expect(reasons.locator('span').filter({ hasText: 'Lý do mới' })).toHaveCSS('white-space', 'pre-wrap');
-  expect(await reasons.evaluate(element => element.nextElementSibling?.querySelector('h2')?.textContent.trim()))
-    .toBe('Kết quả chấm Quy hoạch và Pháp lý');
+  await expect(reasons.getByText('Lý do cũ')).toBeVisible();
+  await expect(reasons.locator('p').filter({ hasText: 'Lý do mới' })).toHaveCSS('white-space', 'pre-wrap');
   expect(errors).toEqual([]);
 });
 
@@ -152,9 +155,8 @@ test('review detail uses action history for missing requests and does not mistak
     await route.fulfill({ json: { success: true, data } });
   });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/1083');
-  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lý do xem xét' }) });
-  await expect(reasons.getByText('Chưa có', { exact: true })).toBeVisible();
-  await expect(reasons.getByText('Lý do từ nhật ký', { exact: true })).toBeVisible();
+  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kết quả chấm điểm và xem xét' }) });
+  await expect(reasons.getByText('Lý do từ nhật ký')).toBeVisible();
   await expect(reasons.getByText('Tác vụ tự động')).toHaveCount(0);
 });
 

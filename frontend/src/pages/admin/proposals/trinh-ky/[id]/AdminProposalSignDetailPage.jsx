@@ -17,7 +17,6 @@ import ProposalSigningDocument from "../../../../../components/admin/ProposalSig
 import SignatureRepairAction from "../../../../../components/admin/SignatureRepairAction";
 import ProposalSignedFileModal from "../../../../../components/admin/ProposalSignedFileModal";
 import ProposalDocumentRecoveryModal from "../../../../../components/admin/ProposalDocumentRecoveryModal";
-import ProposalGradingSummary from "../../../../../components/admin/ProposalGradingSummary";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
@@ -510,24 +509,6 @@ const AdminProposalSignDetailPage = () => {
           </div>
         </section>
       )}
-
-      <section className="border rounded-lg bg-base-100 p-4 space-y-3">
-        <div className="flex items-start gap-2">
-          <CheckCircle2 size={16} className="mt-0.5 text-primary" />
-          <div>
-            <h2 className="font-semibold text-sm">
-              Đánh giá Quy hoạch và Pháp lý
-            </h2>
-            <p className="text-xs text-base-content/60">
-              Mức độ xem xét:{" "}
-              {detail.review_level
-                ? `Mức ${detail.review_level}`
-                : "Không có yêu cầu chấm lại"}
-            </p>
-          </div>
-        </div>
-        <ProposalGradingSummary record={detail} />
-      </section>
 
       <section className="border rounded-lg bg-base-100 p-4 space-y-3">
         <div className="flex items-start gap-2">

@@ -17,6 +17,7 @@ import {
 } from "../../../../utils/proposalGrading";
 import { getLayoutFiles } from "../../../../utils/proposalDesign";
 import { getReportFiles } from "../../../../utils/proposalReport";
+import { getReviewLevelLabel } from "../../../../utils/proposalReview";
 import {
   getProposalCurrentStep,
   getProposalEventStep,
@@ -68,10 +69,13 @@ const formatChangedFields = (value) => {
     try {
       fields = JSON.parse(fields);
     } catch {
-      return [];
+      return [`Không đọc được dữ liệu thay đổi: ${value}`];
     }
   }
-  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return [];
+  if (!fields) return [];
+  if (typeof fields !== "object" || Array.isArray(fields)) {
+    return [`Dữ liệu thay đổi không hợp lệ: ${formatValue(fields)}`];
+  }
   return Object.entries(fields).map(([key, change]) => {
     if (!change || typeof change !== "object")
       return `${key}: ${formatValue(change)}`;
@@ -237,7 +241,9 @@ const ProgressStepper = ({
           {paused && proposal.paused_at && (
             <> · Tạm dừng lúc {formatDate(proposal.paused_at)}</>
           )}
-          {paused && pauseEvent?.reason && <> · Lý do: {pauseEvent.reason}</>}
+          {paused && (pauseEvent?.reject_reason || pauseEvent?.reason) && (
+            <> · Lý do: {pauseEvent.reject_reason || pauseEvent.reason}</>
+          )}
           {cancelled && reachedStep === 0 && (
             <> · Đề xuất thuộc quy trình cũ hoặc chưa có dữ liệu bước v2</>
           )}
@@ -454,20 +460,23 @@ const RequestHistory = ({ requests }) => {
             </p>
           )}
           {request.description && (
-            <p className="mt-2 text-sm whitespace-pre-wrap">
+            <p className="mt-2 text-sm whitespace-pre-wrap break-words">
               {request.description}
             </p>
           )}
+          {!request.description && (
+            <p className="mt-2 text-sm text-base-content/60">Không có nội dung yêu cầu được ghi nhận.</p>
+          )}
           <p className="mt-2 text-xs text-base-content/60">
-            Yêu cầu bởi{" "}
-            {request.requested_by_name || request.requester_name || "Hệ thống"}
+            Người tạo yêu cầu:{" "}
+            {request.requested_by_name || request.requester_name || "Không rõ"}
             {request.target_title || request.target_department
               ? ` · Giao cho ${request.target_title || request.target_department}`
               : ""}
             {` · ${formatDate(request.created_at)}`}
           </p>
           {request.resolution_note && (
-            <p className="mt-2 text-sm">
+            <p className="mt-2 text-sm whitespace-pre-wrap break-words">
               <span className="font-medium">Kết quả:</span>{" "}
               {request.resolution_note}
             </p>
@@ -515,9 +524,9 @@ const ActivityHistory = ({ events }) => {
                   {getProposalStatusLabel(event.to_status)}
                 </p>
               )}
-              {event.reason && (
-                <p className="mt-1 text-sm whitespace-pre-wrap">
-                  {event.reason}
+              {(event.reject_reason || event.reason) && (
+                <p className="mt-1 text-sm whitespace-pre-wrap break-words">
+                  {event.reject_reason || event.reason}
                 </p>
               )}
               {formatChangedFields(event.changed_fields).map((change) => (
@@ -530,6 +539,127 @@ const ActivityHistory = ({ events }) => {
         </ol>
       </div>
     </details>
+  );
+};
+
+const INFORMATION_REQUEST_TYPES = new Set([
+  "UPDATE_INFO", "SUPPLEMENT", "LAYOUT_SUPPLEMENT", "REVISE_BCDX",
+]);
+
+const InformationRequests = ({ requests }) => {
+  const relevant = requests.filter((request) =>
+    INFORMATION_REQUEST_TYPES.has(request.request_type),
+  );
+  if (!relevant.length) return null;
+  const open = relevant.filter((request) => request.status === "OPEN");
+  const history = relevant.filter((request) => request.status !== "OPEN");
+  return (
+    <Section title="Yêu cầu bổ sung / cập nhật thông tin">
+      {open.length > 0 && <RequestHistory requests={open} />}
+      {history.length > 0 && (
+        <details className="rounded-lg border border-base-200">
+          <summary className="cursor-pointer p-3 text-sm font-medium">
+            Lịch sử yêu cầu đã hoàn thành / đã đóng ({history.length})
+          </summary>
+          <div className="px-3 pb-3"><RequestHistory requests={history} /></div>
+        </details>
+      )}
+    </Section>
+  );
+};
+
+const REVIEW_ACTIONS = {
+  grading_updated: "Kết quả chấm Quy hoạch / Pháp lý",
+  review_regrade_requested: "Yêu cầu chấm điểm lại",
+  review_to_tgd: "Trình Tổng Giám đốc xem xét",
+  review_approved: "Tổng Giám đốc phê duyệt",
+  review_rejected: "Tổng Giám đốc không phê duyệt",
+};
+
+const parseChangedFields = (value) => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return null; }
+};
+
+const reviewHistory = (progress) => {
+  const events = (progress?.activity || []).filter((event) => REVIEW_ACTIONS[event.action]);
+  const requests = (progress?.requests || []).filter((request) =>
+    (request.request_type === "RE_GRADE" && request.current_status === "RE_GRADING")
+    || request.request_type === "TGD_REVIEW",
+  );
+  const fallback = [];
+  const usedEvents = new Set();
+  for (const request of requests) {
+    const action = request.request_type === "RE_GRADE" ? "review_regrade_requested" : "review_to_tgd";
+    const reason = request.description?.trim();
+    const matched = events.find((event) => {
+      if ((action === "review_to_tgd" && usedEvents.has(event.id)) || event.action !== action || !reason
+        || (event.reject_reason || event.reason || "").trim() !== reason) return false;
+      const eventRound = parseChangedFields(event.changed_fields)?.round_no?.new;
+      if (action === "review_regrade_requested" && eventRound != null && request.round_no != null) {
+        return String(eventRound) === String(request.round_no);
+      }
+      const eventTime = Date.parse(event.created_at), requestTime = Date.parse(request.created_at);
+      return event.actor_id != null && request.requested_by != null
+        && String(event.actor_id) === String(request.requested_by)
+        && Number.isFinite(eventTime) && Number.isFinite(requestTime)
+        && Math.abs(eventTime - requestTime) <= 120000;
+    });
+    if (matched) {
+      usedEvents.add(matched.id);
+      continue;
+    }
+    fallback.push({
+      id: `request-${request.id}`, action, reason, round_no: request.round_no,
+      actor_id: request.requested_by, actor_name: request.requested_by_name,
+      target_title: request.target_title || request.target_department,
+      created_at: request.created_at,
+    });
+  }
+  return [...events, ...fallback].sort((a, b) => {
+    const aTime = Date.parse(a.created_at), bTime = Date.parse(b.created_at);
+    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return aTime - bTime;
+    return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+  });
+};
+
+const AssessmentHistory = ({ record, progress, progressAvailable }) => {
+  const events = reviewHistory(progress);
+  return (
+    <Section title="Kết quả chấm điểm và xem xét">
+      <ProposalGradingSummary record={record} />
+      <p className="text-sm">Mức độ xem xét: {getReviewLevelLabel(record?.review_level)}</p>
+      <h3 className="text-sm font-semibold">Lịch sử chấm điểm và xem xét</h3>
+      {!progressAvailable ? (
+        <p className="text-sm text-warning">Không tải được dữ liệu lịch sử chấm điểm và xem xét.</p>
+      ) : !events.length ? (
+        <p className="text-sm text-base-content/60">Không có dữ liệu lịch sử được ghi nhận.</p>
+      ) : (
+        <ol className="space-y-3">
+          {events.map((event) => {
+            const changes = formatChangedFields(event.changed_fields);
+            const reason = event.reject_reason || event.reason;
+            return (
+              <li key={`${event.action}-${event.id}`} className="border-l-2 border-primary/30 pl-3">
+                <p className="text-sm font-medium">{REVIEW_ACTIONS[event.action]}</p>
+                <p className="text-xs text-base-content/60">
+                  {event.actor_name || (event.source === "system_auto" ? "Hệ thống" : "Không rõ")} · {formatDate(event.created_at)}
+                </p>
+                {event.round_no && <p className="text-xs">Lần {event.round_no}</p>}
+                {event.target_title && <p className="text-xs">Giao cho: {event.target_title}</p>}
+                {reason && <p className="mt-1 text-sm whitespace-pre-wrap break-words"><span className="font-medium">Lý do:</span> {reason}</p>}
+                {changes.map((change, index) => (
+                  <p key={index} className="mt-1 text-sm whitespace-pre-wrap break-words">{change}</p>
+                ))}
+                {!reason && !changes.length && (
+                  <p className="mt-1 text-sm text-base-content/60">Không có dữ liệu chi tiết được ghi nhận.</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Section>
   );
 };
 
@@ -546,9 +676,10 @@ const ProposalProgressiveDetails = ({
   omitStepDetails = [],
   signers = [],
 }) => {
-  const activity = progress?.activity || [];
-  const requests = progress?.requests || [];
-  const reachedStep = getProposalReachedStep(record, progress);
+  const progressAvailable = Array.isArray(progress?.activity) && Array.isArray(progress?.requests);
+  const activity = Array.isArray(progress?.activity) ? progress.activity : [];
+  const requests = Array.isArray(progress?.requests) ? progress.requests : [];
+  const reachedStep = getProposalReachedStep(record, { activity, requests });
   const effectiveCurrentStep =
     getProposalCurrentStep(record, activity) || reachedStep;
   const historyThrough =
@@ -558,6 +689,7 @@ const ProposalProgressiveDetails = ({
       ? reachedStep
       : Math.min(reachedStep, Math.max(0, historyThrough - 1));
   const omitted = new Set(omitStepDetails);
+  const showAssessment = currentStep !== "all" && Number(currentStep) >= 2;
   const visibleRequests = requests.filter((request) => {
     const step = getProposalRequestStep(request);
     return step === 0 || step <= historyThrough;
@@ -571,12 +703,18 @@ const ProposalProgressiveDetails = ({
     <div className="space-y-4">
       <ProgressStepper
         proposal={record}
-        progress={progress}
+        progress={{ activity, requests }}
         reachedStep={reachedStep}
         currentStep={effectiveCurrentStep}
         showNotes={showNotes}
         showCurrentStatus={showCurrentStatus}
       />
+
+      {!progressAvailable && (
+        <p role="alert" className="alert alert-warning">Không tải được lịch sử tiến trình đề xuất. Vui lòng tải lại trang.</p>
+      )}
+      <InformationRequests requests={requests} />
+      {showAssessment && <AssessmentHistory record={record} progress={{ activity, requests }} progressAvailable={progressAvailable} />}
 
       {showSummary && <ProposalSummary record={record} />}
 
@@ -586,7 +724,8 @@ const ProposalProgressiveDetails = ({
             Kết quả các bước trước
           </h2>
           {PROPOSAL_PROCESS_STEPS.filter(
-            (step) => step.id <= priorThrough && !omitted.has(step.key),
+            (step) => step.id <= priorThrough && !omitted.has(step.key)
+              && !(showAssessment && step.key === "grading"),
           ).map((step) => (
             <Section key={step.key} title={`${step.id}. ${step.label}`}>
               <StepResult

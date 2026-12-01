@@ -9,7 +9,6 @@ import {
 } from "../../../../../utils/proposalGrading";
 import { getLayoutFiles } from "../../../../../utils/proposalDesign";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
-import ProposalGradingSummary from "../../../../../components/admin/ProposalGradingSummary";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
@@ -221,8 +220,6 @@ const AdminProposalLayoutDetailPage = () => {
           </div>
         </div>
       </section>
-
-      <ProposalGradingSummary record={proposal} />
 
       <section className="card border border-base-300 bg-base-100">
         <div className="card-body p-4">
