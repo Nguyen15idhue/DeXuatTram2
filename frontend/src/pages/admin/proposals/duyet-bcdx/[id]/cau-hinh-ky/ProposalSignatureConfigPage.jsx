@@ -92,6 +92,12 @@ const ProposalSignatureConfigPage = () => {
   const selectedFile = reportFiles.find(
     (file) => Number(file.id) === Number(fileId),
   );
+  const selectedDocument = documents.find(
+    (document) => String(document.id) === String(documentId),
+  );
+  const initialSigners = Array.isArray(selectedDocument?.initial_signers)
+    ? selectedDocument.initial_signers
+    : [];
   const minBoxHeightRatio = getSignerBoxMinHeightRatio(selectedFile);
   const readOnly =
     documents.some((document) => document.has_signed) ||
@@ -787,7 +793,8 @@ const ProposalSignatureConfigPage = () => {
                 <p className="text-xs text-base-content/60">
                   Kéo khung để đổi vị trí hoặc đưa sang trang khác; kéo nút ở
                   góc dưới bên phải để đổi kích thước. Ô ký sẽ tự theo dõi trang
-                  đang xem.
+                  đang xem. Ô viền tím nét đứt là vị trí ký nháy đã cấu hình,
+                  chỉ hiển thị để đối chiếu.
                 </p>
                 <ProposalDocumentPages
                   ref={docPagesRef}
@@ -800,52 +807,80 @@ const ProposalSignatureConfigPage = () => {
                   activePage={activePage}
                   onActivePageChange={setActivePage}
                   renderPageOverlay={(pageNumber) => {
-                    return signers
-                      .filter((signer) => Number(signer.page) === pageNumber)
-                      .map((sourceSigner) => {
-                        const signer = normalizeSignerBox(
-                          sourceSigner,
-                          minBoxHeightRatio,
-                        );
-                        return (
-                          <div
-                            key={signer.user_id}
-                            data-signer-overlay=""
-                            data-signer-overlay-id={signer.user_id}
-                            className="pointer-events-auto absolute z-30 flex cursor-move flex-col items-start justify-start overflow-visible border-2 border-primary bg-white/90 px-1 py-0.5 text-left leading-tight"
-                            style={{
-                              left: `${signer.pos_x * 100}%`,
-                              top: `${signer.pos_y * 100}%`,
-                              width: `${signer.box_width * 100}%`,
-                              height: `${signer.box_height * 100}%`,
-                              boxSizing: "border-box",
-                              touchAction: "none",
-                            }}
-                            onPointerDown={(event) =>
-                              startDrag(event, signer, "move")
-                            }
-                          >
-                            <span className="absolute -top-5 left-0 whitespace-nowrap rounded bg-primary px-1 text-[10px] text-primary-content">
-                              {signer.full_name}
-                            </span>
-                            <div className="w-full min-h-0 flex-1 overflow-hidden pb-1 text-left text-[10px] text-base-content/50">
-                              Ảnh chữ ký
-                            </div>
-                            <div className="w-full flex-none overflow-hidden text-left">
-                              <SignerDetailsText
-                                signer={signer}
-                                timeText="Thời gian ký"
-                              />
-                            </div>
-                            <span
-                              className="absolute bottom-0 right-0 z-10 h-3 w-3 cursor-nwse-resize border border-white bg-primary"
-                              onPointerDown={(event) =>
-                                startDrag(event, signer, "resize")
-                              }
-                            />
-                          </div>
-                        );
-                      });
+                    return (
+                      <>
+                        {initialSigners.flatMap((group) =>
+                          (group.boxes || [])
+                            .filter((box) => Number(box.page) === pageNumber)
+                            .map((box) => (
+                              <div
+                                key={`initial-${group.user_id}-${box.id}`}
+                                className="pointer-events-none absolute z-20 flex flex-col border-2 border-dashed border-secondary bg-secondary/10 p-1"
+                                style={{
+                                  left: `${Number(box.pos_x) * 100}%`,
+                                  top: `${Number(box.pos_y) * 100}%`,
+                                  width: `${Number(box.box_width) * 100}%`,
+                                  height: `${Number(box.box_height) * 100}%`,
+                                  boxSizing: "border-box",
+                                }}
+                              >
+                                <span className="absolute -top-5 left-0 whitespace-nowrap rounded bg-secondary px-1 text-[10px] text-secondary-content">
+                                  Ký nháy · {group.full_name}
+                                </span>
+                                <span className="text-[9px] text-secondary">
+                                  Ảnh ký nháy
+                                </span>
+                              </div>
+                            )),
+                        )}
+                        {signers
+                          .filter((signer) => Number(signer.page) === pageNumber)
+                          .map((sourceSigner) => {
+                            const signer = normalizeSignerBox(
+                              sourceSigner,
+                              minBoxHeightRatio,
+                            );
+                            return (
+                              <div
+                                key={signer.user_id}
+                                data-signer-overlay=""
+                                data-signer-overlay-id={signer.user_id}
+                                className="pointer-events-auto absolute z-30 flex cursor-move flex-col items-start justify-start overflow-visible border-2 border-primary bg-white/90 px-1 py-0.5 text-left leading-tight"
+                                style={{
+                                  left: `${signer.pos_x * 100}%`,
+                                  top: `${signer.pos_y * 100}%`,
+                                  width: `${signer.box_width * 100}%`,
+                                  height: `${signer.box_height * 100}%`,
+                                  boxSizing: "border-box",
+                                  touchAction: "none",
+                                }}
+                                onPointerDown={(event) =>
+                                  startDrag(event, signer, "move")
+                                }
+                              >
+                                <span className="absolute -top-5 left-0 whitespace-nowrap rounded bg-primary px-1 text-[10px] text-primary-content">
+                                  {signer.full_name}
+                                </span>
+                                <div className="w-full min-h-0 flex-1 overflow-hidden pb-1 text-left text-[10px] text-base-content/50">
+                                  Ảnh chữ ký
+                                </div>
+                                <div className="w-full flex-none overflow-hidden text-left">
+                                  <SignerDetailsText
+                                    signer={signer}
+                                    timeText="Thời gian ký"
+                                  />
+                                </div>
+                                <span
+                                  className="absolute bottom-0 right-0 z-10 h-3 w-3 cursor-nwse-resize border border-white bg-primary"
+                                  onPointerDown={(event) =>
+                                    startDrag(event, signer, "resize")
+                                  }
+                                />
+                              </div>
+                            );
+                          })}
+                      </>
+                    );
                   }}
                 />
               </>

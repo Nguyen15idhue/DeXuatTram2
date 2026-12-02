@@ -823,6 +823,7 @@ const signInitials = async ({ user, id, documentId, ip, mutationConnection } = {
 
   const connection = mutationConnection;
   let transactionStarted = false;
+  let imageBytesLength = 0;
   try {
     await connection.beginTransaction();
     transactionStarted = true;
@@ -834,6 +835,7 @@ const signInitials = async ({ user, id, documentId, ip, mutationConnection } = {
     if (!signatureRows.length) throw err('Bạn chưa tải chữ ký số trong hồ sơ cá nhân', 400);
     const signature = signatureRows[0];
     const image = await signedDocumentService.validateSignature(signature.id);
+    imageBytesLength = image.bytes.length;
     if (image.bytes.length > 16 * 1024 * 1024 - 1) {
       throw err('Ảnh chữ ký nháy vượt quá dung lượng lưu trữ cho phép', 400);
     }
@@ -878,7 +880,7 @@ const signInitials = async ({ user, id, documentId, ip, mutationConnection } = {
       initial_signature: {
         label: 'Chữ ký nháy',
         old: 'Chờ ký',
-        new: `${scope.userId} · ${Number(image.bytes.length)} bytes`
+        new: `${scope.userId} · ${imageBytesLength} bytes`
       }
     },
     actorId: user.id,
