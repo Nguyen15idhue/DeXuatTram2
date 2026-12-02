@@ -29,6 +29,7 @@ git pull && ./update.sh
 - Mật khẩu mặc định: `admin@station.com / 123456` → **đổi ngay**.
 - MySQL: root `RootPass2026!`, app `station_app` / `AppPass2026!` → **đổi sau**.
 - Truy cập ngoài: mở cổng `${WEB_PORT}` trên firewall/security group, hoặc dùng **Cloudflare Tunnel** (mục 8) để không phải mở cổng.
+- Sau khi cập nhật frontend, phiên đã tải code có cơ chế phục hồi sẽ tự tải lại một lần nếu file trang cũ không còn; dữ liệu form chưa lưu có thể mất. Nếu vẫn lỗi, màn hình báo lỗi cho phép thử lại. Tab mở từ trước lần triển khai đầu tiên của cơ chế này cần tải lại thủ công một lần.
 
 ---
 

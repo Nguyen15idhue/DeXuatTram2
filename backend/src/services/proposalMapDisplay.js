@@ -1,3 +1,6 @@
+const pool = require('../utils/db');
+const { normalize } = require('./leadAccessService');
+
 function parseRows(value, allowObject = false) {
   if (!value) return [];
   if (Array.isArray(value)) return value;
@@ -13,8 +16,8 @@ function parseRows(value, allowObject = false) {
   }
 }
 
-function summarize(rows) {
-  const groups = {};
+function summarize(rows, includeTotal = true) {
+  const groups = Object.create(null);
   rows.forEach((row) => {
     if (!row) return;
     const name = row.loai_tru || 'Trụ';
@@ -22,7 +25,7 @@ function summarize(rows) {
   });
   const parts = Object.entries(groups).map(([name, qty]) => (qty > 0 ? `${qty}× ${name}` : name));
   const total = Object.values(groups).reduce((a, b) => a + b, 0);
-  return total > 0 ? `${parts.join(' + ')} (tổng ${total} trụ)` : parts.join(' + ');
+  return includeTotal && total > 0 ? `${parts.join(' + ')} (tổng ${total} trụ)` : parts.join(' + ');
 }
 
 function mainSummary(item) {
@@ -42,9 +45,82 @@ function nearbySummary(item) {
   return rows.length > 0 ? summarize(rows) : item.loai_tru || '';
 }
 
-function forMap(item, user) {
+const isPrivilegedMapUser = user => !!user && ['ADMIN', 'SUPER_ADMIN'].includes(user.role);
+async function canViewMapPoleGroups(user) {
+  if (isPrivilegedMapUser(user)) return true;
+  if (!user?.id) return false;
+  const [rows] = await pool.query(
+    "SELECT JSON_UNQUOTE(JSON_EXTRACT(custom_data, '$.department')) AS department FROM users WHERE id = ? AND status = 'ACTIVE'",
+    [user.id]
+  );
+  return normalize(rows[0]?.department) === 'ban tong giam doc';
+}
+const POLE_LABELS = { NQ: 'Trụ NQ', LK: 'Trụ LK', TDT: 'Trụ TDT', OTHER: 'Trụ chưa xác định mô hình' };
+
+function groupedPoleSummary(rows) {
+  const groups = new Map();
+  for (const { model, row } of rows) {
+    if (!row || typeof row !== 'object' || (!row.loai_tru && !row.so_luong)) continue;
+    if (!groups.has(model)) groups.set(model, []);
+    groups.get(model).push(row);
+  }
+  return ['NQ', 'LK', 'TDT', 'OTHER']
+    .filter(model => groups.has(model))
+    .map(model => ({ label: POLE_LABELS[model], value: summarize(groups.get(model), false) }));
+}
+
+function privilegedPoleGroups(item) {
+  let committed = item.chot_so_luong_tru;
+  if (typeof committed === 'string') {
+    try {
+      committed = JSON.parse(committed);
+    } catch {
+      console.warn('[proposalMapDisplay] Trụ chốt không hợp lệ, đề xuất:', item.id);
+      return [{ label: 'Trụ chốt', value: 'Dữ liệu không hợp lệ' }];
+    }
+  }
+  if (committed !== null && committed !== undefined && !Array.isArray(committed)) {
+    console.warn('[proposalMapDisplay] Trụ chốt không phải danh sách, đề xuất:', item.id);
+    return [{ label: 'Trụ chốt', value: 'Dữ liệu không hợp lệ' }];
+  }
+  if (committed?.length) {
+    let invalid = false;
+    const rows = committed.flatMap(row => {
+      const quantity = Number(row?.so_luong);
+      if (!row || typeof row !== 'object' || typeof row.loai_tru !== 'string'
+        || !row.loai_tru.trim() || !Number.isInteger(quantity) || quantity <= 0) {
+        invalid = true;
+        return [];
+      }
+      const model = String(row.mo_hinh || '').trim().toUpperCase();
+      return [{ model: POLE_LABELS[model] ? model : 'OTHER', row: { loai_tru: row.loai_tru.trim(), so_luong: quantity } }];
+    });
+    const groups = groupedPoleSummary(rows);
+    if (invalid) {
+      console.warn('[proposalMapDisplay] Có dòng trụ chốt không hợp lệ, đề xuất:', item.id);
+      groups.push({ label: 'Trụ chốt', value: 'Có dữ liệu không hợp lệ' });
+    }
+    return groups;
+  }
+
+  const fields = { NQ: 'loai_tru_nq', LK: 'loai_tru_lk', TDT: 'tdt_tru' };
+  const model = item.mo_hinh_dau_tu;
+  const models = model === 'NQ_LK' ? ['NQ', 'LK']
+    : fields[model] ? [model] : ['NQ', 'LK', 'TDT'];
+  return groupedPoleSummary(models.flatMap(key =>
+    parseRows(item[fields[key]], true).map(row => ({ model: key, row }))
+  ));
+}
+
+function forMap(item, user, showPoleGroups = isPrivilegedMapUser(user)) {
   const result = { ...item };
-  if (!user || !['ADMIN', 'SUPER_ADMIN'].includes(user.role)) {
+  delete result.chot_so_luong_tru;
+  if (showPoleGroups) {
+    result.map_pole_groups = privilegedPoleGroups(item);
+  } else {
+    delete result.map_pole_groups;
+  }
+  if (!isPrivilegedMapUser(user)) {
     result.map_pole_summary = mainSummary(item);
     result.nearby_pole_summary = nearbySummary(item);
     delete result.address;
@@ -61,4 +137,4 @@ function forMap(item, user) {
   return result;
 }
 
-module.exports = { forMap };
+module.exports = { forMap, canViewMapPoleGroups };

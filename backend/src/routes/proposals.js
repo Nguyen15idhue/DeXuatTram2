@@ -16,7 +16,7 @@ const optionalVerifiedAuth = (req, res, next) => {
  *   get:
  *     tags: [Proposals]
  *     summary: Lấy danh sách đề xuất (công khai, rút gọn)
- *     description: Dữ liệu bản đồ không phân trang. Địa chỉ và mô hình chỉ trả cho ADMIN/SUPER_ADMIN; vai trò khác nhận tóm tắt trụ, không nhận bảng trụ theo mô hình.
+ *     description: Dữ liệu bản đồ không phân trang. Địa chỉ và mô hình chỉ trả cho ADMIN/SUPER_ADMIN; nhóm trụ NQ/LK/TDT còn được trả cho tài khoản hoạt động thuộc Ban Tổng Giám đốc, không gồm giá.
  *     responses:
  *       200:
  *         description: Thành công
@@ -40,7 +40,7 @@ router.get('/', optionalVerifiedAuth, proposalController.getAll);
  *   get:
  *     tags: [Proposals]
  *     summary: Lấy thông tin đề xuất theo ID (công khai, rút gọn)
- *     description: Dữ liệu bản đồ rút gọn; địa chỉ và mô hình chỉ trả cho ADMIN/SUPER_ADMIN.
+ *     description: Dữ liệu bản đồ rút gọn; địa chỉ và mô hình chỉ trả cho ADMIN/SUPER_ADMIN. Tài khoản hoạt động thuộc Ban Tổng Giám đốc được xem nhóm trụ, không gồm giá.
  *     parameters:
  *       - in: path
  *         name: id

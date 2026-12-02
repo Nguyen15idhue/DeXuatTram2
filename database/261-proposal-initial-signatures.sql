@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS proposal_initial_signature_configs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  proposal_id BIGINT UNSIGNED NOT NULL,
+  document_id BIGINT UNSIGNED NOT NULL,
+  file_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  positions JSON NOT NULL,
+  status ENUM('PENDING', 'SIGNED', 'SKIPPED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+  signed_at DATETIME DEFAULT NULL,
+  signature_id BIGINT UNSIGNED DEFAULT NULL,
+  signature_url VARCHAR(1000) DEFAULT NULL,
+  image_data MEDIUMBLOB DEFAULT NULL,
+  image_sha256 CHAR(64) DEFAULT NULL,
+  created_by BIGINT UNSIGNED DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_initial_signature_proposal_document_user (proposal_id, document_id, user_id),
+  KEY idx_initial_signature_document_status (document_id, status),
+  KEY idx_initial_signature_user_status (user_id, status),
+  KEY idx_initial_signature_file (file_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -94,11 +94,21 @@ exports.generate = async (req, res) => {
         throw Object.assign(new Error('Danh sách ô ký không hợp lệ'), { statusCode: 400 });
       }
     }
+    let initialSignaturePositions;
+    if (req.body?.initial_signature_positions !== undefined) {
+      try {
+        initialSignaturePositions = JSON.parse(req.body.initial_signature_positions);
+      } catch {
+        throw Object.assign(new Error('Danh sách chữ ký nháy không hợp lệ'), { statusCode: 400 });
+      }
+    }
     const result = await proposalReportGenerationService.generate({
       proposalId: req.params.id,
       proof: req.body?.proof,
       signaturePositions,
+      initialSignaturePositions,
       pdfBuffer: req.file?.buffer,
+      confirmModelChange: req.body?.confirm_model_change === 'true',
       user: req.user,
       ip: req.ip
     });
@@ -107,6 +117,36 @@ exports.generate = async (req, res) => {
       data: result,
       message: 'Đã gửi tờ trình BCĐX từ mẫu sang bước duyệt'
     });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+exports.generatePair = async (req, res) => {
+  try {
+    let payload;
+    try {
+      payload = JSON.parse(req.body?.documents);
+    } catch {
+      throw Object.assign(new Error('Danh sách BCĐX không hợp lệ'), { statusCode: 400 });
+    }
+    if (!Array.isArray(payload?.entries)
+      || payload.entries.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+      throw Object.assign(new Error('Danh sách BCĐX không hợp lệ'), { statusCode: 400 });
+    }
+    const entries = payload.entries.map((entry) => ({
+      model: entry.model,
+      proof: entry.proof,
+      signaturePositions: entry.signature_positions,
+      initialSignaturePositions: entry.initial_signature_positions,
+      retainedDocumentId: entry.retained_document_id,
+      pdfBuffer: req.files?.[`file_${entry.model}`]?.[0]?.buffer
+    }));
+    const result = await proposalReportGenerationService.generatePair({
+      proposalId: req.params.id, user: req.user, entries,
+      confirmRetained: payload.confirm_retained === true, ip: req.ip
+    });
+    res.json({ success: true, data: result, message: 'Đã gửi bộ BCĐX sang bước duyệt' });
   } catch (error) {
     sendError(res, error);
   }
@@ -144,6 +184,7 @@ exports.generationPreview = async (req, res) => {
       inputs: req.body?.inputs,
       chotSoLuongTru: req.body?.chot_so_luong_tru,
       savedDraftRevision: req.body?.saved_draft_revision,
+      reportModel: req.body?.report_model,
       user: req.user
     });
     if (req.query.format === 'json') {

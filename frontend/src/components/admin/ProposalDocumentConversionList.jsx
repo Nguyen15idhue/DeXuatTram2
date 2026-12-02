@@ -1,5 +1,5 @@
 import { useAuth } from '../../contexts/AuthContext';
-import { fileName } from '../../utils/proposalDocuments';
+import { reportDocumentName } from '../../utils/proposalDocuments';
 
 const LABELS = { PENDING: 'Chưa chuyển đổi', PROCESSING: 'Đang chuyển PDF', READY: 'PDF sẵn sàng', FAILED: 'Chuyển PDF thất bại' };
 
@@ -23,7 +23,7 @@ export default function ProposalDocumentConversionList({
         return (
           <li key={document.id} className="border rounded p-2 text-sm space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium break-all">{fileName(document.source_file || { id: document.source_file_id })}</span>
+              <span className="font-medium break-all">{reportDocumentName(document)}</span>
               <span className={`badge badge-sm ${document.conversion_status === 'FAILED' ? 'badge-warning' : ''}`}>{LABELS[document.conversion_status] || document.conversion_status}</span>
               {document.source_file?.id && <a className="link link-primary" href={`${import.meta.env.VITE_API_URL || '/api'}/files/${document.source_file.id}/download?token=${encodeURIComponent(token || '')}`} target="_blank" rel="noreferrer">Tải bản gốc</a>}
               {onRetry && (document.conversion_status !== 'READY' || document.signing_file?.mime_type !== 'application/pdf') && (

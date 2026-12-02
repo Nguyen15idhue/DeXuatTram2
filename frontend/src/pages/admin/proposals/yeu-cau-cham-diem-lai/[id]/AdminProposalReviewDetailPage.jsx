@@ -21,6 +21,7 @@ import {
   formatProposalCost,
   formatProposedScale,
   isProposalFieldForModel,
+  getProposalFieldLabel,
   getProposalAddress,
   getProposalLegalName,
   getProposalPhone,
@@ -317,7 +318,6 @@ const AdminProposalReviewDetailPage = () => {
     permissions.canSubmitToTgd;
   const showTgdAction = permissions.canCancelTgd || permissions.canApproveTgd;
   const regradeReason = getLatestReviewReason(detail, "RE_GRADE", "review_regrade_requested");
-  const tgdReason = getLatestReviewReason(detail, "TGD_REVIEW", "review_to_tgd");
 
   return (
     <div className="space-y-4">
@@ -385,36 +385,6 @@ const AdminProposalReviewDetailPage = () => {
         </dl>
       </section>
 
-      <section className="rounded-lg border bg-base-100 p-4">
-        <h2 className="mb-3 font-semibold">Lý do xem xét</h2>
-        <dl className="grid gap-3 md:grid-cols-2">
-          <DetailField label="Lý do yêu cầu chấm điểm lại">
-            <span className="whitespace-pre-wrap break-words">{regradeReason || "Chưa có"}</span>
-          </DetailField>
-          <DetailField label="Lý do trình Tổng giám đốc xem xét">
-            <span className="whitespace-pre-wrap break-words">{tgdReason || "Chưa có"}</span>
-          </DetailField>
-        </dl>
-      </section>
-
-      <section className="rounded-lg border bg-base-100 p-4">
-        <h2 className="mb-3 font-semibold">
-          Kết quả chấm Quy hoạch và Pháp lý
-        </h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          <ScoreSummary
-            title="Quy hoạch"
-            score={proposal.quy_hoach_score}
-            note={proposal.quy_hoach_note}
-          />
-          <ScoreSummary
-            title="Pháp lý"
-            score={proposal.phap_ly_score}
-            note={proposal.phap_ly_note}
-          />
-        </div>
-      </section>
-
       {fieldGroups.map((group) => (
         <section
           key={group.title}
@@ -423,7 +393,7 @@ const AdminProposalReviewDetailPage = () => {
           <h2 className="mb-3 font-semibold">{group.title}</h2>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {group.fields.map((field) => (
-              <DetailField key={field.key} label={field.label || field.key}>
+              <DetailField key={field.key} label={getProposalFieldLabel(field)}>
                 <FieldValue
                   field={field}
                   record={proposal}
@@ -543,23 +513,5 @@ const AdminProposalReviewDetailPage = () => {
     </div>
   );
 };
-
-const ScoreSummary = ({ title, score, note }) => (
-  <div className="rounded-lg border border-base-300 p-3">
-    <h3 className="text-sm font-semibold">{title}</h3>
-    <div className="mt-2 flex items-start gap-2">
-      <span
-        className={`badge ${score === 0 ? "badge-error" : score == null ? "badge-ghost" : "badge-info"}`}
-      >
-        {score === null || score === undefined ? "Chưa chấm" : `${score}/3`}
-      </span>
-      {note && (
-        <p className="whitespace-pre-wrap text-sm text-base-content/70">
-          {note}
-        </p>
-      )}
-    </div>
-  </div>
-);
 
 export default AdminProposalReviewDetailPage;

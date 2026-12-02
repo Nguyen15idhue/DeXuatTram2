@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const JSZip = require('jszip');
@@ -286,14 +287,14 @@ exports.validateSignature = async (signatureId) => readSignature({ signature_id:
 exports.readSignature = readSignature;
 exports.readSignatureFile = readSignatureFile;
 
-const stampPdf = async (source, signers, { includeImages = true, signatureImages = null } = {}) => {
+const stampPdf = async (source, signers, { includeImages = true, signatureImages = null, initials = [] } = {}) => {
   let pdf;
   try {
     pdf = await PDFDocument.load(source);
   } catch {
     throw invalidDocument('Không đọc được file PDF BCĐX');
   }
-  const fonts = await getSignerFonts(pdf);
+  const fonts = signers.length ? await getSignerFonts(pdf) : null;
   const keywords = String(pdf.getKeywords() || '')
     .split(/\s+/)
     .filter(Boolean);
@@ -347,6 +348,51 @@ const stampPdf = async (source, signers, { includeImages = true, signatureImages
       height,
       fonts
     );
+  }
+  const embeddedInitials = new Map();
+  for (const initial of initials) {
+    const bytes = Buffer.isBuffer(initial.image_data)
+      ? initial.image_data
+      : Buffer.from(initial.image_data || '');
+    if (!bytes.length || crypto.createHash('sha256').update(bytes).digest('hex') !== initial.image_sha256) {
+      throw invalidDocument('Ảnh chữ ký nháy đã ký không hợp lệ');
+    }
+    let image = embeddedInitials.get(initial.image_sha256);
+    if (!image) {
+      try {
+        image = await pdf.embedPng(bytes);
+      } catch {
+        throw invalidDocument('Ảnh chữ ký nháy không phải PNG hợp lệ');
+      }
+      embeddedInitials.set(initial.image_sha256, image);
+    }
+    const positions = Array.isArray(initial.positions) ? initial.positions : [];
+    for (const box of positions) {
+      const pageNumber = Number(box.page);
+      const posX = Number(box.pos_x);
+      const posY = Number(box.pos_y);
+      const boxWidth = Number(box.box_width);
+      const boxHeight = Number(box.box_height);
+      if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pdf.getPageCount()
+        || ![posX, posY, boxWidth, boxHeight].every(Number.isFinite)
+        || posX < 0 || posY < 0 || boxWidth <= 0 || boxHeight <= 0
+        || posX + boxWidth > 1 || posY + boxHeight > 1) {
+        throw invalidDocument('Vị trí chữ ký nháy không hợp lệ trong file PDF');
+      }
+      const page = pdf.getPage(pageNumber - 1);
+      const { width, height } = page.getSize();
+      const availableWidth = boxWidth * width;
+      const availableHeight = boxHeight * height;
+      const scale = Math.min(availableWidth / image.width, availableHeight / image.height);
+      const drawWidth = image.width * scale;
+      const drawHeight = image.height * scale;
+      page.drawImage(image, {
+        x: posX * width + (availableWidth - drawWidth) / 2,
+        y: height - (posY + boxHeight) * height + (availableHeight - drawHeight) / 2,
+        width: drawWidth,
+        height: drawHeight
+      });
+    }
   }
   return Buffer.from(await pdf.save());
 };
@@ -588,15 +634,16 @@ const findMissingDocxDetails = async (source, signers) => {
 exports.stampRecoveryPdf = (source, signers, signatureImages) => stampPdf(source, signers, { signatureImages });
 exports.readRecoveryImage = async (filePath) => readSignatureFile(filePath, 'ảnh thay thế phục hồi');
 exports.hasRecoverySourceSignatures = hasDocxSignatureBlock;
+exports._internals = { ...(exports._internals || {}), stampPdf };
 
-exports.build = async ({ reportFileId, signedFileId, signers }) => {
+exports.build = async ({ reportFileId, signedFileId, signers = [], initials = [] }) => {
   const fileId = signedFileId || reportFileId;
   const fileData = await fileService.getFilePath(fileId);
   if (!fileData) {
     throw Object.assign(new Error('Không tìm thấy file BCĐX'), { statusCode: 404 });
   }
   const source = await fs.promises.readFile(fileData.filePath);
-  if (!signers.length) {
+  if (!signers.length && !initials.length) {
     return { ...fileData.file, bytes: source };
   }
 
@@ -605,6 +652,16 @@ exports.build = async ({ reportFileId, signedFileId, signers }) => {
   const isDocx = extension === '.docx' || fileData.file.mime_type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   if (!isPdf && !isDocx) {
     throw Object.assign(new Error('Ký trực tiếp chỉ hỗ trợ file BCĐX định dạng PDF hoặc DOCX'), { statusCode: 400 });
+  }
+  if (initials.length && isDocx) {
+    const converted = await require('./libreOfficeService').convertToPdf(source, '.docx');
+    const bytes = await stampPdf(converted.pdfBuffer, signers, { initials });
+    return {
+      ...fileData.file,
+      original_name: `${path.basename(fileData.file.original_name || 'BCDX.docx', path.extname(fileData.file.original_name || '.docx'))}.pdf`,
+      mime_type: 'application/pdf',
+      bytes
+    };
   }
 
   let signersToStamp = signers;
@@ -623,12 +680,12 @@ exports.build = async ({ reportFileId, signedFileId, signers }) => {
       ? (alreadyStamped ? [] : signers)
       : await findMissingDocxDetails(source, signers);
   }
-  if (signersToStamp.length === 0) {
+  if (signersToStamp.length === 0 && !initials.length) {
     return { ...fileData.file, bytes: source };
   }
 
   let bytes;
-  if (isPdf) bytes = await stampPdf(source, signersToStamp, { includeImages });
+  if (isPdf) bytes = await stampPdf(source, signersToStamp, { includeImages, initials });
   else bytes = await stampDocx(source, signersToStamp, { includeImages });
   return { ...fileData.file, bytes };
 };

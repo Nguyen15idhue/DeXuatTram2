@@ -97,6 +97,20 @@ exports.sign = async (req, res) => {
   }
 };
 
+exports.signInitials = async (req, res) => {
+  try {
+    const result = await proposalSignatureService.signInitials({
+      user: req.user,
+      id: req.params.id,
+      documentId: req.body?.document_id,
+      ip: req.ip
+    });
+    res.json({ success: true, data: result, message: 'Đã ký nháy BCĐX' });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 exports.completeSigning = async (req, res) => {
   try {
     const result = await proposalSignatureService.completeSigning({
@@ -232,6 +246,20 @@ exports.signatureImage = async (req, res) => {
     });
     res.setHeader('Cache-Control', 'private, no-store');
     res.type(image.contentType).send(image.bytes);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+exports.initialSignatureImage = async (req, res) => {
+  try {
+    const image = await proposalSignatureService.getInitialSignatureImage({
+      user: req.user,
+      id: req.params.id,
+      configId: req.params.configId
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.type('image/png').send(image);
   } catch (error) {
     sendError(res, error);
   }

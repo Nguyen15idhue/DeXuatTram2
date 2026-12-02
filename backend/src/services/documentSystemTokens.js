@@ -4,6 +4,12 @@ const SYSTEM_DATE_TOKENS = Object.freeze({
   today_year: 'Năm hiện tại (giờ Việt Nam)'
 });
 
+const MANAGER_PHONE_TOKENS = ['bc_dx_sdt_gdkv_quan_ly', 'bc_dx_sdt_nguoi_phu_trach'];
+const SYSTEM_OPTIONAL_TOKENS = Object.freeze({
+  bc_dx_sdt_gdkv_quan_ly: 'SĐT GĐKV quản lý đề xuất',
+  bc_dx_sdt_nguoi_phu_trach: 'SĐT GĐKV quản lý đề xuất (token cũ)'
+});
+
 const getSystemDateTokens = (now = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -19,4 +25,4 @@ const getSystemDateTokens = (now = new Date()) => {
   };
 };
 
-module.exports = { SYSTEM_DATE_TOKENS, getSystemDateTokens };
+module.exports = { SYSTEM_DATE_TOKENS, SYSTEM_OPTIONAL_TOKENS, MANAGER_PHONE_TOKENS, getSystemDateTokens };

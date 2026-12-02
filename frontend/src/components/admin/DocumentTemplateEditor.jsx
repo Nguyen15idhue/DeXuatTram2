@@ -228,7 +228,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
 
   const dropOnToken = (tokenName, item) => {
     if (systemTokens[tokenName]) {
-      setToast({ message: 'Token hệ thống tự điền theo giờ Việt Nam, không cần gán trường', type: 'error' });
+      setToast({ message: 'Token hệ thống tự điền, không cần gán trường', type: 'error' });
       return;
     }
     if (!item) return;

@@ -648,12 +648,14 @@ export const proposalReportService = {
   upload(id, data, token) {
     return runProposalTaskMutation(() => api.putWithAuth(`/admin/proposal-reports/${id}`, data || {}, token));
   },
-  generate(id, blob, proof, token, signaturePositions) {
+  generate(id, blob, proof, token, signaturePositions, confirmModelChange = false, initialSignaturePositions) {
     return runProposalTaskMutation(async () => {
       const body = new FormData();
       body.append('file', blob, 'BCDX.pdf');
       body.append('proof', proof);
       if (signaturePositions) body.append('signature_positions', JSON.stringify(signaturePositions));
+      if (initialSignaturePositions) body.append('initial_signature_positions', JSON.stringify(initialSignaturePositions));
+      if (confirmModelChange) body.append('confirm_model_change', 'true');
       const response = await fetch(`${API_URL}/admin/proposal-reports/${id}/generate`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, body
       });
@@ -661,6 +663,32 @@ export const proposalReportService = {
       const result = await parseJsonSafe(response);
       if (!response.ok || result.success === false) {
         throw new Error(result.message || `Không gửi được BCĐX (HTTP ${response.status})`);
+      }
+      return result;
+    });
+  },
+  generatePair(id, entries, confirmRetained, token) {
+    return runProposalTaskMutation(async () => {
+      const body = new FormData();
+      const metadata = entries.map(({ model, blob, proof, signers, initialSigners, retainedDocumentId }) => {
+        if (blob) body.append(`file_${model}`, blob, `BCDX_${model}.pdf`);
+        return retainedDocumentId
+          ? { model, retained_document_id: retainedDocumentId }
+          : {
+              model,
+              proof,
+              signature_positions: signers,
+              initial_signature_positions: initialSigners
+            };
+      });
+      body.append('documents', JSON.stringify({ entries: metadata, confirm_retained: confirmRetained }));
+      const response = await fetch(`${API_URL}/admin/proposal-reports/${id}/generate-pair`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body
+      });
+      handleUnauthorized(response);
+      const result = await parseJsonSafe(response);
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || `Không gửi được bộ BCĐX (HTTP ${response.status})`);
       }
       return result;
     });
@@ -718,6 +746,9 @@ export const proposalApprovalService = {
   },
   getSignatureConfig(id, token) {
     return api.getWithAuth(`/admin/proposal-approvals/${id}/signature-config`, token);
+  },
+  updateInitialSignatureLayout(id, data, token) {
+    return api.putWithAuth(`/admin/proposal-approvals/${id}/initial-signature-layout`, data || {}, token);
   },
   getSignerCandidates(id, token) {
     return api.getWithAuth(`/admin/proposal-approvals/${id}/signer-candidates`, token);
@@ -1075,6 +1106,13 @@ export const proposalSignatureService = {
   },
   sign(id, token, documentId) {
     return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-signatures/${id}/sign`, documentId ? { document_id: documentId } : {}, token));
+  },
+  signInitials(id, token, documentId) {
+    return runProposalTaskMutation(() => api.postWithAuth(
+      `/admin/proposal-signatures/${id}/sign-initials`,
+      { document_id: documentId },
+      token
+    ));
   },
   reject(id, data, token) {
     return runProposalTaskMutation(() => api.postWithAuth(`/admin/proposal-signatures/${id}/reject`, data || {}, token));

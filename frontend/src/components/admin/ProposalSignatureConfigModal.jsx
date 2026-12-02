@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { proposalApprovalService, proposalReportService } from '../../services/api';
-import { documentFile, ensureDocumentResponse, fileName, getDocumentSigners, isDocumentAwaitingConversion, isUnsupportedSigningFile } from '../../utils/proposalDocuments';
+import { documentFile, ensureDocumentResponse, fileName, getDocumentSigners, isDocumentAwaitingConversion, isUnsupportedSigningFile, reportDocumentName } from '../../utils/proposalDocuments';
 import ProposalDocumentConversionList from './ProposalDocumentConversionList';
 import FileViewer from '../dynamic/FileViewer';
 import { Crosshair, Eye, FileText, Plus, Send, Trash2, X } from 'lucide-react';
@@ -336,7 +336,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
           <label className="form-control">
             <span className="label-text font-semibold">Tài liệu cấu hình ký</span>
             <select aria-label="Tài liệu cấu hình ký" className="select select-bordered select-sm" value={documentId || ''} disabled={loading || saving} onChange={(event) => selectDocument(documents.find((document) => String(document.id) === event.target.value))}>
-              {documents.map((document) => <option key={document.id} value={document.id}>{fileName(document.source_file || documentFile(document))} · {(String(document.id) === String(documentId) ? signers : drafts[document.id] || []).length} người ký</option>)}
+              {documents.map((document) => <option key={document.id} value={document.id}>{reportDocumentName(document)} · {(String(document.id) === String(documentId) ? signers : drafts[document.id] || []).length} người ký</option>)}
             </select>
           </label>
           <ProposalDocumentConversionList documents={documents} onRetry={retryConversion} busy={saving || loading} />

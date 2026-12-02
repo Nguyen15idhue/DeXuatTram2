@@ -6,7 +6,7 @@ import MarkerIcon, { MapBadge } from './MarkerIcon';
 import useMarkerIcons from '../hooks/useMarkerIcons';
 import useMapStatuses from '../hooks/useMapStatuses';
 import { filterMapProposals, getMapStatusLabel, getStatusLabel, getProposalMapStatus, PLANNING_PRIORITY_COLORS } from '../utils/mapStatuses';
-import { getProposalDisplayName, getProposalDisplayPhone, isProposalAssignee, canShowProposalMapField } from '../utils/proposalDisplay';
+import { getProposalDisplayName, getProposalDisplayPhone, isProposalAssignee, canShowProposalMapField, getProposalMapPoleGroups } from '../utils/proposalDisplay';
 import { PROVINCES, ISLAND_POINTS, VIETNAM_CENTER, VIETNAM_DEFAULT_ZOOM } from '../utils/provinceData';
 import { getProviderById, loadTileProviders } from '../utils/tileProviders';
 import { buildTileConfig, PROXY_TILE, OSM_ATTRIBUTION } from '../utils/mapTile';
@@ -322,8 +322,9 @@ function createProposalPopupContent(item, user) {
   const statusDate = getProposalStatusDate(item);
   if (statusDate) addRow(statusDate.label, statusDate.value);
   if (canShowProposalMapField(item, user, 'mo_hinh_dau_tu')) addRow('Mô hình', MO_HINH_LABELS[item.mo_hinh_dau_tu] || item.mo_hinh_dau_tu || '');
-  const proposalTru = item.map_pole_summary ?? pickProposalTru(item);
-  addRow('Trụ', proposalTru);
+  const poleGroups = getProposalMapPoleGroups(item, user);
+  if (poleGroups.length) poleGroups.forEach(({ label, value }) => addRow(label, value));
+  else addRow('Trụ', item.map_pole_summary ?? pickProposalTru(item));
 
   if (canViewProposal(item, user)) {
     renderAdminLink(div, `/admin/proposals/chi-tiet/${item.id}`);

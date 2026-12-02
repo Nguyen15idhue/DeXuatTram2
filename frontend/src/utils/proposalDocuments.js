@@ -2,6 +2,12 @@ export const documentFile = (document) => document?.recovery_file || document?.s
 
 export const fileName = (file) => file?.original_name || file?.name || `File #${file?.id || ''}`;
 
+export const reportDocumentName = (document) => {
+  const name = fileName(document?.source_file || documentFile(document) || { id: document?.source_file_id });
+  const model = { NQ: 'Nhượng quyền (NQ)', LK: 'Liên kết (LK)', TDT: 'TĐT' }[document?.report_model];
+  return model ? `${model} — ${name}` : name;
+};
+
 export const isUnsupportedSigningFile = (file) =>
   /\.doc$/i.test(fileName(file)) || file?.mime_type === 'application/msword';
 

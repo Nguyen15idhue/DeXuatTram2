@@ -31,6 +31,7 @@ import {
   ensureDocumentResponse,
 } from "../../../../../utils/proposalDocuments";
 import ProposalDocumentConversionList from "../../../../../components/admin/ProposalDocumentConversionList";
+import ProposalInitialSignatureLayoutEditor from "../../../../../components/admin/ProposalInitialSignatureLayoutEditor";
 import useFieldOptions from "../../../../../hooks/useFieldOptions";
 import {
   formatProposalCost,
@@ -70,6 +71,9 @@ const AdminProposalApprovalDetailPage = () => {
   const [actionError, setActionError] = useState("");
   const [fileViewing, setFileViewing] = useState(null);
   const [documents, setDocuments] = useState([]);
+  const [initialLayouts, setInitialLayouts] = useState({});
+  const [initialLayoutFeedback, setInitialLayoutFeedback] = useState({});
+  const [savingInitialLayoutDocumentId, setSavingInitialLayoutDocumentId] = useState(null);
   const [converting, setConverting] = useState(false);
   const [manageBusy, setManageBusy] = useState(false);
   const [manageError, setManageError] = useState("");
@@ -77,6 +81,35 @@ const AdminProposalApprovalDetailPage = () => {
   const [replaceTarget, setReplaceTarget] = useState(null);
   const fileInputRef = useRef(null);
   const configSectionRef = useRef(null);
+
+  const refreshInitialLayouts = useCallback(async () => {
+    if (!token || !id) return;
+    try {
+      const response = ensureDocumentResponse(
+        await proposalApprovalService.getSignatureConfig(id, token),
+      );
+      const signatureDocuments = response?.data?.documents || [];
+      const nextLayouts = Object.fromEntries(signatureDocuments.map((document) => [
+        Number(document.id),
+        {
+          signers: Array.isArray(document.initial_signers) ? document.initial_signers : [],
+          candidates: Array.isArray(document.initial_signer_candidates)
+            ? document.initial_signer_candidates
+            : [],
+          version: document.initial_layout_version || "",
+          dirty: false,
+        },
+      ]));
+      setInitialLayouts(nextLayouts);
+      setInitialLayoutFeedback({});
+    } catch (layoutError) {
+      setInitialLayoutFeedback({
+        load: {
+          error: layoutError?.message || "Không tải được cấu hình ký nháy",
+        },
+      });
+    }
+  }, [id, token]);
 
   const loadProposal = useCallback(async () => {
     if (!token || !id) return;
@@ -90,6 +123,7 @@ const AdminProposalApprovalDetailPage = () => {
         await proposalReportService.getDocuments(id, token),
       );
       setDocuments(documentsResponse?.data?.documents || []);
+      await refreshInitialLayouts();
       try {
         const fdRes = await fieldDefinitionService.getByEntity("station_proposals");
         if (!fdRes?.success || !Array.isArray(fdRes.data)) {
@@ -105,7 +139,7 @@ const AdminProposalApprovalDetailPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [id, token]);
+  }, [id, refreshInitialLayouts, token]);
 
   useEffect(() => {
     loadProposal();
@@ -176,6 +210,9 @@ const AdminProposalApprovalDetailPage = () => {
     (getSelectOptions("status") || []).map((option) => [option.value, option]),
   );
   const reviewable = proposal?.status === "PROPOSAL_REPORT_REVIEWING";
+  const hasUnsavedInitialLayout = Object.values(initialLayouts).some(
+    (layout) => layout.dirty,
+  );
   const canManageDocuments =
     !!proposal?.permissions?.canConfigure &&
     [
@@ -197,10 +234,78 @@ const AdminProposalApprovalDetailPage = () => {
       setDocuments(
         ensureDocumentResponse(documentsResponse)?.data?.documents || [],
       );
+      await refreshInitialLayouts();
     } catch (err) {
       setManageError(err?.message || "Không tải lại được tài liệu BCĐX");
     }
-  }, [id, token]);
+  }, [id, refreshInitialLayouts, token]);
+
+  const updateInitialLayout = useCallback((documentId, update) => {
+    setInitialLayouts((current) => {
+      const key = Number(documentId);
+      const layout = current[key] || { signers: [], candidates: [], version: "" };
+      return {
+        ...current,
+        [key]: {
+          ...layout,
+          signers: typeof update === "function" ? update(layout.signers || []) : update,
+          dirty: true,
+        },
+      };
+    });
+  }, []);
+
+  const saveInitialLayout = async (document) => {
+    const documentId = Number(document.id);
+    const layout = initialLayouts[documentId];
+    if (!layout?.dirty || !document.signing_file?.id) return;
+    setSavingInitialLayoutDocumentId(documentId);
+    setInitialLayoutFeedback((current) => ({
+      ...current,
+      [documentId]: { error: "", success: "" },
+    }));
+    try {
+      const response = ensureDocumentResponse(
+        await proposalApprovalService.updateInitialSignatureLayout(
+          id,
+          {
+            document_id: documentId,
+            file_id: Number(document.signing_file.id),
+            expected_version: layout.version,
+            initial_signers: layout.signers,
+          },
+          token,
+        ),
+      );
+      const saved = response?.data;
+      setInitialLayouts((current) => ({
+        ...current,
+        [documentId]: {
+          ...current[documentId],
+          signers: saved.initial_signers,
+          version: saved.initial_layout_version,
+          dirty: false,
+        },
+      }));
+      setInitialLayoutFeedback((current) => ({
+        ...current,
+        [documentId]: {
+          error: "",
+          success: response?.message || "Đã lưu cấu hình ký nháy",
+        },
+      }));
+    } catch (saveError) {
+      setInitialLayoutFeedback((current) => ({
+        ...current,
+        [documentId]: {
+          error: saveError?.message || "Không lưu được cấu hình ký nháy",
+          success: "",
+        },
+      }));
+    } finally {
+      setSavingInitialLayoutDocumentId(null);
+    }
+  };
 
   const uploadDocuments = async (fileList) => {
     const list = Array.from(fileList || []);
@@ -394,6 +499,11 @@ const AdminProposalApprovalDetailPage = () => {
       />
 
       {success && <div className="alert alert-success py-2">{success}</div>}
+      {initialLayoutFeedback.load?.error && (
+        <div role="alert" className="alert alert-error py-2">
+          {initialLayoutFeedback.load.error}
+        </div>
+      )}
       <ProposalProgressiveDetails
         record={proposal}
         progress={proposal.progress}
@@ -472,7 +582,7 @@ const AdminProposalApprovalDetailPage = () => {
                 <button
                   type="button"
                   className="btn btn-sm btn-primary gap-1"
-                  disabled={manageBusy}
+                  disabled={manageBusy || hasUnsavedInitialLayout}
                   onClick={() => {
                     setReplaceTarget(null);
                     fileInputRef.current?.click();
@@ -493,12 +603,13 @@ const AdminProposalApprovalDetailPage = () => {
               documents={documents}
               onRetry={
                 proposal.permissions?.canConfigure &&
-                canConfigureSignature(proposal)
+                canConfigureSignature(proposal) &&
+                !hasUnsavedInitialLayout
                   ? retryConversion
                   : undefined
               }
               onReplace={
-                canManageDocuments
+                canManageDocuments && !hasUnsavedInitialLayout
                   ? (document) => {
                       setReplaceTarget(document);
                       setManageError("");
@@ -507,7 +618,7 @@ const AdminProposalApprovalDetailPage = () => {
                   : undefined
               }
               onDelete={
-                canManageDocuments
+                canManageDocuments && !hasUnsavedInitialLayout
                   ? (document) => {
                       setManageError("");
                       setDeleteTarget(document);
@@ -525,6 +636,11 @@ const AdminProposalApprovalDetailPage = () => {
           )}
           {manageError && <p className="text-error text-sm">{manageError}</p>}
           {actionError && <p className="text-error text-sm">{actionError}</p>}
+          {hasUnsavedInitialLayout && (
+            <p role="status" className="text-sm text-warning">
+              Hãy lưu cấu hình ký nháy trước khi thay đổi tài liệu hoặc chuyển bước.
+            </p>
+          )}
           {canManageDocuments && allDocumentsReady && (
             <div className="flex flex-wrap items-center gap-2 rounded border border-success/40 bg-success/5 p-2">
               <span className="text-sm">
@@ -533,9 +649,11 @@ const AdminProposalApprovalDetailPage = () => {
               <button
                 type="button"
                 className="btn btn-success btn-sm gap-1"
-                disabled={!reviewable}
+                disabled={!reviewable || hasUnsavedInitialLayout}
                 title={
-                  !reviewable
+                  hasUnsavedInitialLayout
+                    ? "Hãy lưu cấu hình ký nháy trước"
+                    : !reviewable
                     ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX"
                     : ""
                 }
@@ -566,6 +684,12 @@ const AdminProposalApprovalDetailPage = () => {
                 ...file,
                 original_name: file.name || `Tệp #${file.id || index + 1}`,
               };
+              const approvalDocument = documents.find(
+                (document) => Number(document.signing_file?.id) === Number(file.id),
+              );
+              const initialLayout = approvalDocument
+                ? initialLayouts[Number(approvalDocument.id)]
+                : null;
               const isPdf = (file.mime_type || '').toLowerCase().includes('pdf')
                 || String(file.name || file.original_name || '').toLowerCase().endsWith('.pdf');
               const isDocx = (file.mime_type || '').toLowerCase().includes('word')
@@ -594,12 +718,40 @@ const AdminProposalApprovalDetailPage = () => {
                         </a>
                       )}
                     </div>
-                    <iframe
-                      src={viewUrl}
-                      title={file.name || `Tệp #${file.id || index + 1}`}
-                      className="w-full rounded border"
-                      style={{ height: '70vh' }}
-                    />
+                    {approvalDocument?.conversion_status === "READY"
+                      && approvalDocument.signing_file?.mime_type === "application/pdf"
+                      && initialLayout ? (
+                        <div className="space-y-3 rounded border border-secondary/30 p-3">
+                          <div>
+                            <h3 className="font-medium">Người ký và vị trí ký nháy</h3>
+                            <p className="text-xs text-base-content/70">
+                              Các ô nét đứt được đóng ảnh chữ ký nháy, không kèm tên hoặc thời gian.
+                            </p>
+                          </div>
+                          <ProposalInitialSignatureLayoutEditor
+                            file={{ previewUrl: viewUrl }}
+                            layout={initialLayout}
+                            editable={
+                              !!proposal.permissions?.canConfigure
+                              && reviewable
+                              && !approvalDocument.has_config
+                              && !approvalDocument.has_signed
+                            }
+                            saving={savingInitialLayoutDocumentId === Number(approvalDocument.id)}
+                            error={initialLayoutFeedback[Number(approvalDocument.id)]?.error}
+                            success={initialLayoutFeedback[Number(approvalDocument.id)]?.success}
+                            onChange={(update) => updateInitialLayout(approvalDocument.id, update)}
+                            onSave={() => saveInitialLayout(approvalDocument)}
+                          />
+                        </div>
+                      ) : (
+                        <iframe
+                          src={viewUrl}
+                          title={file.name || `Tệp #${file.id || index + 1}`}
+                          className="w-full rounded border"
+                          style={{ height: '70vh' }}
+                        />
+                      )}
                   </div>
                 );
               }
@@ -646,9 +798,15 @@ const AdminProposalApprovalDetailPage = () => {
           <button
             type="button"
             className="btn btn-success gap-2"
-            disabled={!canConfigureSignature(proposal) || !allDocumentsReady}
+            disabled={
+              !canConfigureSignature(proposal)
+              || !allDocumentsReady
+              || hasUnsavedInitialLayout
+            }
             title={
-              !allDocumentsReady
+              hasUnsavedInitialLayout
+                ? "Hãy lưu cấu hình ký nháy trước"
+                : !allDocumentsReady
                 ? "Cần chuyển toàn bộ tài liệu sang PDF trước khi cấu hình ký"
                 : !reviewable
                   ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX"
@@ -665,9 +823,11 @@ const AdminProposalApprovalDetailPage = () => {
           <button
             type="button"
             className="btn btn-warning gap-2"
-            disabled={!canRequestUpdate(proposal)}
+            disabled={!canRequestUpdate(proposal) || hasUnsavedInitialLayout}
             title={
-              !reviewable ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX" : ""
+              hasUnsavedInitialLayout
+                ? "Hãy lưu cấu hình ký nháy trước"
+                : !reviewable ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX" : ""
             }
             onClick={() => {
               setActionError("");
@@ -681,9 +841,11 @@ const AdminProposalApprovalDetailPage = () => {
           <button
             type="button"
             className="btn btn-error gap-2"
-            disabled={!reviewable}
+            disabled={!reviewable || hasUnsavedInitialLayout}
             title={
-              !reviewable ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX" : ""
+              hasUnsavedInitialLayout
+                ? "Hãy lưu cấu hình ký nháy trước"
+                : !reviewable ? "Chỉ khả dụng khi đề xuất đang chờ duyệt BCĐX" : ""
             }
             onClick={() => {
               setActionError("");

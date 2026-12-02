@@ -7,7 +7,7 @@ import { getMarkerColor, getMapMarkerStyle } from '../utils/mapHelpers';
 import { filterMapProposals, getMapStatusLabel, getStatusLabel, getStationStatuses, getProposalMapStatus, getProposalMapStatuses, PLANNING_PRIORITY_COLORS } from '../utils/mapStatuses';
 import { getMarkerIcon, getMarkerIconBg } from '../utils/mapMarkerIcons';
 import { formatDistanceM, haversineM, measureTotalM } from '../utils/formatDistance';
-import { getProposalDisplayName, getProposalDisplayPhone, canShowProposalMapField } from '../utils/proposalDisplay';
+import { getProposalDisplayName, getProposalDisplayPhone, canShowProposalMapField, getProposalMapPoleGroups } from '../utils/proposalDisplay';
 import { MapBadge } from './MarkerIcon';
 import useMarkerIcons from '../hooks/useMarkerIcons';
 import useMapStatuses from '../hooks/useMapStatuses';
@@ -145,7 +145,9 @@ function createNearbyPopup(title, item, status, entity, user) {
   const moHinh = entity === 'station' ? item.mo_hinh_tram : item.mo_hinh_dau_tu;
   if (status !== 'PLANNING' || entity !== 'station') {
     if (entity !== 'proposal' || canShowProposalMapField(item, user, 'mo_hinh_dau_tu')) addRow('Mô hình', NEARBY_MO_HINH_LABELS[moHinh] || moHinh);
-    addRow('Trụ', entity === 'proposal' ? (item.nearby_pole_summary ?? summarizeNearbyTru(item, entity)) : summarizeNearbyTru(item, entity));
+    const poleGroups = entity === 'proposal' ? getProposalMapPoleGroups(item, user) : [];
+    if (poleGroups.length) poleGroups.forEach(({ label, value }) => addRow(label, value));
+    else addRow('Trụ', entity === 'proposal' ? (item.nearby_pole_summary ?? summarizeNearbyTru(item, entity)) : summarizeNearbyTru(item, entity));
   }
   return div;
 }

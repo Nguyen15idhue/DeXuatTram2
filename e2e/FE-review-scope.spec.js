@@ -101,7 +101,7 @@ test('a late response from a closed dialog cannot overwrite another proposal or 
   await expect(reason).toHaveValue('Lý do nhập cho đề xuất thứ hai');
 });
 
-test('review detail shows the latest actual reasons above scores and retains multiline text', async ({ page }) => {
+test('review detail retains current multiline notes without showing review history', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('token', 'review-reasons-fixture'));
@@ -109,7 +109,8 @@ test('review detail shows the latest actual reasons above scores and retains mul
     const path = new URL(route.request().url()).pathname;
     const data = path.endsWith('/auth/me') ? { user: { id: 1, role: 'SUPER_ADMIN' } }
       : path.endsWith('/proposal-reviews/1082') ? {
-        proposal: { id: 1082, status: 'TGD_REVIEW', review_level: 3, custom_data: {} },
+        proposal: { id: 1082, status: 'TGD_REVIEW', review_level: 3,
+          quy_hoach_score: 2, quy_hoach_note: 'Ghi chú hiện tại\nDòng thứ hai', custom_data: {} },
         fieldDefinitions: [],
         requests: [
           { id: 1, request_type: 'RE_GRADE', current_status: 'RE_GRADING', description: 'Lý do cũ' },
@@ -118,47 +119,25 @@ test('review detail shows the latest actual reasons above scores and retains mul
           { id: 4, request_type: 'RE_GRADE', current_status: 'GDTTKD_EVALUATING', description: 'Tác vụ tự động' },
           { id: 5, request_type: 'TGD_REVIEW', description: 'Lý do trình TGĐ' }
         ],
-        progress: { requests: [], activity: [] }, permissions: {}
+        progress: { requests: [
+          { id: 1, request_type: 'RE_GRADE', current_status: 'RE_GRADING', description: 'Lý do cũ', round_no: 1 },
+          { id: 2, request_type: 'RE_GRADE', current_status: 'RE_GRADING', description: 'Lý do mới\nDòng thứ hai', round_no: 2 },
+          { id: 3, request_type: 'RE_GRADE', current_status: 'GDTTKD_EVALUATING', description: 'Tác vụ tự động' },
+          { id: 4, request_type: 'TGD_REVIEW', description: 'Lý do trình TGĐ' }
+        ], activity: [] }, permissions: {}
       } : [];
     await route.fulfill({ json: { success: true, data } });
   });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/1082');
-  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lý do xem xét' }) });
-  await expect(reasons.getByText('Lý do mới Dòng thứ hai')).toBeVisible();
-  await expect(reasons.getByText('Lý do trình TGĐ', { exact: true })).toBeVisible();
-  await expect(reasons.getByText('Tác vụ tự động')).toHaveCount(0);
-  await expect(reasons.getByText('Lý do cũ')).toHaveCount(0);
-  await expect(reasons.locator('span').filter({ hasText: 'Lý do mới' })).toHaveCSS('white-space', 'pre-wrap');
-  expect(await reasons.evaluate(element => element.nextElementSibling?.querySelector('h2')?.textContent.trim()))
-    .toBe('Kết quả chấm Quy hoạch và Pháp lý');
+  const assessment = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kết quả chấm điểm và xem xét' }) });
+  await expect(assessment.getByText('Ghi chú hiện tại Dòng thứ hai')).toBeVisible();
+  await expect(assessment.getByText('Ghi chú hiện tại Dòng thứ hai')).toHaveCSS('white-space', 'pre-wrap');
+  await expect(page.getByRole('heading', { name: 'Lịch sử chấm điểm và xem xét' })).toHaveCount(0);
+  await expect(assessment.getByText('Lý do trình TGĐ')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('review detail uses action history for missing requests and does not mistake automatic tasks for regrading', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('token', 'review-history-fixture'));
-  await page.route('**/api/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const data = path.endsWith('/auth/me') ? { user: { id: 1, role: 'SUPER_ADMIN' } }
-      : path.endsWith('/proposal-reviews/1083') ? {
-        proposal: { id: 1083, status: 'TGD_REVIEW', custom_data: {} }, fieldDefinitions: [],
-        requests: [
-          { id: 1, request_type: 'RE_GRADE', current_status: 'GDTTKD_EVALUATING', description: 'Tác vụ tự động' },
-          { id: 2, request_type: 'TGD_REVIEW', description: 'Lý do cũ', created_at: '2026-01-01T00:00:00Z' }
-        ],
-        progress: { requests: [], activity: [
-          { id: 1, action: 'review_to_tgd', reject_reason: 'Lý do từ nhật ký', created_at: '2026-01-02T00:00:00Z' }
-        ] }, permissions: {}
-      } : [];
-    await route.fulfill({ json: { success: true, data } });
-  });
-  await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/1083');
-  const reasons = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lý do xem xét' }) });
-  await expect(reasons.getByText('Chưa có', { exact: true })).toBeVisible();
-  await expect(reasons.getByText('Lý do từ nhật ký', { exact: true })).toBeVisible();
-  await expect(reasons.getByText('Tác vụ tự động')).toHaveCount(0);
-});
-
-test('completed review detail displays cleared level, retained scores and history without action buttons', async ({ page }) => {
+test('completed review detail displays retained scores without action buttons', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('token', 'completed-review-fixture'));

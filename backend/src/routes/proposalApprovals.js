@@ -191,6 +191,48 @@ router.get('/:id/signature-config', requireAuth, requireUserManager, proposalApp
 
 /**
  * @swagger
+ * /api/admin/proposal-approvals/{id}/initial-signature-layout:
+ *   put:
+ *     tags: [Proposal Approvals]
+ *     summary: Cập nhật người ký và vị trí ký nháy trong bước duyệt BCĐX
+ *     description: Chỉ SUPER_ADMIN và Back Office khi đề xuất đang PROPOSAL_REPORT_REVIEWING.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [document_id, file_id, expected_version, initial_signers]
+ *             properties:
+ *               document_id:
+ *                 type: integer
+ *               file_id:
+ *                 type: integer
+ *               expected_version:
+ *                 type: string
+ *               initial_signers:
+ *                 type: array
+ *                 description: Danh sách người ký cùng các vị trí ký nháy của từng người.
+ *     responses:
+ *       200:
+ *         description: Đã lưu cấu hình nháp; không chuyển trạng thái trình ký.
+ *       403:
+ *         description: Không có quyền chỉnh sửa.
+ *       409:
+ *         description: Trạng thái, PDF hoặc phiên bản cấu hình đã thay đổi.
+ */
+router.put('/:id/initial-signature-layout', requireAuth, requireUserManager, proposalApprovalController.updateInitialSignatureLayout);
+
+/**
+ * @swagger
  * /api/admin/proposal-approvals/{id}/signer-candidates:
  *   get:
  *     tags: [Proposal Approvals]

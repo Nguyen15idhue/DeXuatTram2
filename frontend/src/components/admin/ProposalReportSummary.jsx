@@ -15,7 +15,7 @@ const ScoreBlock = ({ title, score, note }) => (
   </div>
 );
 
-const ProposalReportSummary = ({ record }) => {
+const ProposalReportSummary = ({ record, showScores = true }) => {
   const [viewing, setViewing] = useState(null);
   if (!record) return null;
 
@@ -23,9 +23,9 @@ const ProposalReportSummary = ({ record }) => {
 
   return (
     <div className="border rounded-lg p-3 bg-base-100 space-y-2">
-      <p className="font-semibold text-sm">Kết quả đánh giá & bản vẽ layout</p>
+      <p className="font-semibold text-sm">{showScores ? 'Kết quả đánh giá & bản vẽ layout' : 'Bản vẽ layout'}</p>
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      {showScores && <div className="grid gap-2 sm:grid-cols-2">
         <ScoreBlock
           title="Quy hoạch"
           score={record.quy_hoach_score}
@@ -36,7 +36,7 @@ const ProposalReportSummary = ({ record }) => {
           score={record.phap_ly_score}
           note={record.phap_ly_note}
         />
-      </div>
+      </div>}
 
       <div className="border rounded-lg p-3 bg-base-100">
         <div className="flex items-center gap-2 mb-2">

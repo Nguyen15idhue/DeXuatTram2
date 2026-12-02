@@ -11,16 +11,17 @@ import {
   fileName,
   getDocumentSigners,
   isUnsupportedSigningFile,
+  reportDocumentName,
 } from "../../../../../utils/proposalDocuments";
 import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalSigningDocument from "../../../../../components/admin/ProposalSigningDocument";
 import SignatureRepairAction from "../../../../../components/admin/SignatureRepairAction";
 import ProposalSignedFileModal from "../../../../../components/admin/ProposalSignedFileModal";
 import ProposalDocumentRecoveryModal from "../../../../../components/admin/ProposalDocumentRecoveryModal";
-import ProposalGradingSummary from "../../../../../components/admin/ProposalGradingSummary";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { ProposalProposerCell } from "../../../../../components/admin/ProposalLinkCells";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
@@ -37,6 +38,9 @@ import {
 } from "../../../../../utils/proposalSignature";
 import {
   formatProposalCost,
+  getFieldValue,
+  getProposalFieldLabel,
+  getProposalModelCode,
   getProposalAddress,
   getProposalLegalName,
   getProposalPhone,
@@ -151,12 +155,15 @@ const AdminProposalSignDetailPage = () => {
           String(signer.user_id) === String(detail?.my_config?.user_id),
       )
     : detail?.my_config;
+  const activeInitialConfig = activeDocument?.my_initial_config || null;
   const activeFile = activeDocument
     ? documentFile(activeDocument)
     : detail?.report_files?.[0] || null;
   const activeCanSign =
     (activeDocument ? activeDocument.can_sign : detail?.can_sign) &&
     !isUnsupportedSigningFile(activeFile);
+  const activeCanSignInitial = !!activeDocument?.can_sign_initial
+    && !isUnsupportedSigningFile(activeFile);
 
   const handleSign = async () => {
     setSigning(true);
@@ -187,6 +194,32 @@ const AdminProposalSignDetailPage = () => {
       } else {
         setToast({ message, type: "error" });
       }
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const handleSignInitials = async () => {
+    setSigning(true);
+    setToast({ message: "", type: "success" });
+    try {
+      const response = await proposalSignatureService.signInitials(
+        id,
+        token,
+        activeDocument?.id,
+      );
+      if (response && response.success === false) {
+        const message = response?.message || "Không ký nháy được";
+        if (message.includes("chưa tải chữ ký số")) setNoSignature(true);
+        else setToast({ message, type: "error" });
+        return;
+      }
+      setToast({ message: "Đã ký nháy BCĐX", type: "success" });
+      await loadDetail();
+    } catch (err) {
+      const message = err?.message || "Không ký nháy được";
+      if (message.includes("chưa tải chữ ký số")) setNoSignature(true);
+      else setToast({ message, type: "error" });
     } finally {
       setSigning(false);
     }
@@ -350,6 +383,13 @@ const AdminProposalSignDetailPage = () => {
     ...initialProposalData,
     custom_data: initialProposalData.custom_data || detail.custom_data,
   };
+  const poleFields = getProposalModelCode(proposalInfo) === "NQ_LK"
+    ? ["loai_tru_nq", "loai_tru_lk"].map((key) => ({
+        key,
+        field: (detail.fieldDefinitions || []).find((item) => item.key === key),
+        value: getFieldValue(proposalInfo, key),
+      })).filter(({ field, value }) => field?.status !== "inactive" && (field || value))
+    : [];
 
   return (
     <div className="p-4 md:p-6 space-y-3 pb-20">
@@ -460,7 +500,28 @@ const AdminProposalSignDetailPage = () => {
       </div>
 
       {detail.can_view && (
-        <ProposalStaticInfo record={proposalInfo} onViewFile={setViewing} />
+        <>
+          <ProposalStaticInfo record={proposalInfo} onViewFile={setViewing} />
+          {poleFields.length > 0 && (
+            <section className="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h2 className="mb-3 text-sm font-semibold">Loại trụ đề xuất</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {poleFields.map(({ key, field }) => (
+                  <div key={key} className="min-w-0">
+                    <h3 className="mb-1 text-xs font-semibold text-base-content/60">
+                      {getProposalFieldLabel(field || { key })}
+                    </h3>
+                    {field?.type === "table" ? (
+                      <ProposalTableFieldValue record={proposalInfo} field={field} />
+                    ) : (
+                      <p role="alert" className="text-sm text-error">Không có cấu hình bảng loại trụ hợp lệ.</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {chotRows.length > 0 && (
@@ -510,24 +571,6 @@ const AdminProposalSignDetailPage = () => {
           </div>
         </section>
       )}
-
-      <section className="border rounded-lg bg-base-100 p-4 space-y-3">
-        <div className="flex items-start gap-2">
-          <CheckCircle2 size={16} className="mt-0.5 text-primary" />
-          <div>
-            <h2 className="font-semibold text-sm">
-              Đánh giá Quy hoạch và Pháp lý
-            </h2>
-            <p className="text-xs text-base-content/60">
-              Mức độ xem xét:{" "}
-              {detail.review_level
-                ? `Mức ${detail.review_level}`
-                : "Không có yêu cầu chấm lại"}
-            </p>
-          </div>
-        </div>
-        <ProposalGradingSummary record={detail} />
-      </section>
 
       <section className="border rounded-lg bg-base-100 p-4 space-y-3">
         <div className="flex items-start gap-2">
@@ -617,7 +660,7 @@ const AdminProposalSignDetailPage = () => {
             >
               {documents.map((document) => (
                 <option key={document.id} value={document.id}>
-                  {fileName(document.source_file || documentFile(document))} ·{" "}
+                  {reportDocumentName(document)} ·{" "}
                   {
                     getDocumentSigners(document, detail.signers).filter(
                       (signer) => signer.status === "SIGNED",
@@ -684,6 +727,11 @@ const AdminProposalSignDetailPage = () => {
                 </span>
               </>
             )}
+            {activeCanSignInitial && (
+              <span className="badge badge-secondary badge-sm">
+                Bạn được giao ký nháy ({activeInitialConfig?.positions?.length || 0} vị trí)
+              </span>
+            )}
           </div>
         </div>
         <p className="text-xs text-base-content/60">
@@ -717,8 +765,12 @@ const AdminProposalSignDetailPage = () => {
           proposalId={detail.id}
           myConfig={activeConfig}
           signers={activeDocument?.recovery_file ? [] : activeSigners}
+          initialSignatures={activeDocument?.initial_signatures || []}
+          myInitialConfig={activeInitialConfig}
           canSign={activeCanSign}
+          canSignInitial={activeCanSignInitial}
           onSign={handleSign}
+          onSignInitials={handleSignInitials}
           signing={signing}
         />
       </section>
@@ -735,7 +787,7 @@ const AdminProposalSignDetailPage = () => {
         <div className="flex items-center gap-2">
           <FileSignature size={16} className="text-primary" />
           <h2 className="font-semibold text-sm">
-            Người ký ({detail.signer_signed}/{detail.signer_total})
+            Người ký chính ({detail.primary_signer_signed}/{detail.primary_signer_total})
           </h2>
         </div>
         <ul className="space-y-1 text-sm">
@@ -764,6 +816,30 @@ const AdminProposalSignDetailPage = () => {
           ))}
         </ul>
       </section>
+      {detail.initial_signature_total > 0 && (
+        <section className="border rounded-lg bg-base-100 p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <FileSignature size={16} className="text-secondary" />
+            <h2 className="font-semibold text-sm">
+              Chữ ký nháy ({detail.initial_signature_signed}/{detail.initial_signature_total} người được giao)
+            </h2>
+          </div>
+          <ul className="space-y-1 text-sm">
+            {(activeDocument?.initial_signatures || []).map((initial) => (
+              <li key={initial.id} className="flex items-center justify-between gap-2 border-b last:border-b-0 py-1">
+                <span className="truncate">{initial.full_name} · {initial.positions.length} vị trí</span>
+                <span className="text-xs text-base-content/60 whitespace-nowrap">
+                  {initial.status === "SIGNED"
+                    ? `Đã ký nháy ${formatSignedTime(initial.signed_at)}`
+                    : initial.status === "SKIPPED"
+                      ? "Bỏ qua theo xác nhận SUPER_ADMIN"
+                      : "Chờ ký nháy"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-wrap justify-center gap-2 rounded-full bg-base-100 border shadow-lg px-3 py-2">
         {detail.can_withdraw && (
@@ -786,6 +862,16 @@ const AdminProposalSignDetailPage = () => {
           >
             <Crosshair size={14} />
             Đến vị trí ký của tôi
+          </button>
+        )}
+        {activeCanSignInitial && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm gap-1 rounded-full"
+            onClick={() => handleSignInitials()}
+            disabled={signing || !detail.has_signature}
+          >
+            Ký nháy ({activeInitialConfig?.positions?.length || 0})
           </button>
         )}
         {detail.can_request_rework && (

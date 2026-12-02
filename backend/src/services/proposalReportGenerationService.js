@@ -7,8 +7,9 @@ const dynamicUtils = require('./dynamicUtils');
 const documentService = require('./documentService');
 const documentTemplateService = require('./documentTemplateService');
 const libreOfficeService = require('./libreOfficeService');
-const { SYSTEM_DATE_TOKENS } = require('./documentSystemTokens');
+const { SYSTEM_DATE_TOKENS, MANAGER_PHONE_TOKENS } = require('./documentSystemTokens');
 const { getInputFields, validateInputs, renderDocument } = require('./documentRendering');
+const documentFormula = require('./documentFormula');
 const documentSignatureBoxService = require('./documentSignatureBoxService');
 const documentQrService = require('./documentQrService');
 
@@ -111,6 +112,11 @@ const proofSecret = () => {
   if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required for BCĐX preview');
   return crypto.createHmac('sha256', process.env.JWT_SECRET).update('proposal-report-preview-v1').digest();
 };
+const managerPhoneTokens = (mapping, zip) => MANAGER_PHONE_TOKENS.filter(name =>
+  !Object.hasOwn(mapping.tokens || {}, name) && documentTemplateService.hasDocumentToken(zip, name));
+const phoneHash = (value) => crypto.createHmac('sha256', proofSecret())
+  .update(JSON.stringify([value.id, value.role, value.phone])).digest('hex');
+exports.phoneHash = phoneHash;
 
 const getAvailableTemplates = async (model) => {
   const templates = await documentTemplateService.listTemplates();
@@ -120,6 +126,14 @@ const getAvailableTemplates = async (model) => {
     && ['station_proposals', 'proposal_report'].includes(template.entity)
     && (!template.model || template.model === model)
   ));
+};
+
+const usedInputFields = (mapping, zip) => {
+  const fields = getInputFields(mapping);
+  if (!fields.length) return fields;
+  const dependencies = new Set(documentFormula.scalarPlan(mapping).flatMap(formula => formula.dependencies));
+  return fields.filter(field => dependencies.has(field.key)
+    || documentTemplateService.hasDocumentToken(zip, field.key));
 };
 
 const editableFields = (template, fields, proposal) => {
@@ -146,29 +160,55 @@ const editableFields = (template, fields, proposal) => {
 };
 
 exports.listPreviewOptions = async ({ proposalId, user } = {}) => {
-  const { proposal, fields, model } = await loadContext(proposalId, user);
+  const { proposal, rawProposal, fields, model } = await loadContext(proposalId, user);
   const templates = await getAvailableTemplates(model);
-  return {
-    model,
-    draft: await require('./proposalReportService').getGenerationDraft(proposalId),
-    templates: templates.map((template) => ({
+  const inputFieldsByTemplate = new Map();
+  const toOption = async (template, reportModel) => {
+    if (!inputFieldsByTemplate.has(template.id)) {
+      inputFieldsByTemplate.set(template.id, (async () => {
+        const mapping = template.mapping || {};
+        if (!getInputFields(mapping).length) return [];
+        const { zip } = await documentTemplateService.readDocxXml(template.file_id);
+        return usedInputFields(mapping, zip);
+      })());
+    }
+    return {
       id: template.id,
       name: template.name,
       model: template.model,
-      fields: editableFields(template, fields, proposal),
-      input_fields: getInputFields(template.mapping)
-    }))
+      fields: editableFields(template, fields, proposal)
+        .filter(field => !reportModel || field.key !== 'tong_gia_tri_chot'),
+      input_fields: await inputFieldsByTemplate.get(template.id)
+    };
+  };
+  const templatesByModel = model === 'NQ_LK' ? {
+    NQ: await Promise.all((await getAvailableTemplates('NQ')).map(template => toOption(template, 'NQ'))),
+    LK: await Promise.all((await getAvailableTemplates('LK')).map(template => toOption(template, 'LK')))
+  } : undefined;
+  const documents = model === 'NQ_LK' && rawProposal.status !== 'PROPOSAL_REPORT_CREATING'
+    ? await require('./proposalReportDocumentService').listDocuments(proposalId)
+    : [];
+  return {
+    model,
+    draft: await require('./proposalReportService').getGenerationDraft(proposalId),
+    templates: await Promise.all(templates.map(template => toOption(template))),
+    ...(templatesByModel ? { templates_by_model: templatesByModel, documents } : {})
   };
 };
 
-const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuongTru, savedDraftRevision, user } = {}) => {
+const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuongTru, savedDraftRevision, reportModel, user } = {}) => {
   const context = await loadContext(proposalId, user);
+  if (reportModel !== undefined && (context.model !== 'NQ_LK' || !['NQ', 'LK'].includes(reportModel))) {
+    throw error('Mô hình BCĐX không phù hợp đề xuất');
+  }
   const id = Number(templateId);
   if (!Number.isSafeInteger(id) || id <= 0) throw error('Vui lòng chọn mẫu BCĐX');
-  const template = (await getAvailableTemplates(context.model)).find((item) => Number(item.id) === id);
+  const template = (await getAvailableTemplates(reportModel || context.model)).find((item) => Number(item.id) === id);
   if (!template) throw error('Mẫu không khả dụng hoặc không phù hợp mô hình đề xuất');
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw error('Dữ liệu xem trước không hợp lệ');
-  const allowed = new Map(editableFields(template, context.fields, context.proposal).map((field) => [field.key, field]));
+  const allowed = new Map(editableFields(template, context.fields, context.proposal)
+    .filter(field => !reportModel || field.key !== 'tong_gia_tri_chot')
+    .map((field) => [field.key, field]));
   if (Object.keys(values).length > allowed.size) throw error('Dữ liệu xem trước có trường không được phép');
   const overrides = {};
   for (const [key, value] of Object.entries(values)) {
@@ -194,19 +234,38 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   if (tokens.some((item) => /^\{sig_[a-z0-9_]+\}$/i.test(typeof item === 'string' ? item : item?.token || ''))) {
     throw error('Token vị trí ký {sig_*} chưa được hỗ trợ; sử dụng {sign_*}');
   }
+  const { zip } = await documentTemplateService.readDocxXml(template.file_id);
+  const activeInputs = usedInputFields(mapping, zip);
   if (savedDraftRevision !== undefined) {
     const draft = await require('./proposalReportService').getGenerationDraft(proposalId);
     if (draft.revision !== savedDraftRevision) throw error('Trụ chốt hoặc ngày dự kiến ON đã thay đổi, vui lòng tải lại', 409);
-    overrides.chot_so_luong_tru = draft.chot_so_luong_tru;
-    overrides.tong_gia_tri_chot = draft.tong_gia_tri_chot;
+    const rows = reportModel
+      ? (draft.chot_so_luong_tru || []).filter(row => row.mo_hinh === reportModel)
+      : draft.chot_so_luong_tru;
+    if (reportModel && !rows.length) throw error(`Chưa có trụ chốt ${reportModel}`);
+    overrides.chot_so_luong_tru = rows;
+    overrides.tong_gia_tri_chot = reportModel
+      ? rows.reduce((total, row) => total + Number(row.thanh_tien), 0)
+      : draft.tong_gia_tri_chot;
     overrides.ngay_du_kien_on = draft.ngay_du_kien_on;
+    if (reportModel) {
+      overrides[reportModel === 'NQ' ? 'loai_tru_nq' : 'loai_tru_lk'] = rows.map(row => ({
+        ...row, don_gia: row.gia_chot
+      }));
+      overrides[reportModel === 'NQ' ? 'loai_tru_lk' : 'loai_tru_nq'] = [];
+      overrides.tdt_tru = [];
+      overrides.loai_tru = [];
+    }
   } else if (chotSoLuongTru !== undefined) {
     const result = await require('./proposalReportService').normalizePreviewChotRows(chotSoLuongTru);
     overrides.chot_so_luong_tru = result.rows;
     overrides.tong_gia_tri_chot = result.total;
   }
+  if (reportModel && savedDraftRevision === undefined) throw error('Vui lòng lưu trụ chốt trước khi xem thử');
   const { data, loopInfos, numericData } = await documentService.buildData({ ...context.proposal, ...overrides }, mapping);
-  const { zip } = await documentTemplateService.readDocxXml(template.file_id);
+  const phoneTokens = managerPhoneTokens(mapping, zip);
+  const managerPhone = phoneTokens.length ? await documentService.resolveManagerPhone(context.proposal) : null;
+  if (managerPhone) phoneTokens.forEach(name => { data[name] = managerPhone.phone; });
   for (const [key, config] of Object.entries(mapping.loops || {})) {
     if (config?.render?.empty === 'hide' && !loopInfos?.[key]?.count) {
       documentService.stripEmptyLoopRow(zip, key);
@@ -216,6 +275,9 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   // O ky tu dong: thay {sign_*} bang box co vien TRUOC khi render -> token bien mat,
   // khong sinh warning "Chưa cấu hình" va khong bi blocking.
   const preWarnings = [];
+  if (managerPhone && !managerPhone.phone) {
+    preWarnings.push('Chưa có SĐT GĐKV quản lý hoặc Sales quản lý chưa được xác định là tài khoản SALES.');
+  }
   const anchorPlan = buildAnchorPlan(mapping, tokens);
   if (anchorPlan.length) {
     const boxResult = documentSignatureBoxService.applyAnchorBoxes(zip, anchorPlan, signatureBoxFor(mapping));
@@ -251,7 +313,7 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   }
   const blocking = rendered.warnings.filter((warning) =>
     warning.startsWith('Chưa cấu hình:') || warning.startsWith('Bảng chưa cấu hình:'));
-  for (const field of getInputFields(mapping)) {
+  for (const field of activeInputs) {
     if (field.required && String(resolvedInputs[field.key] ?? '').trim() === '') {
       blocking.push(`${field.label}: chưa nhập thông tin bắt buộc`);
     }
@@ -271,11 +333,17 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   }
   let proof = null;
   if (savedDraftRevision !== undefined) {
+    const fieldHashes = reportModel ? Object.fromEntries([...allowed.keys()].map((key) => {
+      const value = Object.hasOwn(overrides, key) ? overrides[key] : context.proposal[key];
+      const normalized = value == null || value === '' ? '' : value;
+      return [key, crypto.createHmac('sha256', proofSecret()).update(JSON.stringify([key, normalized])).digest('hex')];
+    })) : null;
     proof = jwt.sign({
       purpose: 'proposal-report-preview', proposalId: Number(proposalId), userId: Number(user.id),
       tokenVersion: Number(user.tokenVersion || 0), draftRevision: savedDraftRevision,
       proposalSnapshot: snapshotHash(context.rawProposal),
-      templateId: id, templateSnapshot: snapshotHash(template),
+      templateId: id, templateSnapshot: snapshotHash(template), reportModel: reportModel || null, fieldHashes,
+      responsiblePhoneHash: managerPhone ? phoneHash(managerPhone) : null,
       pdfHash: crypto.createHash('sha256').update(converted.pdfBuffer).digest('hex'),
       blocked: blocking.length > 0
     }, proofSecret(), { algorithm: 'HS256', expiresIn: '1h' });
@@ -294,7 +362,56 @@ exports.preview = async (input = {}) => {
   }
 };
 
-exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositions, ip } = {}) => {
+const normalizeInitialSignaturePositions = (positions, candidates, pageCount) => {
+  if (!Array.isArray(positions) || positions.length > 50) {
+    throw error('Danh sách cấu hình chữ ký nháy không hợp lệ');
+  }
+  const byUser = new Map(candidates.map((candidate) => [Number(candidate.id), candidate]));
+  const seenUsers = new Set();
+  let totalBoxes = 0;
+  return positions.map((item) => {
+    const userId = Number(item?.user_id);
+    const candidate = byUser.get(userId);
+    if (!candidate || seenUsers.has(userId) || !Array.isArray(item.boxes)
+      || item.boxes.length < 1 || item.boxes.length > 50) {
+      throw error('Người ký hoặc vị trí chữ ký nháy không hợp lệ');
+    }
+    seenUsers.add(userId);
+    totalBoxes += item.boxes.length;
+    if (totalBoxes > 50) throw error('Mỗi BCĐX được cấu hình tối đa 50 vị trí chữ ký nháy');
+    const boxes = item.boxes.map((box, index) => {
+      const page = Number(box?.page);
+      const x = Number(box?.pos_x);
+      const y = Number(box?.pos_y);
+      const width = Number(box?.box_width);
+      const height = Number(box?.box_height);
+      if (!Number.isInteger(page) || page < 1 || page > pageCount
+        || ![x, y, width, height].every(Number.isFinite)
+        || width < 0.02 || height < 0.02 || x < 0 || y < 0
+        || x + width > 1 || y + height > 1) {
+        throw error('Vị trí hoặc kích thước chữ ký nháy không hợp lệ');
+      }
+      return {
+        id: index + 1,
+        page,
+        pos_x: x,
+        pos_y: y,
+        box_width: width,
+        box_height: height
+      };
+    });
+    return {
+      user_id: userId,
+      full_name: candidate.full_name,
+      signer_title: candidate.chuc_vu || candidate.department || null,
+      boxes
+    };
+  });
+};
+
+const validateGeneratedPreview = async ({
+  proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions
+} = {}) => {
   let claims;
   try {
     claims = jwt.verify(proof, proofSecret(), { algorithms: ['HS256'] });
@@ -318,7 +435,13 @@ exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositio
   if (snapshotHash(context.rawProposal) !== claims.proposalSnapshot) {
     throw error('Đề xuất đã thay đổi, vui lòng xem lại PDF', 409);
   }
-  const template = (await getAvailableTemplates(context.model)).find((item) => Number(item.id) === claims.templateId);
+  if (claims.reportModel && (context.model !== 'NQ_LK' || !['NQ', 'LK'].includes(claims.reportModel))) {
+    throw error('Mô hình bản xem thử không hợp lệ', 409);
+  }
+  if (claims.reportModel && (!claims.fieldHashes || typeof claims.fieldHashes !== 'object' || Array.isArray(claims.fieldHashes))) {
+    throw error('Thông tin bản xem thử không hợp lệ, vui lòng xem lại PDF', 409);
+  }
+  const template = (await getAvailableTemplates(claims.reportModel || context.model)).find((item) => Number(item.id) === claims.templateId);
   if (!template || snapshotHash(template) !== claims.templateSnapshot) {
     throw error('Mẫu BCĐX đã thay đổi, vui lòng xem lại PDF', 409);
   }
@@ -327,7 +450,17 @@ exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositio
   if (draft.revision !== claims.draftRevision || !draft.ngay_du_kien_on || !draft.chot_so_luong_tru?.length) {
     throw error('Trụ chốt hoặc ngày dự kiến ON đã thay đổi, vui lòng xem lại PDF', 409);
   }
+  if (claims.reportModel && !draft.chot_so_luong_tru.some(row => row.mo_hinh === claims.reportModel)) {
+    throw error('Trụ chốt không còn phù hợp bản xem thử', 409);
+  }
   const tokens = await documentTemplateService.listTokens(template.id);
+  const { zip } = await documentTemplateService.readDocxXml(template.file_id);
+  if (managerPhoneTokens(template.mapping || {}, zip).length) {
+    const currentPhone = await documentService.resolveManagerPhone(context.proposal);
+    if (claims.responsiblePhoneHash !== phoneHash(currentPhone)) {
+      throw error('SĐT GĐKV quản lý hoặc vai trò tài khoản đã thay đổi, vui lòng xem lại PDF', 409);
+    }
+  }
   const signatureAnchorSnapshot = {
     template_id: template.id,
     template_snapshot: claims.templateSnapshot,
@@ -366,6 +499,30 @@ exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositio
         anchor_token: source?.anchor_token || null, page, pos_x: x, pos_y: y, box_width: width, box_height: height };
     });
   }
+  if (initialSignaturePositions !== undefined) {
+    const approval = require('./proposalApprovalService');
+    const candidates = await approval.getDocumentSignerCandidates(context.rawProposal, signatureAnchorSnapshot);
+    const pageCount = (await require('pdf-lib').PDFDocument.load(pdfBuffer)).getPageCount();
+    signatureAnchorSnapshot.draft_initial_signers = normalizeInitialSignaturePositions(
+      initialSignaturePositions, candidates, pageCount
+    );
+  }
+  return { claims, context, draft, signatureAnchorSnapshot };
+};
+
+exports.generate = async ({
+  proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions, ip, confirmModelChange
+} = {}) => {
+  const { claims, context, draft, signatureAnchorSnapshot } = await validateGeneratedPreview({
+    proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions
+  });
+  if (context.model === 'NQ_LK') {
+    const models = new Set(draft.chot_so_luong_tru.map(row => row.mo_hinh));
+    if (models.size !== 1 || !claims.reportModel || !models.has(claims.reportModel) || confirmModelChange !== true) {
+      throw error('Đề xuất NQ_LK phải gửi đủ hai BCĐX; nếu chỉ còn một mô hình, hãy xác nhận thay đổi mô hình', 400);
+    }
+  }
+  const reports = require('./proposalReportService');
   const storageKey = `report-generated/${crypto.randomUUID()}.pdf`;
   const filePath = path.join(__dirname, '../../storage/uploads', storageKey);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -383,6 +540,7 @@ exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositio
       user, id: proposalId, files: [{ id: fileId }], chotSoLuongTru: draft.chot_so_luong_tru,
       ngayDuKienOn: draft.ngay_du_kien_on, ip,
       expectedDraftRevision: claims.draftRevision, expectedProposalSnapshot: claims.proposalSnapshot,
+      expectedResponsiblePhoneHash: claims.responsiblePhoneHash,
       signatureAnchorSnapshot,
       onReportSaved: () => { reportSaved = true; }
     });
@@ -406,6 +564,121 @@ exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositio
   }
 };
 
+exports.generatePair = async ({ proposalId, user, entries, confirmRetained, ip } = {}) => {
+  if (!Array.isArray(entries) || entries.length !== 2
+    || new Set(entries.map(entry => entry?.model)).size !== 2
+    || entries.some(entry => !['NQ', 'LK'].includes(entry?.model))) {
+    throw error('Bộ BCĐX phải gồm đúng một tài liệu NQ và một tài liệu LK');
+  }
+  const generated = entries.filter(entry => !entry.retainedDocumentId);
+  if (!generated.length || entries.some(entry => entry.retainedDocumentId && (entry.pdfBuffer || entry.proof))) {
+    throw error('Phải tạo ít nhất một PDF mới và chọn file giữ lại hợp lệ');
+  }
+  if (generated.length < 2 && confirmRetained !== true) {
+    throw error('Vui lòng xác nhận file giữ lại có thể không khớp dữ liệu mới');
+  }
+  const verified = [];
+  for (const entry of generated) {
+    const result = await validateGeneratedPreview({
+      proposalId, user, pdfBuffer: entry.pdfBuffer, proof: entry.proof,
+      signaturePositions: entry.signaturePositions,
+      initialSignaturePositions: entry.initialSignaturePositions
+    });
+    if (result.context.model !== 'NQ_LK' || result.claims.reportModel !== entry.model) {
+      throw error('PDF không khớp mô hình BCĐX', 409);
+    }
+    if (verified.length && (verified[0].claims.draftRevision !== result.claims.draftRevision
+      || verified[0].claims.proposalSnapshot !== result.claims.proposalSnapshot)) {
+      throw error('Hai bản xem thử không cùng phiên bản đề xuất', 409);
+    }
+    if (verified.length && Object.entries(result.claims.fieldHashes).some(([key, hash]) =>
+      Object.hasOwn(verified[0].claims.fieldHashes, key) && verified[0].claims.fieldHashes[key] !== hash)) {
+      throw error('Thông tin chung trong hai bản xem thử không khớp, vui lòng xem lại PDF', 409);
+    }
+    verified.push({ ...result, entry });
+  }
+  const first = verified[0];
+  const phoneHashes = verified.map(item => item.claims.responsiblePhoneHash).filter(Boolean);
+  if (new Set(phoneHashes).size > 1) throw error('SĐT GĐKV quản lý không khớp giữa hai bản xem thử', 409);
+  const models = new Set(first.draft.chot_so_luong_tru.map(row => row.mo_hinh));
+  if (models.size !== 2 || !models.has('NQ') || !models.has('LK')) {
+    throw error('Trụ chốt phải có cả NQ và LK, không được lẫn mô hình khác');
+  }
+  const current = generated.length < 2
+    ? await require('./proposalReportDocumentService').listDocuments(proposalId)
+    : [];
+  const retainedDocuments = new Map();
+  for (const entry of entries.filter(item => item.retainedDocumentId)) {
+    const document = current.find(item => Number(item.id) === Number(entry.retainedDocumentId));
+    if (!document || !document.is_current || document.signed_file_id
+      || (document.report_model && document.report_model !== entry.model)) {
+      throw error('Tài liệu giữ lại không hiện hành hoặc không phù hợp mô hình', 409);
+    }
+    retainedDocuments.set(entry.model, document);
+  }
+  const pairedDocuments = [];
+  const created = [];
+  let reportSaved = false;
+  try {
+    for (const entry of entries) {
+      if (entry.retainedDocumentId) {
+        const document = retainedDocuments.get(entry.model);
+        pairedDocuments.push({ model: entry.model, fileId: document.source_file_id, retainedDocumentId: document.id });
+        continue;
+      }
+      const item = verified.find(value => value.entry === entry);
+      const storageKey = `report-generated/${crypto.randomUUID()}.pdf`;
+      const filePath = path.join(__dirname, '../../storage/uploads', storageKey);
+      const file = { filePath, written: false };
+      created.push(file);
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      const handle = await fs.open(filePath, 'wx');
+      file.written = true;
+      try {
+        await handle.writeFile(entry.pdfBuffer);
+      } finally {
+        await handle.close();
+      }
+      const [result] = await pool.query(
+        `INSERT INTO files(original_name,storage_key,mime_type,size,uploaded_by,submitter_ip,status)
+         VALUES (?,?,'application/pdf',?,?,?,'active')`,
+        [`BCDX_${entry.model}_${Number(proposalId)}.pdf`, storageKey, entry.pdfBuffer.length, user.id, ip || null]
+      );
+      file.id = result.insertId;
+      pairedDocuments.push({ model: entry.model, fileId: file.id, signatureAnchorSnapshot: item.signatureAnchorSnapshot });
+    }
+    return await require('./proposalReportService').uploadReport({
+      user, id: proposalId, files: pairedDocuments.map(item => ({ id: item.fileId })),
+      chotSoLuongTru: first.draft.chot_so_luong_tru, ngayDuKienOn: first.draft.ngay_du_kien_on, ip,
+      expectedDraftRevision: first.claims.draftRevision, expectedProposalSnapshot: first.claims.proposalSnapshot,
+      expectedResponsiblePhoneHash: phoneHashes[0] || null,
+      pairedDocuments, onReportSaved: () => { reportSaved = true; }
+    });
+  } catch (cause) {
+    if (reportSaved) {
+      cause.message = `Bộ PDF đã được lưu nhưng chưa xác nhận hoàn tất bước duyệt: ${cause.message}. Vui lòng tải lại đề xuất để kiểm tra trạng thái trước khi thử lại.`;
+    } else {
+      for (const file of created) {
+        try {
+          if (!file.id && file.written) await fs.unlink(file.filePath);
+          else if (file.id) {
+            await pool.query('DELETE FROM proposal_report_documents WHERE source_file_id=? AND is_current=0', [file.id]);
+            const [references] = await pool.query(
+              'SELECT id FROM proposal_report_documents WHERE source_file_id=? OR pdf_file_id=? OR signing_file_id=? OR signed_file_id=? LIMIT 1',
+              [file.id, file.id, file.id, file.id]
+            );
+            if (!references.length) await require('./fileService').deleteFile(file.id);
+          }
+        } catch (cleanupError) {
+          console.error('[ProposalReportGeneration] Cannot clean generated PDF:', cleanupError);
+        }
+      }
+    }
+    throw cause;
+  }
+};
+
 exports.snapshotHash = snapshotHash;
 exports.buildAnchorPlan = buildAnchorPlan;
 exports.buildProposalUrl = buildProposalUrl;
+exports.normalizeInitialSignaturePositions = normalizeInitialSignaturePositions;

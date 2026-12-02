@@ -6,7 +6,7 @@ const addressEnrichment = require('./addressEnrichment');
 const proximityService = require('./proximityService');
 const fileService = require('./fileService');
 
-exports.getAllProposals = async () => {
+exports.getAllProposals = async (includeCommitted = false) => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
             p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
@@ -22,6 +22,7 @@ exports.getAllProposals = async () => {
             JSON_EXTRACT(p.custom_data, '$.tdt_tru') AS tdt_tru,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_nq') AS loai_tru_nq,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
+            ${includeCommitted ? 'p.chot_so_luong_tru,' : ''}
             COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
       FROM station_proposals p
        LEFT JOIN users u ON p.user_id = u.id
@@ -35,7 +36,7 @@ exports.getAllProposals = async () => {
   return proposals;
 };
 
-exports.getProposalById = async (id) => {
+exports.getProposalById = async (id, includeCommitted = false) => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
             p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
@@ -51,6 +52,7 @@ exports.getProposalById = async (id) => {
             JSON_EXTRACT(p.custom_data, '$.tdt_tru') AS tdt_tru,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_nq') AS loai_tru_nq,
             JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
+            ${includeCommitted ? 'p.chot_so_luong_tru,' : ''}
             COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
       FROM station_proposals p
       LEFT JOIN users u ON p.user_id = u.id

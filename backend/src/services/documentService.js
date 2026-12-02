@@ -6,7 +6,7 @@ const adminUserService = require('./adminUserService');
 const dataListService = require('./dataListService');
 const documentFormula = require('./documentFormula');
 const documentTemplateService = require('./documentTemplateService');
-const { SYSTEM_DATE_TOKENS, getSystemDateTokens } = require('./documentSystemTokens');
+const { SYSTEM_DATE_TOKENS, MANAGER_PHONE_TOKENS, getSystemDateTokens } = require('./documentSystemTokens');
 const { renderDocument } = require('./documentRendering');
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -101,6 +101,19 @@ const resolveUserName = async (v, cache) => {
   }
   return cache.get(n) || '';
 };
+
+const resolveManagerPhone = async (proposal, executor = pool, lock = false) => {
+  const custom = typeof proposal.custom_data === 'string'
+    ? JSON.parse(proposal.custom_data) : proposal.custom_data;
+  const value = proposal.sales_quan_ly ?? custom?.sales_quan_ly;
+  const rawId = value && typeof value === 'object' ? (value.id ?? value.user_id ?? value.value) : value;
+  const id = Number(rawId);
+  if (!Number.isSafeInteger(id) || id <= 0) return { id: null, role: '', phone: '' };
+  const [rows] = await executor.query(`SELECT role, phone FROM users WHERE id = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`, [id]);
+  const role = rows[0]?.role || '';
+  return { id, role, phone: role === 'SALES' ? String(rows[0]?.phone || '').trim() : '' };
+};
+exports.resolveManagerPhone = resolveManagerPhone;
 
 const formatScalar = async (key, value, fieldMap, userCache) => {
   if (value === null || value === undefined || value === '') return '';
@@ -441,6 +454,12 @@ exports.exportReports = async (proposalIds, opts = {}) => {
     const mapping = tpl.mapping || {};
     const { data, loopInfos, numericData } = await buildData(rec, mapping);
     const { zip } = await documentTemplateService.readDocxXml(tpl.file_id);
+    const phoneTokens = MANAGER_PHONE_TOKENS.filter(name => !Object.hasOwn(mapping.tokens || {}, name)
+      && documentTemplateService.hasDocumentToken(zip, name));
+    if (phoneTokens.length) {
+      const { phone } = await resolveManagerPhone(rec);
+      phoneTokens.forEach(name => { data[name] = phone; });
+    }
     for (const [loopKey, cfg] of Object.entries(mapping.loops || {})) {
       if (cfg && cfg.render && cfg.render.empty === 'hide' && (loopInfos[loopKey] || { count: 0 }).count === 0) {
         stripEmptyLoopRow(zip, loopKey);

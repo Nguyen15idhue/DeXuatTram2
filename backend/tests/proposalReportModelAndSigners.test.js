@@ -22,6 +22,7 @@ test('review receives preview signer positions without creating an active signat
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('FROM station_proposals')) return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
     if (sql.includes('FROM proposal_signature_configs')) return [[]];
+    if (sql.includes('FROM users')) return [[]];
     throw new Error(`Unexpected SQL: ${sql}`);
   });
   const result = await approval.getSignatureConfig({ user: { id: 1 }, id: 71 });
@@ -30,6 +31,128 @@ test('review receives preview signer positions without creating an active signat
   assert.equal(result.documents[1].has_signature_draft, true);
   assert.deepEqual(result.documents[1].signers, []);
   assert.deepEqual(result.signers, []);
+});
+
+test('initial signature layout rejects stale document versions before reading or saving the PDF', async (t) => {
+  const snapshot = { draft_initial_signers: [] };
+  t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN', isAdmin: true }));
+  t.mock.method(documents, 'listDocuments', async () => [{
+    id: 91,
+    is_current: 1,
+    conversion_status: 'READY',
+    signing_file: { id: 11, mime_type: 'application/pdf' },
+    signature_anchor_snapshot: JSON.stringify(snapshot),
+  }]);
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('FROM station_proposals')) {
+      return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+    }
+    throw new Error(`Unexpected SQL: ${sql}`);
+  });
+
+  await assert.rejects(
+    approval.updateInitialSignatureLayout({
+      user: { id: 1, role: 'SUPER_ADMIN' },
+      id: 71,
+      documentId: 91,
+      fileId: 11,
+      expectedVersion: '0'.repeat(64),
+      initialSigners: [],
+    }),
+    { statusCode: 409 },
+  );
+});
+
+test('Back Office can save an eligible initial signer and validated positions without advancing proposal status', async (t) => {
+  const crypto = require('crypto');
+  const fs = require('fs/promises');
+  const PDFDocument = require('pdf-lib').PDFDocument;
+  const files = require('../src/services/fileService');
+  const snapshot = { anchors: [], draft_initial_signers: [] };
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const pdfBytes = Buffer.from(await pdf.save());
+  const updateCalls = [];
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params) => {
+      if (sql.includes('FROM station_proposals')) {
+        return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+      }
+      if (sql.includes('FROM proposal_report_documents')) {
+        return [[{
+          id: 91,
+          signing_file_id: 11,
+          conversion_status: 'READY',
+          signature_anchor_snapshot: snapshot,
+          mime_type: 'application/pdf',
+        }]];
+      }
+      if (sql.includes('FROM proposal_signature_configs')) return [[]];
+      if (sql.includes('FROM proposal_initial_signature_configs')) return [[]];
+      if (sql.includes('FROM users')) return [[{ id: 8 }]];
+      if (sql.includes('UPDATE proposal_report_documents')) {
+        updateCalls.push({ sql, params });
+        return [{ affectedRows: 1 }];
+      }
+      throw new Error(`Unexpected transaction SQL: ${sql}`);
+    },
+  };
+  t.mock.method(reports, 'resolveScope', async () => ({
+    role: 'ADMIN',
+    isAdmin: true,
+    isBackOffice: true,
+  }));
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('FROM station_proposals')) {
+      return [[{ id: 71, user_id: 7, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+    }
+    throw new Error(`Unexpected SQL: ${sql}`);
+  });
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(documents, 'listDocuments', async () => [{
+    id: 91,
+    is_current: 1,
+    conversion_status: 'READY',
+    signing_file: { id: 11, mime_type: 'application/pdf' },
+    signature_anchor_snapshot: snapshot,
+  }]);
+  t.mock.method(approval, 'getDocumentSignerCandidates', async () => [
+    { id: 8, full_name: 'Người ký nháy', chuc_vu: 'GĐKV' },
+  ]);
+  t.mock.method(files, 'getFilePath', async () => ({
+    file: { mime_type: 'application/pdf' },
+    filePath: 'mock.pdf',
+  }));
+  t.mock.method(fs, 'readFile', async () => pdfBytes);
+  t.mock.method(lifecycle, 'logActivity', async () => {});
+
+  const expectedVersion = crypto.createHash('sha256')
+    .update(JSON.stringify(snapshot))
+    .digest('hex');
+  const result = await approval.updateInitialSignatureLayout({
+    user: { id: 5, role: 'ADMIN' },
+    id: 71,
+    documentId: 91,
+    fileId: 11,
+    expectedVersion,
+    initialSigners: [{
+      user_id: 8,
+      boxes: [{ page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.12, box_height: 0.05 }],
+    }],
+  });
+
+  assert.equal(updateCalls.length, 1);
+  assert.equal(updateCalls[0].params[1], 91);
+  assert.deepEqual(JSON.parse(updateCalls[0].params[0]).draft_initial_signers, result.initial_signers);
+  assert.equal(result.initial_signers[0].user_id, 8);
+  assert.equal(result.initial_signers[0].boxes[0].page, 1);
+  assert.equal(result.initial_layout_version, crypto.createHash('sha256')
+    .update(JSON.stringify({ ...snapshot, draft_initial_signers: result.initial_signers }))
+    .digest('hex'));
 });
 
 test('preview signer candidates include active template users and reject inactive template users', async (t) => {
@@ -197,6 +320,92 @@ test('saving signature config rejects users excluded by the updated candidate ru
     user: { id: 1, role: 'SUPER_ADMIN' }, id: 71,
     documents: [{ document_id: 91, file_id: 11, signers: [{ user_id: 2 }] }]
   }), /Chỉ được chọn người ký thuộc các nhóm được phép/);
+});
+
+test('paired submission checks retained documents under lock and activates both models together', async (t) => {
+  const rows = [
+    { mo_hinh: 'NQ', so_luong: 1, loai_tru: 'DC60', gia_chot: 80, gia_niem_yet: 100, gia_uu_dai: 80, thanh_tien: 80, ghi_chu: '' },
+    { mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC60', gia_chot: 100, gia_niem_yet: 100, gia_uu_dai: 80, thanh_tien: 100, ghi_chu: '' }
+  ];
+  const proposal = { id: 71, user_id: 1, status: 'PROPOSAL_REPORT_RE_CREATING',
+    custom_data: { mo_hinh_dau_tu: 'NQ_LK', file_bc_dx: [{ id: 11 }], file_bc_dx_sources: [{ id: 11 }] },
+    chot_so_luong_tru: rows, tong_gia_tri_chot: 180, ngay_du_kien_on: '2026-12-01' };
+  const files = [
+    { id: 11, original_name: 'old.pdf', mime_type: 'application/pdf', size: 10 },
+    { id: 12, original_name: 'new.pdf', mime_type: 'application/pdf', size: 10 }
+  ];
+  let retainedCurrent = 1;
+  let activations = 0;
+  let commits = 0;
+  let rollbacks = 0;
+  const labeled = [];
+  const resetRecoveries = [];
+  const query = async (sql, params = []) => {
+    if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+    if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
+    if (sql.includes('FROM users WHERE id')) return [[{ custom_data: {} }]];
+    if (sql.includes('FROM station_proposals')) {
+      return [[sql.includes('DATE_FORMAT') ? { ...proposal, saved_on_date: '2026-12-01' } : proposal]];
+    }
+    if (sql.includes('FROM files')) return [files];
+    if (sql.includes('FROM data_list_rows')) return [[{ data: { ten: 'DC60', gia: 100, gia_uu_dai: 80 } }]];
+    if (sql.startsWith('SELECT id, is_current, report_model')) return [[{
+      id: params[0], is_current: params[0] === 91 ? retainedCurrent : 0, report_model: null, signed_file_id: null
+    }]];
+    if (sql.startsWith('UPDATE proposal_document_recoveries')) {
+      resetRecoveries.push(params[0]);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.startsWith('UPDATE proposal_report_documents SET report_model')) {
+      labeled.push(params);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.startsWith('UPDATE station_proposals')) return [{ affectedRows: 1 }];
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  t.mock.method(pool, 'query', query);
+  t.mock.method(pool, 'getConnection', async () => ({
+    query, beginTransaction: async () => {}, commit: async () => { commits++; },
+    rollback: async () => { rollbacks++; }, release() {}
+  }));
+  t.mock.method(documents, 'prepareDocuments', async () => files.map((file, index) => ({
+    id: 91 + index, source_file_id: file.id, signing_file: file
+  })));
+  t.mock.method(documents, 'activateDocuments', async () => { activations++; });
+  t.mock.method(lifecycle, 'logActivity', async () => {});
+  t.mock.method(lifecycle, 'transition', async () => ({}));
+  t.mock.method(requests, 'closeRequests', async () => {});
+  const generation = require('../src/services/proposalReportGenerationService');
+  const draft = await reports.getGenerationDraft(71);
+  const input = {
+    user: { id: 1, role: 'SUPER_ADMIN' }, id: 71, files, chotSoLuongTru: rows,
+    ngayDuKienOn: '2026-12-01', expectedDraftRevision: draft.revision,
+    expectedProposalSnapshot: generation.snapshotHash(proposal),
+    pairedDocuments: [
+      { model: 'NQ', fileId: 11, retainedDocumentId: 91 },
+      { model: 'LK', fileId: 12, signatureAnchorSnapshot: { template_id: 22 } }
+    ]
+  };
+  await reports.uploadReport(input);
+  assert.equal(activations, 1);
+  assert.equal(commits, 1);
+  assert.deepEqual(labeled.map(item => item[0]), ['NQ', 'LK']);
+  assert.deepEqual(resetRecoveries, [91]);
+  assert.equal(JSON.parse(labeled[1][1]).template_id, 22);
+  retainedCurrent = 0;
+  await assert.rejects(reports.uploadReport(input), { statusCode: 409 });
+  assert.equal(activations, 1);
+  assert.equal(commits, 1);
+  assert.equal(rollbacks, 1);
+  retainedCurrent = 1;
+  t.mock.method(require('../src/services/documentService'), 'resolveManagerPhone', async (_proposal, _connection, lock) => {
+    assert.equal(lock, true);
+    return { id: 8, phone: 'changed' };
+  });
+  t.mock.method(generation, 'phoneHash', value => value.phone);
+  await assert.rejects(reports.uploadReport({ ...input, expectedResponsiblePhoneHash: 'old' }), /SĐT GĐKV quản lý/);
+  assert.equal(activations, 1);
+  assert.equal(rollbacks, 2);
 });
 
 test.after(async () => { await pool.end(); });

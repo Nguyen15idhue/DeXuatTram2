@@ -239,7 +239,7 @@ const AdminProposalReportDetailPage = () => {
         </div>
       </section>
 
-      <ProposalReportSummary record={proposal} />
+      <ProposalReportSummary record={proposal} showScores={false} />
 
       <section className="card border border-base-300 bg-base-100">
         <div className="card-body p-4">

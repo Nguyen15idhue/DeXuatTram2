@@ -55,3 +55,14 @@ test('ADMIN không thuộc phòng có quyền chỉ xem, không thấy nút ghi'
   await expect(page.getByRole('button', { name: 'Thêm chính sách' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('ẩn menu hoàn tiền nhưng vẫn truy cập trực tiếp theo quyền hiện có', async ({ page }) => {
+  const { errors } = await setup(page, true);
+  await page.goto('/admin/hoan-tien/cai-dat');
+  await expect(page.getByRole('heading', { name: 'Cài đặt hoàn tiền' })).toBeVisible();
+  const sidebar = page.locator('aside');
+  await expect(sidebar.getByRole('button', { name: 'Quản lý Đề xuất' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Quản lý hoàn tiền' })).toHaveCount(0);
+  await expect(sidebar.locator('a[href^="/admin/hoan-tien"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

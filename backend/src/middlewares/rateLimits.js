@@ -9,7 +9,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 const authLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_AUTH_MAX, isProduction ? 10 : 30),
+  max: toPositiveInt(process.env.RATE_LIMIT_AUTH_MAX, isProduction ? 20 : 60),
   message: { success: false, message: 'Quá nhiều yêu cầu, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -17,7 +17,7 @@ const authLimiter = rateLimit({
 
 const adminLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_ADMIN_MAX, isProduction ? 300 : 600),
+  max: toPositiveInt(process.env.RATE_LIMIT_ADMIN_MAX, isProduction ? 600 : 1200),
   message: { success: false, message: 'Quá nhiều yêu cầu admin, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -25,7 +25,7 @@ const adminLimiter = rateLimit({
 
 const excelLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_EXCEL_MAX, isProduction ? 10 : 30),
+  max: toPositiveInt(process.env.RATE_LIMIT_EXCEL_MAX, isProduction ? 20 : 60),
   message: { success: false, message: 'Quá nhiều yêu cầu Excel, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -33,7 +33,7 @@ const excelLimiter = rateLimit({
 
 const guestSubmitLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_SUBMIT_MAX, 5),
+  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_SUBMIT_MAX, 10),
   message: { success: false, message: 'Bạn đã gửi quá nhiều đề xuất, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -41,7 +41,7 @@ const guestSubmitLimiter = rateLimit({
 
 const guestUploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_UPLOAD_MAX, 10),
+  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_UPLOAD_MAX, 20),
   message: { success: false, message: 'Bạn đã upload quá nhiều file, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -49,7 +49,7 @@ const guestUploadLimiter = rateLimit({
 
 const guestTrackLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_TRACK_MAX, 30),
+  max: toPositiveInt(process.env.RATE_LIMIT_GUEST_TRACK_MAX, 60),
   message: { success: false, message: 'Tra cứu quá nhiều, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -57,7 +57,7 @@ const guestTrackLimiter = rateLimit({
 
 const publicDataLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_PUBLIC_DATA_MAX, 120),
+  max: toPositiveInt(process.env.RATE_LIMIT_PUBLIC_DATA_MAX, 240),
   message: { success: false, message: 'Quá nhiều yêu cầu, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -65,7 +65,7 @@ const publicDataLimiter = rateLimit({
 
 const geocodeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_GEOCODE_MAX, isProduction ? 30 : 60),
+  max: toPositiveInt(process.env.RATE_LIMIT_GEOCODE_MAX, isProduction ? 60 : 120),
   message: { success: false, message: 'Quá nhiều yêu cầu tra cứu địa chỉ, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -73,7 +73,7 @@ const geocodeLimiter = rateLimit({
 
 const assistantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_ASSISTANT_MAX, 30),
+  max: toPositiveInt(process.env.RATE_LIMIT_ASSISTANT_MAX, 60),
   message: { success: false, message: 'Bạn đã hỏi quá nhiều, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -81,7 +81,7 @@ const assistantLimiter = rateLimit({
 
 const assistantFileLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_ASSISTANT_FILE_MAX, 10),
+  max: toPositiveInt(process.env.RATE_LIMIT_ASSISTANT_FILE_MAX, 20),
   message: { success: false, message: 'Bạn đã gửi quá nhiều tệp, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false
@@ -89,7 +89,7 @@ const assistantFileLimiter = rateLimit({
 
 const crmWebhookLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: toPositiveInt(process.env.RATE_LIMIT_CRM_WEBHOOK_MAX, 120),
+  max: toPositiveInt(process.env.RATE_LIMIT_CRM_WEBHOOK_MAX, 240),
   message: { success: false, message: 'Quá nhiều yêu cầu webhook, vui lòng thử lại sau' },
   standardHeaders: true,
   legacyHeaders: false

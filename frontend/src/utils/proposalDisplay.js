@@ -1,3 +1,5 @@
+import { normalizeLeadText } from './leadAccess';
+
 const GDKV_TITLES = ['Giám đốc Khu vực'];
 
 function hasGdkvTitle(chuc_vu) {
@@ -27,4 +29,12 @@ export function isProposalAssignee(item, userId) {
 export function canShowProposalMapField(item, user, field) {
   return ['ADMIN', 'SUPER_ADMIN'].includes(user?.role)
     && Object.prototype.hasOwnProperty.call(item, field);
+}
+
+export function getProposalMapPoleGroups(item, user) {
+  const canView = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role)
+    || (!!user && normalizeLeadText(user.department || user.custom_data?.department) === 'ban tong giam doc');
+  return canView && Array.isArray(item?.map_pole_groups)
+    ? item.map_pole_groups
+    : [];
 }

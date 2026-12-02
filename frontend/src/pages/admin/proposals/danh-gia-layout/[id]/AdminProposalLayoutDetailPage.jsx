@@ -5,11 +5,12 @@ import { useAuth } from "../../../../../contexts/AuthContext";
 import { proposalLayoutService } from "../../../../../services/api";
 import {
   getLegalDocFiles,
+  getFieldValue,
+  getProposalFieldLabel,
   isProposalFieldForModel,
 } from "../../../../../utils/proposalGrading";
 import { getLayoutFiles } from "../../../../../utils/proposalDesign";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
-import ProposalGradingSummary from "../../../../../components/admin/ProposalGradingSummary";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
@@ -57,7 +58,7 @@ const FieldValue = ({ record, field, onViewFile }) => {
     );
   }
 
-  const value = record[field.key];
+  const value = getFieldValue(record, field.key);
   if (field.type === "table") {
     return <ProposalTableFieldValue record={record} field={field} />;
   }
@@ -109,7 +110,7 @@ const AdminProposalLayoutDetailPage = () => {
         .filter(
           (field) =>
             field.status !== "inactive" &&
-            hasValue(proposal?.[field.key]) &&
+            hasValue(getFieldValue(proposal, field.key)) &&
             !PROPOSAL_PROCESS_FIELD_KEYS.includes(field.key) &&
             isProposalFieldForModel(field.key, proposal),
         )
@@ -222,8 +223,6 @@ const AdminProposalLayoutDetailPage = () => {
         </div>
       </section>
 
-      <ProposalGradingSummary record={proposal} />
-
       <section className="card border border-base-300 bg-base-100">
         <div className="card-body p-4">
           <h2 className="card-title text-base">Bản vẽ layout</h2>
@@ -265,7 +264,7 @@ const AdminProposalLayoutDetailPage = () => {
                   className="min-w-0 border-b border-base-200 pb-3"
                 >
                   <p className="mb-1 text-xs font-semibold text-base-content/60">
-                    {field.label || field.key}
+                    {getProposalFieldLabel(field)}
                   </p>
                   <FieldValue
                     record={proposal}

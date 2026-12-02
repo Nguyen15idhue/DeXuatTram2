@@ -52,6 +52,34 @@ test('signature anchors use the responsible user and preserve explicit signer se
   assert.equal(generation.buildAnchorPlan({}, ['{sign_gdkv}'])[0].field, 'nguoi_phu_trach');
 });
 
+test('initial signature positions allow multiple boxes per eligible signer and reject out-of-bounds pages', () => {
+  const candidates = [{ id: 8, full_name: 'Signer', chuc_vu: 'Manager' }];
+  const positions = generation.normalizeInitialSignaturePositions([{
+    user_id: 8,
+    boxes: [
+      { page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.12, box_height: 0.05 },
+      { page: 3, pos_x: 0.7, pos_y: 0.8, box_width: 0.2, box_height: 0.1 }
+    ]
+  }], candidates, 3);
+  assert.equal(positions[0].boxes.length, 2);
+  assert.equal(positions[0].boxes[1].page, 3);
+  assert.equal(positions[0].signer_title, 'Manager');
+  assert.throws(() => generation.normalizeInitialSignaturePositions([{
+    user_id: 8,
+    boxes: [{ page: 4, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }]
+  }], candidates, 3), /không hợp lệ/);
+  assert.throws(() => generation.normalizeInitialSignaturePositions([
+    { user_id: 8, boxes: [{ page: 1, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }] },
+    { user_id: 8, boxes: [{ page: 1, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }] }
+  ], candidates, 3), /không hợp lệ/);
+});
+
+test('automatic phone token is detected in headers even when split across runs', () => {
+  const zip = createDocx('Nội dung');
+  zip.file('word/header1.xml', '<w:p><w:r><w:t>{bc_dx_sdt_</w:t></w:r><w:r><w:t>nguoi_phu_trach}</w:t></w:r></w:p>');
+  assert.equal(templates.hasDocumentToken(zip, 'bc_dx_sdt_nguoi_phu_trach'), true);
+});
+
 test('signature boxes preserve split Word tokens and reject mixed paragraphs', () => {
   const boxes = require('../src/services/documentSignatureBoxService');
   const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{sign_</w:t></w:r><w:r><w:t>gdkv}</w:t></w:r></w:p></w:body></w:document>';
@@ -178,14 +206,14 @@ test('only the unchanged, complete preview PDF may be sent for review', async (t
   });
   const proposal = {
     id: 4, status: 'PROPOSAL_REPORT_CREATING',
-    custom_data: { mo_hinh_dau_tu: 'NQ_LK', ten_phap_nhan: 'Tên mới', so_luong: 3 }
+    custom_data: { mo_hinh_dau_tu: 'LK', ten_phap_nhan: 'Tên mới', so_luong: 3 }
   };
   const draft = {
     revision: 'a'.repeat(64), ngay_du_kien_on: '2026-12-01',
     chot_so_luong_tru: [{ mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC60' }], tong_gia_tri_chot: 100
   };
   const reportTemplate = {
-    ...template, mapping: { ...template.mapping, tokens: {
+    ...template, model: 'LK', mapping: { ...template.mapping, tokens: {
       ...template.mapping.tokens, extra: { source: 'input', type: 'text', label: 'Thông tin thêm', required: true }
     } }
   };
@@ -205,7 +233,7 @@ test('only the unchanged, complete preview PDF may be sent for review', async (t
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
   t.mock.method(templates, 'listTemplates', async () => [reportTemplate]);
   t.mock.method(templates, 'listTokens', async () => []);
-  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx() }));
+  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{name}: {quantity}; {extra}') }));
   t.mock.method(documents, 'buildData', async () => ({ data: { name: 'Tên mới', quantity: 3 } }));
   t.mock.method(converter, 'convertToPdf', async () => ({ pdfBuffer: pdf, fontWarnings: [] }));
   t.mock.method(require('../src/services/proposalApprovalService'), 'detectAnchorsForPdf', async () => ({
@@ -254,6 +282,245 @@ test('only the unchanged, complete preview PDF may be sent for review', async (t
   assert.equal(submitted.signatureAnchorSnapshot.template_id, reportTemplate.id);
   assert.deepEqual(submitted.signatureAnchorSnapshot.box, { width: 0.3, height: 0.1 });
   assert.equal(submitted.signatureAnchorSnapshot.draft_signers[0].pos_x, 0.3);
+});
+
+test('NQ_LK previews split poles and reject swapped or stale PDFs before sending the pair', async (t) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+  const proposal = { id: 4, status: 'PROPOSAL_REPORT_CREATING', custom_data: {
+    mo_hinh_dau_tu: 'NQ_LK', loai_tru_nq: [{ name: 'NQ' }], loai_tru_lk: [{ name: 'LK' }]
+  } };
+  const draft = { revision: 'b'.repeat(64), ngay_du_kien_on: '2026-12-01', tong_gia_tri_chot: 700,
+    chot_so_luong_tru: [
+      { mo_hinh: 'NQ', so_luong: 2, loai_tru: 'DC60', gia_chot: 100, thanh_tien: 200 },
+      { mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC120', gia_chot: 500, thanh_tien: 500 }
+    ] };
+  const reportTemplates = [
+    { ...template, id: 21, model: 'NQ' },
+    { ...template, id: 22, model: 'LK' },
+    { ...template, id: 23, model: null }
+  ];
+  const observed = [];
+  let uploaded;
+  let fileId = 100;
+  let insertAttempts = 0;
+  let failInsertAt = 0;
+  const deletedFiles = [];
+  const unlinkedFiles = [];
+  t.mock.method(pool, 'query', async (sql) => {
+    if (sql.startsWith('SELECT * FROM station_proposals')) return [[proposal]];
+    if (sql.includes('INSERT INTO files')) {
+      insertAttempts++;
+      if (insertAttempts === failInsertAt) throw new Error('insert failed');
+      return [{ insertId: ++fileId }];
+    }
+    if (sql.startsWith('DELETE FROM proposal_report_documents')) return [{ affectedRows: 1 }];
+    if (sql.startsWith('SELECT id FROM proposal_report_documents')) return [[]];
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+  t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN' }));
+  t.mock.method(reports, 'canUploadReport', async () => true);
+  t.mock.method(reports, 'getGenerationDraft', async () => draft);
+  t.mock.method(reports, 'uploadReport', async input => { uploaded = input; return { status: 'PROPOSAL_REPORT_REVIEWING' }; });
+  t.mock.method(require('../src/services/proposalReportDocumentService'), 'listDocuments', async () => [
+    { id: 7, is_current: 1, source_file_id: 33, report_model: null, signed_file_id: null }
+  ]);
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
+  t.mock.method(templates, 'listTemplates', async () => reportTemplates);
+  t.mock.method(templates, 'listTokens', async () => []);
+  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx() }));
+  t.mock.method(documents, 'buildData', async value => {
+    observed.push(value);
+    return { data: { name: 'Khách', quantity: value.tong_gia_tri_chot } };
+  });
+  t.mock.method(converter, 'convertToPdf', async () => ({ pdfBuffer: Buffer.from('%PDF-pair'), fontWarnings: [] }));
+  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(require('fs/promises'), 'mkdir', async () => {});
+  t.mock.method(require('fs/promises'), 'writeFile', async () => {});
+  t.mock.method(require('fs/promises'), 'open', async () => ({ writeFile: async () => {}, close: async () => {} }));
+  t.mock.method(require('fs/promises'), 'unlink', async file => { unlinkedFiles.push(file); });
+  t.mock.method(require('../src/services/fileService'), 'deleteFile', async id => { deletedFiles.push(id); });
+  const options = await generation.listPreviewOptions({ proposalId: 4, user });
+  assert.deepEqual(options.templates_by_model.NQ.map(item => item.id), [21, 23]);
+  assert.deepEqual(options.templates_by_model.LK.map(item => item.id), [22, 23]);
+  const nq = await generation.preview({ proposalId: 4, templateId: 21, user, values: {},
+    savedDraftRevision: draft.revision, reportModel: 'NQ' });
+  const lk = await generation.preview({ proposalId: 4, templateId: 22, user, values: {},
+    savedDraftRevision: draft.revision, reportModel: 'LK' });
+  assert.equal(observed[0].tong_gia_tri_chot, 200);
+  assert.deepEqual(observed[0].chot_so_luong_tru, [draft.chot_so_luong_tru[0]]);
+  assert.deepEqual(observed[0].loai_tru_nq, [{ ...draft.chot_so_luong_tru[0], don_gia: 100 }]);
+  assert.deepEqual(observed[0].loai_tru_lk, []);
+  assert.equal(observed[1].tong_gia_tri_chot, 500);
+  assert.deepEqual(observed[1].chot_so_luong_tru, [draft.chot_so_luong_tru[1]]);
+  assert.deepEqual(observed[1].loai_tru_lk, [{ ...draft.chot_so_luong_tru[1], don_gia: 500 }]);
+  assert.deepEqual(observed[1].loai_tru_nq, []);
+  const entries = [
+    { model: 'NQ', pdfBuffer: nq.pdfBuffer, proof: nq.proof },
+    { model: 'LK', pdfBuffer: lk.pdfBuffer, proof: lk.proof }
+  ];
+  await assert.rejects(generation.generate({ proposalId: 4, user, pdfBuffer: nq.pdfBuffer, proof: nq.proof }), /hai BCĐX/);
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, entries: [entries[0], { ...entries[1], proof: nq.proof }] }), /khớp mô hình/);
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, entries: [entries[0], { ...entries[1], pdfBuffer: Buffer.from('wrong') }] }), { statusCode: 409 });
+  const mismatched = await generation.preview({ proposalId: 4, templateId: 22, user,
+    values: { ten_phap_nhan: 'Tên khác' }, savedDraftRevision: draft.revision, reportModel: 'LK' });
+  await assert.rejects(generation.generatePair({ proposalId: 4, user,
+    entries: [entries[0], { model: 'LK', pdfBuffer: mismatched.pdfBuffer, proof: mismatched.proof }] }), /Thông tin chung/);
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, entries: [entries[0], { model: 'LK', retainedDocumentId: 7 }] }), /xác nhận/);
+  failInsertAt = 2;
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, entries }), /insert failed/);
+  assert.deepEqual(deletedFiles, [101]);
+  assert.equal(unlinkedFiles.length, 1);
+  fileId = 100;
+  failInsertAt = 0;
+  await generation.generatePair({ proposalId: 4, user, entries });
+  assert.deepEqual(uploaded.pairedDocuments.map(item => item.model), ['NQ', 'LK']);
+  assert.deepEqual(uploaded.files.map(item => item.id), [101, 102]);
+  assert.equal(uploaded.expectedDraftRevision, draft.revision);
+  await generation.generatePair({ proposalId: 4, user, confirmRetained: true,
+    entries: [entries[0], { model: 'LK', retainedDocumentId: 7 }] });
+  assert.equal(uploaded.pairedDocuments[1].retainedDocumentId, 7);
+  assert.equal(uploaded.pairedDocuments[1].fileId, 33);
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, confirmRetained: true,
+    entries: [entries[0], { model: 'LK', retainedDocumentId: 8 }] }), { statusCode: 409 });
+  proposal.updated_at = 'changed';
+  await assert.rejects(generation.generatePair({ proposalId: 4, user, entries }), { statusCode: 409 });
+  draft.chot_so_luong_tru = [draft.chot_so_luong_tru[0]];
+  draft.tong_gia_tri_chot = 200;
+  const single = await generation.preview({ proposalId: 4, templateId: 21, user, values: {},
+    savedDraftRevision: draft.revision, reportModel: 'NQ' });
+  await assert.rejects(generation.generate({ proposalId: 4, user, pdfBuffer: single.pdfBuffer, proof: single.proof }), /xác nhận/);
+  await generation.generate({ proposalId: 4, user, pdfBuffer: single.pdfBuffer, proof: single.proof, confirmModelChange: true });
+  assert.equal(uploaded.chotSoLuongTru.length, 1);
+});
+
+test('automatic manager phone uses only the selected SALES and invalidates a stale preview', async (t) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+  const proposal = { id: 4, status: 'PROPOSAL_REPORT_CREATING', custom_data: {
+    mo_hinh_dau_tu: 'LK', sales_quan_ly: { id: 42 }, nguoi_phu_trach: { id: 777 }
+  } };
+  const draft = { revision: 'd'.repeat(64), ngay_du_kien_on: '2026-12-01',
+    chot_so_luong_tru: [{ mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC60' }], tong_gia_tri_chot: 100 };
+  const doc = { ...template, model: 'LK', mapping: { tokens: {} } };
+  let phone = '0900000001';
+  let role = 'SALES';
+  let phoneQueries = 0;
+  const rendered = [];
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.startsWith('SELECT * FROM station_proposals')) return [[proposal]];
+    if (sql.startsWith('SELECT role, phone FROM users')) {
+      assert.equal(params[0], 42);
+      phoneQueries++;
+      return [[{ phone, role, custom_data: { chuc_vu: 'Nhân viên' } }]];
+    }
+    if (sql.includes('INSERT INTO files')) return [{ insertId: 99 }];
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+  t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN' }));
+  t.mock.method(reports, 'canUploadReport', async () => true);
+  t.mock.method(reports, 'getGenerationDraft', async () => draft);
+  t.mock.method(reports, 'uploadReport', async () => ({ status: 'PROPOSAL_REPORT_REVIEWING' }));
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
+  t.mock.method(templates, 'listTemplates', async () => [doc]);
+  t.mock.method(templates, 'listTokens', async () => ['bc_dx_sdt_gdkv_quan_ly', 'bc_dx_sdt_nguoi_phu_trach']
+    .map(name => ({ token: `{${name}}`, kind: 'scalar' })));
+  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{bc_dx_sdt_gdkv_quan_ly}|{bc_dx_sdt_nguoi_phu_trach}') }));
+  t.mock.method(documents, 'buildData', async (_proposal, mapping) => ({
+    data: mapping.tokens.bc_dx_sdt_nguoi_phu_trach ? { bc_dx_sdt_nguoi_phu_trach: 'giá trị mapping cũ' } : {}
+  }));
+  t.mock.method(converter, 'convertToPdf', async buffer => {
+    rendered.push(new PizZip(buffer).file('word/document.xml').asText());
+    return { pdfBuffer: Buffer.from('%PDF-phone'), fontWarnings: [] };
+  });
+  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(require('fs/promises'), 'mkdir', async () => {});
+  t.mock.method(require('fs/promises'), 'writeFile', async () => {});
+  const input = { proposalId: 4, templateId: 10, user, values: {}, savedDraftRevision: draft.revision };
+  const preview = await generation.preview(input);
+  assert.match(rendered[0], /0900000001\|0900000001/);
+  phone = '0900000002';
+  await assert.rejects(generation.generate({ proposalId: 4, user, pdfBuffer: preview.pdfBuffer, proof: preview.proof }), /SĐT GĐKV quản lý/);
+  phone = '0900000001';
+  role = 'ADMIN';
+  await assert.rejects(generation.generate({ proposalId: 4, user, pdfBuffer: preview.pdfBuffer, proof: preview.proof }), /vai trò tài khoản đã thay đổi/);
+  const wrongRole = await generation.preview(input);
+  assert.ok(wrongRole.warnings.some(warning => warning.includes('chưa được xác định là tài khoản SALES')));
+  assert.doesNotMatch(rendered.at(-1), /0900000001/);
+  role = 'SALES';
+  phone = '';
+  const missing = await generation.preview(input);
+  assert.ok(missing.warnings.some(warning => warning.includes('Chưa có SĐT GĐKV quản lý')));
+  assert.equal(missing.blocking.length, 0);
+  proposal.custom_data.sales_quan_ly = 'Tên cũ không có ID';
+  const previousQueries = phoneQueries;
+  const noPerson = await generation.preview(input);
+  assert.ok(noPerson.warnings.some(warning => warning.includes('Chưa có SĐT GĐKV quản lý')));
+  assert.equal(phoneQueries, previousQueries);
+  doc.mapping.tokens.bc_dx_sdt_nguoi_phu_trach = { source: 'const', key: 'old' };
+  await generation.preview(input);
+  assert.match(rendered.at(-1), /giá trị mapping cũ/);
+  assert.equal(phoneQueries, previousQueries);
+});
+
+test('NQ_LK PDF footers and formulas use the numeric subtotal of each pole group', async (t) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
+  t.after(() => {
+    documents.clearCache();
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+  documents.clearCache();
+  const draft = { revision: 'c'.repeat(64), ngay_du_kien_on: '2026-12-01', tong_gia_tri_chot: 4500,
+    chot_so_luong_tru: [
+      { mo_hinh: 'NQ', so_luong: 2, gia_chot: 1000, thanh_tien: 2000 },
+      { mo_hinh: 'LK', so_luong: 1, gia_chot: 2500, thanh_tien: 2500 }
+    ] };
+  const mapping = {
+    tokens: { total: { source: 'formula', expression: 'poles_f_sum_value * 2' } },
+    loops: { poles: { source: 'field', table: 'chot_so_luong_tru',
+      columns: { amount: 'thanh_tien' }, footers: [{ id: 'sum', formula: 'SUM(amount)' }] } }
+  };
+  const withLegacyLoop = table => ({ ...mapping, loops: { ...mapping.loops,
+    legacy: { source: 'field', table, columns: { qty: 'so_luong' },
+      footers: [{ id: 'sum', formula: 'SUM(qty)' }] } } });
+  const templatesForGroups = [
+    { ...template, id: 21, model: 'NQ', mapping: withLegacyLoop('loai_tru_nq') },
+    { ...template, id: 22, model: 'LK', mapping: withLegacyLoop('loai_tru_lk') }
+  ];
+  const rendered = [];
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('FROM station_proposals')) return [[{ id: 4, status: 'PROPOSAL_REPORT_CREATING', custom_data: {
+      mo_hinh_dau_tu: 'NQ_LK', loai_tru_nq: [{ so_luong: 99 }], loai_tru_lk: [{ so_luong: 88 }]
+    } }]];
+    if (sql.includes('FROM document_constants')) return [[]];
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+  t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN' }));
+  t.mock.method(reports, 'canUploadReport', async () => true);
+  t.mock.method(reports, 'getGenerationDraft', async () => draft);
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
+  t.mock.method(templates, 'listTemplates', async () => templatesForGroups);
+  t.mock.method(templates, 'listTokens', async () => []);
+  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{poles_f_sum_value}; {total}; {legacy_f_sum_value}') }));
+  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(converter, 'convertToPdf', async buffer => {
+    rendered.push(new PizZip(buffer).file('word/document.xml').asText());
+    return { pdfBuffer: Buffer.from('%PDF-pair'), fontWarnings: [] };
+  });
+  await generation.preview({ proposalId: 4, user, templateId: 21, values: {}, reportModel: 'NQ', savedDraftRevision: draft.revision });
+  await generation.preview({ proposalId: 4, user, templateId: 22, values: {}, reportModel: 'LK', savedDraftRevision: draft.revision });
+  assert.match(rendered[0], /2\.000; 4\.000; 2/);
+  assert.match(rendered[1], /2\.500; 5\.000; 1/);
 });
 
 test('preview rejects unauthorized users, wrong status and unsupported signature anchors', async (t) => {
@@ -392,7 +659,7 @@ test('system dates need no mapping and cannot be replaced by old field bindings'
 test('mapping validation accepts automatic dates but still rejects unbound ordinary tokens', async (t) => {
   t.mock.method(templates, 'getTemplate', async () => ({ id: 10, file_id: 7 }));
   t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{today_day} {today_month} {today_year}') }));
-  let names = ['today_day', 'today_month', 'today_year'];
+  let names = ['today_day', 'today_month', 'today_year', 'bc_dx_sdt_nguoi_phu_trach', 'bc_dx_sdt_gdkv_quan_ly'];
   t.mock.method(templates, 'listTokens', async () => names.map((name) => ({
     token: `{${name}}`, kind: 'scalar', split: false
   })));
@@ -503,6 +770,45 @@ test('BCĐX-only inputs render in PDF preview without writing the proposal', asy
   const incomplete = await generation.preview({ proposalId: 4, templateId: 10, values: {}, user });
   assert.ok(incomplete.warnings.includes('Chưa có dữ liệu: report_note'));
   assert.ok(queries.every((sql) => /^\s*SELECT/i.test(sql)));
+});
+
+test('preview ignores unused input mappings but retains header and formula inputs', async (t) => {
+  const configured = { ...template, model: 'LK', mapping: { tokens: {
+    sdt_gdkv: { source: 'input', label: 'sdt_gdkv', type: 'text', required: true },
+    header_note: { source: 'input', label: 'Ghi chú', type: 'text', required: true },
+    amount: { source: 'input', label: 'Số tiền', type: 'number', required: true },
+    subtotal: { source: 'formula', expression: 'amount * 2' },
+    total: { source: 'formula', expression: 'subtotal + 1' }
+  } } };
+  t.mock.method(pool, 'query', async () => [[{
+    id: 4, status: 'PROPOSAL_REPORT_CREATING', custom_data: { mo_hinh_dau_tu: 'LK' }
+  }]]);
+  t.mock.method(reports, 'resolveScope', async () => ({}));
+  t.mock.method(reports, 'canUploadReport', async () => true);
+  t.mock.method(reports, 'getGenerationDraft', async () => ({}));
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
+  t.mock.method(templates, 'listTemplates', async () => [configured]);
+  t.mock.method(templates, 'listTokens', async () => []);
+  t.mock.method(templates, 'readDocxXml', async () => {
+    const zip = createDocx('{total}');
+    zip.file('word/header1.xml', '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>{header_</w:t></w:r><w:r><w:t>note}</w:t></w:r></w:p></w:hdr>');
+    return { zip };
+  });
+  t.mock.method(documents, 'buildData', async () => ({ data: {} }));
+  t.mock.method(converter, 'convertToPdf', async () => ({ pdfBuffer: Buffer.from('%PDF-test') }));
+
+  const options = await generation.listPreviewOptions({ proposalId: 4, user });
+  assert.deepEqual(options.templates[0].input_fields.map(field => field.key), ['header_note', 'amount']);
+  const incomplete = await generation.preview({ proposalId: 4, templateId: 10, values: {}, user });
+  assert.deepEqual(incomplete.blocking, [
+    'Ghi chú: chưa nhập thông tin bắt buộc',
+    'Số tiền: chưa nhập thông tin bắt buộc'
+  ]);
+  const complete = await generation.preview({
+    proposalId: 4, templateId: 10, values: {}, inputs: { header_note: 'Đã nhập', amount: '2' }, user
+  });
+  assert.deepEqual(complete.blocking, []);
+  assert.ok(!complete.warnings.some(warning => warning.includes('sdt_gdkv')));
 });
 
 test('default template lookup includes entity and model in SQL parameters', async (t) => {

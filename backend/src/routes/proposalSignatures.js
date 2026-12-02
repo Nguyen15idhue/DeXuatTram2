@@ -152,6 +152,35 @@ router.post('/:id/sign', requireAuth, proposalSignatureController.sign);
 
 /**
  * @swagger
+ * /api/admin/proposal-signatures/{id}/sign-initials:
+ *   post:
+ *     tags: [Proposal Signatures]
+ *     summary: Ký nháy mọi vị trí được giao trên một tài liệu
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [document_id]
+ *             properties:
+ *               document_id: { type: integer }
+ *     responses:
+ *       200: { description: Đã lưu ảnh chữ ký nháy và bản chụp }
+ *       403: { description: Không được giao ký nháy tài liệu này }
+ *       409: { description: Trạng thái tài liệu đã thay đổi }
+ */
+router.post('/:id/sign-initials', requireAuth, proposalSignatureController.signInitials);
+
+/**
+ * @swagger
  * /api/admin/proposal-signatures/{id}/complete-signing:
  *   post:
  *     tags: [Proposal Signatures]
@@ -614,5 +643,23 @@ router.get('/:id/chairman-files', requireAuth, proposalSignatureController.downl
 router.get('/:id/signature-repair/:configId', requireAuth, requireSuperAdmin, proposalSignatureController.signatureRepairStatus);
 router.post('/:id/signature-repair/:configId', requireAuth, requireSuperAdmin, proposalSignatureController.repairSignature);
 router.get('/:id/signature-image/:configId', requireAuth, proposalSignatureController.signatureImage);
+
+/**
+ * @swagger
+ * /api/admin/proposal-signatures/{id}/initial-signature-image/{configId}:
+ *   get:
+ *     tags: [Proposal Signatures]
+ *     summary: Xem ảnh chữ ký nháy đã ký
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *       - { in: path, name: configId, required: true, schema: { type: integer } }
+ *     responses:
+ *       200: { description: Ảnh PNG chữ ký nháy }
+ *       403: { description: Không có quyền xem hồ sơ }
+ *       404: { description: Không tìm thấy ảnh chữ ký nháy }
+ */
+router.get('/:id/initial-signature-image/:configId', requireAuth, proposalSignatureController.initialSignatureImage);
 
 module.exports = router;
