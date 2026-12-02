@@ -211,6 +211,7 @@ const ProposalReportUpdateModal = ({
   onUpload,
   onSelectPoles,
   initialChotRows,
+  splitByModel = false,
 }) => {
   const { token } = useAuth();
   const [files, setFiles] = useState([]);
@@ -325,6 +326,15 @@ const ProposalReportUpdateModal = ({
   }, [open, record?.id, token]);
 
   if (!open || !record) return null;
+
+  const groupedRows = splitByModel
+    ? [
+      { model: 'NQ', label: 'Trụ chốt Nhượng quyền (NQ)' },
+      { model: 'LK', label: 'Trụ chốt Liên kết (LK)' },
+      ...(chotRows.some(row => !['NQ', 'LK'].includes(row.mo_hinh))
+        ? [{ model: 'invalid', label: 'Dữ liệu cũ cần phân loại' }] : [])
+    ]
+    : [{ model: null, label: '' }];
 
   const updateRow = (index, patch) => {
     setChotRows((current) =>
@@ -526,13 +536,28 @@ const ProposalReportUpdateModal = ({
               <div className="flex justify-center py-4">
                 <span className="loading loading-spinner loading-sm" />
               </div>
-            ) : (
-              <div className="overflow-x-auto border rounded-lg">
+            ) : groupedRows.map((group) => {
+              const rows = chotRows.map((row, index) => ({ row, index })).filter(({ row }) =>
+                group.model === null || (group.model === 'invalid'
+                  ? !['NQ', 'LK'].includes(row.mo_hinh) : row.mo_hinh === group.model));
+              const groupTotal = rows.reduce((sum, { row }) => {
+                const info = pricesByName.get(String(row.loai_tru));
+                const price = info && (row.mo_hinh === 'NQ' ? info.gia_uu_dai : info.gia);
+                return sum + (Number.isFinite(price) ? Number(row.so_luong) * price : 0);
+              }, 0);
+              const groupComplete = rows.length > 0 && rows.every(({ row }) =>
+                ['NQ', 'LK', 'TDT'].includes(row.mo_hinh) && Number.isInteger(Number(row.so_luong))
+                && Number(row.so_luong) > 0 && Number.isFinite(pricesByName.get(String(row.loai_tru))?.gia));
+              const showModel = !splitByModel || group.model === 'invalid';
+              return (
+              <div key={group.model || 'all'} className="space-y-2">
+                {splitByModel && <h5 className="font-semibold">{group.label}</h5>}
+                <div className="overflow-x-auto border rounded-lg">
                 <table className="table table-sm">
                   <thead>
                     <tr>
                       <th>STT</th>
-                      <th>Mô hình đầu tư *</th>
+                      {showModel && <th>Mô hình đầu tư *</th>}
                       <th>Số lượng *</th>
                       <th>Loại trụ *</th>
                       <th>Giá chốt hiện tại</th>
@@ -542,7 +567,7 @@ const ProposalReportUpdateModal = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {chotRows.map((row, index) => {
+                    {rows.map(({ row, index }, groupIndex) => {
                       const info = pricesByName.get(String(row.loai_tru));
                       const price = info ? (row.mo_hinh === "NQ" ? info.gia_uu_dai : info.gia) : undefined;
                       const quantity = Number(row.so_luong);
@@ -554,8 +579,8 @@ const ProposalReportUpdateModal = ({
                           : null;
                       return (
                         <tr key={index}>
-                          <td>{index + 1}</td>
-                          <td>
+                          <td>{groupIndex + 1}</td>
+                          {showModel && <td>
                             <select
                               className="select select-bordered select-xs min-w-44"
                               value={row.mo_hinh}
@@ -567,10 +592,11 @@ const ProposalReportUpdateModal = ({
                               disabled={saving}
                             >
                               <option value="">Chọn mô hình</option>
-                              {row.mo_hinh && !MODEL_OPTIONS.some(option => option.value === row.mo_hinh) && (
+                              {row.mo_hinh && (!MODEL_OPTIONS.some(option => option.value === row.mo_hinh)
+                                || (splitByModel && row.mo_hinh === 'TDT')) && (
                                 <option value={row.mo_hinh} disabled>{row.mo_hinh} — dữ liệu cũ, cần sửa/tách thành LK/NQ</option>
                               )}
-                              {MODEL_OPTIONS.map((option) => (
+                              {MODEL_OPTIONS.filter(option => !splitByModel || option.value !== 'TDT').map((option) => (
                                 <option key={option.value} value={option.value}>
                                   {option.label}
                                 </option>
@@ -579,7 +605,7 @@ const ProposalReportUpdateModal = ({
                             {row.mo_hinh === "NQ_LK" && (
                               <div className="text-warning text-xs mt-1">Cần sửa hoặc tách dòng thành LK/NQ trước khi gửi duyệt.</div>
                             )}
-                          </td>
+                          </td>}
                           <td>
                             <input
                               type="number"
@@ -644,7 +670,7 @@ const ProposalReportUpdateModal = ({
                                   ),
                                 )
                               }
-                              disabled={saving || chotRows.length <= 1}
+                              disabled={saving || (!splitByModel && chotRows.length <= 1)}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -655,31 +681,34 @@ const ProposalReportUpdateModal = ({
                   </tbody>
                   <tfoot>
                     <tr>
-                      <th colSpan={6} className="text-right">
-                        Tổng giá trị chốt
+                      <th colSpan={showModel ? 6 : 5} className="text-right">
+                        {splitByModel ? `Tổng ${group.model === 'invalid' ? 'chưa phân loại' : group.model}` : 'Tổng giá trị chốt'}
                       </th>
                       <th className="whitespace-nowrap">
-                        {hasCompleteRows ? formatMoney(totalValue) : "—"}
+                        {splitByModel ? (groupComplete ? formatMoney(groupTotal) : "—")
+                          : (hasCompleteRows ? formatMoney(totalValue) : "—")}
                       </th>
                       <th></th>
                     </tr>
                   </tfoot>
                 </table>
               </div>
-            )}
-            <div className="flex justify-end">
+            {(group.model !== 'invalid') && <div className="flex justify-end">
               <button
                 type="button"
                 className="btn btn-outline btn-primary btn-sm gap-1"
                 onClick={() =>
-                  setChotRows((current) => [...current, emptyRow()])
+                  setChotRows((current) => [...current, { ...emptyRow(), mo_hinh: group.model || '' }])
                 }
                 disabled={saving || chotRows.length >= 50}
               >
                 <Plus size={15} />
-                Thêm dòng
+                {splitByModel ? `Thêm dòng ${group.model}` : 'Thêm dòng'}
               </button>
-            </div>
+            </div>}
+              </div>
+              );
+            })}
           </section>
 
           {error ? (

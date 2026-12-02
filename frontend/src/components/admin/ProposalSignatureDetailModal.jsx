@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { proposalSignatureService } from '../../services/api';
-import { documentFile, fileName, getDocumentSigners } from '../../utils/proposalDocuments';
+import { documentFile, fileName, getDocumentSigners, reportDocumentName } from '../../utils/proposalDocuments';
 import ProposalDocumentPreview from './ProposalDocumentPreview';
 import { CheckCircle2, PenSquare, Send, X, XCircle } from 'lucide-react';
 import {
@@ -124,7 +124,7 @@ const ProposalSignatureDetailModal = ({ open, record, initialReject = false, onC
             </div>
 
             {detail.documents?.length > 0 && <select aria-label="Tài liệu trình ký" className="select select-bordered w-full" value={documentId || ''} onChange={(event) => setDocumentId(event.target.value)}>
-              {detail.documents.map((document) => <option key={document.id} value={document.id}>{fileName(document.source_file || documentFile(document))}</option>)}
+              {detail.documents.map((document) => <option key={document.id} value={document.id}>{reportDocumentName(document)}</option>)}
             </select>}
             {signers.length > 0 && (
               <div className="border rounded p-3">

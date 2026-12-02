@@ -199,4 +199,90 @@ test('saving signature config rejects users excluded by the updated candidate ru
   }), /Chỉ được chọn người ký thuộc các nhóm được phép/);
 });
 
+test('paired submission checks retained documents under lock and activates both models together', async (t) => {
+  const rows = [
+    { mo_hinh: 'NQ', so_luong: 1, loai_tru: 'DC60', gia_chot: 80, gia_niem_yet: 100, gia_uu_dai: 80, thanh_tien: 80, ghi_chu: '' },
+    { mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC60', gia_chot: 100, gia_niem_yet: 100, gia_uu_dai: 80, thanh_tien: 100, ghi_chu: '' }
+  ];
+  const proposal = { id: 71, user_id: 1, status: 'PROPOSAL_REPORT_RE_CREATING',
+    custom_data: { mo_hinh_dau_tu: 'NQ_LK', file_bc_dx: [{ id: 11 }], file_bc_dx_sources: [{ id: 11 }] },
+    chot_so_luong_tru: rows, tong_gia_tri_chot: 180, ngay_du_kien_on: '2026-12-01' };
+  const files = [
+    { id: 11, original_name: 'old.pdf', mime_type: 'application/pdf', size: 10 },
+    { id: 12, original_name: 'new.pdf', mime_type: 'application/pdf', size: 10 }
+  ];
+  let retainedCurrent = 1;
+  let activations = 0;
+  let commits = 0;
+  let rollbacks = 0;
+  const labeled = [];
+  const resetRecoveries = [];
+  const query = async (sql, params = []) => {
+    if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+    if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }]];
+    if (sql.includes('FROM users WHERE id')) return [[{ custom_data: {} }]];
+    if (sql.includes('FROM station_proposals')) {
+      return [[sql.includes('DATE_FORMAT') ? { ...proposal, saved_on_date: '2026-12-01' } : proposal]];
+    }
+    if (sql.includes('FROM files')) return [files];
+    if (sql.includes('FROM data_list_rows')) return [[{ data: { ten: 'DC60', gia: 100, gia_uu_dai: 80 } }]];
+    if (sql.startsWith('SELECT id, is_current, report_model')) return [[{
+      id: params[0], is_current: params[0] === 91 ? retainedCurrent : 0, report_model: null, signed_file_id: null
+    }]];
+    if (sql.startsWith('UPDATE proposal_document_recoveries')) {
+      resetRecoveries.push(params[0]);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.startsWith('UPDATE proposal_report_documents SET report_model')) {
+      labeled.push(params);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.startsWith('UPDATE station_proposals')) return [{ affectedRows: 1 }];
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  t.mock.method(pool, 'query', query);
+  t.mock.method(pool, 'getConnection', async () => ({
+    query, beginTransaction: async () => {}, commit: async () => { commits++; },
+    rollback: async () => { rollbacks++; }, release() {}
+  }));
+  t.mock.method(documents, 'prepareDocuments', async () => files.map((file, index) => ({
+    id: 91 + index, source_file_id: file.id, signing_file: file
+  })));
+  t.mock.method(documents, 'activateDocuments', async () => { activations++; });
+  t.mock.method(lifecycle, 'logActivity', async () => {});
+  t.mock.method(lifecycle, 'transition', async () => ({}));
+  t.mock.method(requests, 'closeRequests', async () => {});
+  const generation = require('../src/services/proposalReportGenerationService');
+  const draft = await reports.getGenerationDraft(71);
+  const input = {
+    user: { id: 1, role: 'SUPER_ADMIN' }, id: 71, files, chotSoLuongTru: rows,
+    ngayDuKienOn: '2026-12-01', expectedDraftRevision: draft.revision,
+    expectedProposalSnapshot: generation.snapshotHash(proposal),
+    pairedDocuments: [
+      { model: 'NQ', fileId: 11, retainedDocumentId: 91 },
+      { model: 'LK', fileId: 12, signatureAnchorSnapshot: { template_id: 22 } }
+    ]
+  };
+  await reports.uploadReport(input);
+  assert.equal(activations, 1);
+  assert.equal(commits, 1);
+  assert.deepEqual(labeled.map(item => item[0]), ['NQ', 'LK']);
+  assert.deepEqual(resetRecoveries, [91]);
+  assert.equal(JSON.parse(labeled[1][1]).template_id, 22);
+  retainedCurrent = 0;
+  await assert.rejects(reports.uploadReport(input), { statusCode: 409 });
+  assert.equal(activations, 1);
+  assert.equal(commits, 1);
+  assert.equal(rollbacks, 1);
+  retainedCurrent = 1;
+  t.mock.method(require('../src/services/documentService'), 'resolveManagerPhone', async (_proposal, _connection, lock) => {
+    assert.equal(lock, true);
+    return { id: 8, phone: 'changed' };
+  });
+  t.mock.method(generation, 'phoneHash', value => value.phone);
+  await assert.rejects(reports.uploadReport({ ...input, expectedResponsiblePhoneHash: 'old' }), /SĐT GĐKV quản lý/);
+  assert.equal(activations, 1);
+  assert.equal(rollbacks, 2);
+});
+
 test.after(async () => { await pool.end(); });

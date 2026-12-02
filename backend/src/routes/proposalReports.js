@@ -5,8 +5,11 @@ const { requireAuth, requireProposalReportManager, requireProposalInfoManager } 
 const proposalReportController = require('../controllers/proposalReportController');
 const reportDocuments = require('../controllers/proposalReportDocumentController');
 const generatedPdfUpload = multer({
-  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 2 }
+  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 3 }
 }).single('file');
+const generatedPairUpload = multer({
+  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 2, fields: 1 }
+}).fields([{ name: 'file_NQ', maxCount: 1 }, { name: 'file_LK', maxCount: 1 }]);
 let pendingGeneratedUploads = 0;
 
 /**
@@ -341,6 +344,7 @@ router.put('/:id', requireAuth, requireProposalReportManager, proposalReportCont
  *             properties:
  *               file: { type: string, format: binary }
  *               proof: { type: string }
+ *               confirm_model_change: { type: boolean, description: Xác nhận chuyển NQ_LK sang NQ hoặc LK khi chỉ còn một nhóm trụ }
  *               signature_positions:
  *                 type: string
  *                 description: Mảng JSON người ký hợp lệ và vị trí trên PDF xem thử; lưu cùng tài liệu để duyệt, không trình ký.
@@ -350,7 +354,7 @@ router.put('/:id', requireAuth, requireProposalReportManager, proposalReportCont
  *       403: { description: Không có quyền }
  *       409: { description: Bản xem thử hết hạn hoặc dữ liệu đã thay đổi }
  */
-router.post('/:id/generate', requireAuth, requireProposalReportManager, (req, res, next) => {
+const uploadGenerated = (upload) => (req, res, next) => {
   if (pendingGeneratedUploads >= 3) {
     return res.status(429).json({ success: false, message: 'Hệ thống đang xử lý nhiều BCĐX, vui lòng thử lại sau' });
   }
@@ -364,7 +368,7 @@ router.post('/:id/generate', requireAuth, requireProposalReportManager, (req, re
   };
   res.once('finish', release);
   res.once('close', release);
-  generatedPdfUpload(req, res, (error) => {
+  upload(req, res, (error) => {
     if (!error) return next();
     if (error instanceof multer.MulterError) {
       return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
@@ -374,7 +378,35 @@ router.post('/:id/generate', requireAuth, requireProposalReportManager, (req, re
     }
     return next(error);
   });
-}, proposalReportController.generate);
+};
+router.post('/:id/generate', requireAuth, requireProposalReportManager, uploadGenerated(generatedPdfUpload), proposalReportController.generate);
+
+/**
+ * @swagger
+ * /api/admin/proposal-reports/{id}/generate-pair:
+ *   post:
+ *     tags: [Proposal Reports]
+ *     summary: Gửi đồng thời BCĐX NQ và LK đã xem thử
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: path, name: id, required: true, schema: { type: integer } }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [documents]
+ *             properties:
+ *               file_NQ: { type: string, format: binary }
+ *               file_LK: { type: string, format: binary }
+ *               documents: { type: string, description: 'JSON entries gồm model, proof và signature_positions hoặc retained_document_id; confirm_retained xác nhận giữ file cũ' }
+ *     responses:
+ *       200: { description: Đã lưu bộ tài liệu và chuyển sang duyệt }
+ *       400: { description: Bộ tài liệu không hợp lệ hoặc thiếu xác nhận }
+ *       403: { description: Không có quyền }
+ *       409: { description: Bản xem thử hoặc tài liệu đã thay đổi }
+ */
+router.post('/:id/generate-pair', requireAuth, requireProposalReportManager, uploadGenerated(generatedPairUpload), proposalReportController.generatePair);
 
 /**
  * @swagger
@@ -445,6 +477,7 @@ router.put('/:id/generation-draft', requireAuth, requireProposalReportManager, p
  *               saved_draft_revision:
  *                 type: string
  *                 description: Phiên bản trụ chốt và ngày ON đã lưu; bản xem thử dùng dữ liệu này nếu được truyền
+ *               report_model: { type: string, enum: [NQ, LK], description: Mô hình tài liệu riêng cho đề xuất NQ_LK }
  *               chot_so_luong_tru:
  *                 type: array
  *                 description: Các dòng trụ chốt dùng riêng cho bản xem thử; giá và thành tiền tính theo danh mục hiện tại, không lưu vào đề xuất

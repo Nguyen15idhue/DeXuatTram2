@@ -566,7 +566,7 @@ exports.saveGenerationDraft = async ({ user, id, chotSoLuongTru, ngayDuKienOn, r
   }
 };
 
-const uploadReport = async ({ user, id, files, chotSoLuongTru, ngayDuKienOn, ip, expectedDraftRevision, expectedProposalSnapshot, signatureAnchorSnapshot, onReportSaved } = {}) => {
+const uploadReport = async ({ user, id, files, chotSoLuongTru, ngayDuKienOn, ip, expectedDraftRevision, expectedProposalSnapshot, expectedResponsiblePhoneHash, signatureAnchorSnapshot, pairedDocuments, onReportSaved } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
   if (![CREATING_STATUS, RE_CREATING_STATUS, UPDATING_STATUS].includes(proposal.status)) {
@@ -593,6 +593,13 @@ const uploadReport = async ({ user, id, files, chotSoLuongTru, ngayDuKienOn, ip,
     ? (models.has('NQ') ? 'NQ_LK' : 'LK')
     : (models.has('NQ') ? 'NQ' : 'TDT');
   const nextPriority = nextModel === 'TDT' ? 1 : 2;
+  if (pairedDocuments && (nextModel !== 'NQ_LK' || models.size !== 2
+    || !Array.isArray(pairedDocuments) || pairedDocuments.length !== 2
+    || new Set(pairedDocuments.map(item => item.model)).size !== 2
+    || new Set(pairedDocuments.map(item => Number(item.fileId))).size !== 2
+    || pairedDocuments.some(item => !['NQ', 'LK'].includes(item.model)))) {
+    throw err('Bộ BCĐX phải gồm đúng một tài liệu NQ và một tài liệu LK', 400);
+  }
   let previousModel;
 
   if ([RE_CREATING_STATUS, UPDATING_STATUS].includes(proposal.status)) {
@@ -631,6 +638,12 @@ const uploadReport = async ({ user, id, files, chotSoLuongTru, ngayDuKienOn, ip,
         || require('./proposalReportGenerationService').snapshotHash(snapshot) !== expectedProposalSnapshot) {
         throw err('Đề xuất đã thay đổi, vui lòng xem lại PDF', 409);
       }
+      if (expectedResponsiblePhoneHash) {
+        const manager = await require('./documentService').resolveManagerPhone(locked[0], connection, true);
+        if (require('./proposalReportGenerationService').phoneHash(manager) !== expectedResponsiblePhoneHash) {
+          throw err('SĐT GĐKV quản lý hoặc vai trò tài khoản đã thay đổi, vui lòng xem lại PDF', 409);
+        }
+      }
       const savedRows = typeof locked[0].chot_so_luong_tru === 'string'
         ? JSON.parse(locked[0].chot_so_luong_tru) : locked[0].chot_so_luong_tru;
       const comparable = (list) => list.map((row) => [
@@ -643,6 +656,33 @@ const uploadReport = async ({ user, id, files, chotSoLuongTru, ngayDuKienOn, ip,
       }
     }
     const lockedCustom = parseCustomData(locked[0].custom_data);
+    if (pairedDocuments) {
+      if (!expectedDraftRevision || lockedCustom.mo_hinh_dau_tu !== 'NQ_LK') {
+        throw err('Mô hình đề xuất đã thay đổi, vui lòng xem lại PDF', 409);
+      }
+      for (const item of pairedDocuments) {
+        const document = documents.find(doc => Number(doc.source_file_id) === Number(item.fileId));
+        if (!document) throw err('Tài liệu BCĐX không khớp bộ đã chọn', 409);
+        const [current] = await connection.query(
+          'SELECT id, is_current, report_model, signed_file_id FROM proposal_report_documents WHERE id=? AND proposal_id=? FOR UPDATE',
+          [document.id, proposal.id]
+        );
+        if (!current.length || (item.retainedDocumentId && (
+          Number(item.retainedDocumentId) !== Number(current[0].id) || !current[0].is_current || current[0].signed_file_id
+          || (current[0].report_model && current[0].report_model !== item.model)
+        ))) throw err('Tài liệu giữ lại đã thay đổi hoặc không phù hợp mô hình', 409);
+        if (item.retainedDocumentId) {
+          await connection.query(
+            "UPDATE proposal_document_recoveries SET status='CONFIRMED', active_document_id=NULL WHERE document_id=? AND status='ACTIVE'",
+            [document.id]
+          );
+        }
+        await connection.query(
+          'UPDATE proposal_report_documents SET report_model=?, signature_anchor_snapshot=COALESCE(?, signature_anchor_snapshot) WHERE id=? AND proposal_id=?',
+          [item.model, item.signatureAnchorSnapshot ? JSON.stringify(item.signatureAnchorSnapshot) : null, document.id, proposal.id]
+        );
+      }
+    }
     previousModel = lockedCustom.mo_hinh_dau_tu || '';
     const nextCustom = {
       ...lockedCustom, [REPORT_FIELD]: canonicalFiles, file_bc_dx_sources: reportFiles,

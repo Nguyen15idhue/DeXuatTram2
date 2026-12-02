@@ -11,6 +11,7 @@ import {
   fileName,
   getDocumentSigners,
   isUnsupportedSigningFile,
+  reportDocumentName,
 } from "../../../../../utils/proposalDocuments";
 import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalSigningDocument from "../../../../../components/admin/ProposalSigningDocument";
@@ -630,7 +631,7 @@ const AdminProposalSignDetailPage = () => {
             >
               {documents.map((document) => (
                 <option key={document.id} value={document.id}>
-                  {fileName(document.source_file || documentFile(document))} ·{" "}
+                  {reportDocumentName(document)} ·{" "}
                   {
                     getDocumentSigners(document, detail.signers).filter(
                       (signer) => signer.status === "SIGNED",

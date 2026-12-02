@@ -1,5 +1,5 @@
 const Docxtemplater = require('docxtemplater');
-const { SYSTEM_DATE_TOKENS } = require('./documentSystemTokens');
+const { SYSTEM_DATE_TOKENS, SYSTEM_OPTIONAL_TOKENS } = require('./documentSystemTokens');
 const documentFormula = require('./documentFormula');
 
 const INPUT_TYPES = ['text', 'textarea', 'number', 'date'];
@@ -66,7 +66,7 @@ const compileDocx = (zip, options = {}) => {
 
 const renderDocument = ({ zip, data, mapping = {}, inputs = {}, numericData = {} }) => {
   const warnings = new Set();
-  const known = new Set([...Object.keys(mapping.tokens || {}), ...Object.keys(SYSTEM_DATE_TOKENS)]);
+  const known = new Set([...Object.keys(mapping.tokens || {}), ...Object.keys(SYSTEM_DATE_TOKENS), ...Object.keys(SYSTEM_OPTIONAL_TOKENS)]);
   const loopKeys = new Set(Object.keys(mapping.loops || {}));
   const configuredLoops = new Set();
   for (const [key, config] of Object.entries(mapping.loops || {})) {

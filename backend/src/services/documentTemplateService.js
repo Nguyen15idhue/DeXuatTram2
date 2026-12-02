@@ -5,7 +5,7 @@ const PizZip = require('pizzip');
 const mammoth = require('mammoth');
 const documentFormula = require('./documentFormula');
 const documentXmlService = require('./documentXmlService');
-const { SYSTEM_DATE_TOKENS } = require('./documentSystemTokens');
+const { SYSTEM_DATE_TOKENS, SYSTEM_OPTIONAL_TOKENS } = require('./documentSystemTokens');
 const { getInputFields, compileDocx } = require('./documentRendering');
 
 const parseJson = (v, fb) => {
@@ -199,6 +199,8 @@ const extractTokens = (xml) => {
   });
   return out;
 };
+exports.hasDocumentToken = (zip, name) => zip.file(/^word\/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml$/)
+  .some(entry => extractTokens(entry.asText()).some(item => item.token === `{${name}}`));
 
 exports.listTokens = async (templateId) => {
   const tpl = await exports.getTemplate(templateId);
@@ -209,6 +211,9 @@ exports.listTokens = async (templateId) => {
     const name = item.token.slice(1, -1);
     return item.kind === 'scalar' && Object.hasOwn(SYSTEM_DATE_TOKENS, name)
       ? { ...item, system_label: SYSTEM_DATE_TOKENS[name] }
+      : item.kind === 'scalar' && Object.hasOwn(SYSTEM_OPTIONAL_TOKENS, name)
+        && !Object.hasOwn(tpl.mapping?.tokens || {}, name)
+        ? { ...item, system_label: SYSTEM_OPTIONAL_TOKENS[name] }
       : item;
   });
 };
@@ -314,7 +319,7 @@ exports.validateMapping = async (templateId, mapping) => {
       opens.forEach((o) => { if (!closes.includes(o)) errors.push(`Loop "{#${o}}" thiếu "{/${o}}"`); });
       closes.forEach((c) => { if (!opens.includes(c)) errors.push(`Loop "{/${c}}" thiếu "{#${c}}"`); });
       found.filter((t) => t.split).forEach((t) => errors.push(`Token "${t.token}" bị split-run (nằm trên nhiều run)`));
-      const boundNames = new Set([...Object.keys(tokens), ...Object.keys(SYSTEM_DATE_TOKENS)]);
+      const boundNames = new Set([...Object.keys(tokens), ...Object.keys(SYSTEM_DATE_TOKENS), ...Object.keys(SYSTEM_OPTIONAL_TOKENS)]);
       for (const [loopKey, cfg] of Object.entries(loops)) {
         boundNames.add(loopKey);
         boundNames.add('stt');

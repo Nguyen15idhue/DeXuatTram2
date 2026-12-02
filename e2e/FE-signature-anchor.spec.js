@@ -13,7 +13,7 @@ test('dò từng tài liệu và giữ vị trí đã chọn khi dò lại', asy
   const files = [101, 102, 103, 104].map(id => ({ id, original_name: `${id}.pdf`, mime_type: 'application/pdf' }));
   const docs = files.map((file, index) => ({
     id: 11 + index, conversion_status: 'READY', signing_file: file, source_file: file, signers: [],
-    has_signature_draft: index === 3
+    has_signature_draft: index === 3, report_model: index === 0 ? 'NQ' : index === 1 ? 'LK' : null
   }));
   const candidates = [
     { id: 7, full_name: 'Signer One', category: 'Người phụ trách' },
@@ -49,6 +49,8 @@ test('dò từng tài liệu và giữ vị trí đã chọn khi dò lại', asy
   await page.getByRole('button', { name: 'Cập nhật lại ô ký' }).click();
   await expect(page.getByRole('button', { name: /Signer One.*trang 1/ })).toBeVisible();
   const select = page.getByLabel('Tài liệu cấu hình ký');
+  await expect(select.locator('option[value="101"]')).toContainText('Nhượng quyền (NQ)');
+  await expect(select.locator('option[value="102"]')).toContainText('Liên kết (LK)');
   await select.selectOption('102');
   await expect(page.getByRole('button', { name: /Signer Two.*trang 1/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Signer One.*trang 1/ })).toHaveCount(0);

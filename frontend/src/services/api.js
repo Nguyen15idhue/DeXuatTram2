@@ -648,12 +648,13 @@ export const proposalReportService = {
   upload(id, data, token) {
     return runProposalTaskMutation(() => api.putWithAuth(`/admin/proposal-reports/${id}`, data || {}, token));
   },
-  generate(id, blob, proof, token, signaturePositions) {
+  generate(id, blob, proof, token, signaturePositions, confirmModelChange = false) {
     return runProposalTaskMutation(async () => {
       const body = new FormData();
       body.append('file', blob, 'BCDX.pdf');
       body.append('proof', proof);
       if (signaturePositions) body.append('signature_positions', JSON.stringify(signaturePositions));
+      if (confirmModelChange) body.append('confirm_model_change', 'true');
       const response = await fetch(`${API_URL}/admin/proposal-reports/${id}/generate`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, body
       });
@@ -661,6 +662,27 @@ export const proposalReportService = {
       const result = await parseJsonSafe(response);
       if (!response.ok || result.success === false) {
         throw new Error(result.message || `Không gửi được BCĐX (HTTP ${response.status})`);
+      }
+      return result;
+    });
+  },
+  generatePair(id, entries, confirmRetained, token) {
+    return runProposalTaskMutation(async () => {
+      const body = new FormData();
+      const metadata = entries.map(({ model, blob, proof, signers, retainedDocumentId }) => {
+        if (blob) body.append(`file_${model}`, blob, `BCDX_${model}.pdf`);
+        return retainedDocumentId
+          ? { model, retained_document_id: retainedDocumentId }
+          : { model, proof, signature_positions: signers };
+      });
+      body.append('documents', JSON.stringify({ entries: metadata, confirm_retained: confirmRetained }));
+      const response = await fetch(`${API_URL}/admin/proposal-reports/${id}/generate-pair`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body
+      });
+      handleUnauthorized(response);
+      const result = await parseJsonSafe(response);
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || `Không gửi được bộ BCĐX (HTTP ${response.status})`);
       }
       return result;
     });

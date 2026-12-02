@@ -15,6 +15,7 @@ import {
   getDocumentSigners,
   isDocumentAwaitingConversion,
   isUnsupportedSigningFile,
+  reportDocumentName,
 } from "../../../../../../utils/proposalDocuments";
 import ProposalDocumentConversionList from "../../../../../../components/admin/ProposalDocumentConversionList";
 import {
@@ -765,11 +766,10 @@ const ProposalSignatureConfigPage = () => {
                   onChange={(event) => switchFile(event.target.value)}
                 >
                   <option value="">-- Chọn file --</option>
-                  {reportFiles.map((file) => (
-                    <option key={file.id} value={file.id}>
-                      {fileName(file)}
-                    </option>
-                  ))}
+                  {reportFiles.map((file) => {
+                    const document = documents.find((item) => Number(documentFile(item)?.id) === Number(file.id));
+                    return <option key={file.id} value={file.id}>{document ? reportDocumentName(document) : fileName(file)}</option>;
+                  })}
                 </select>
               </label>
             </div>
