@@ -60,6 +60,9 @@ const replaceAnchorWithBox = (xml, anchorToken, boxText, boxWidthTwips, boxHeigh
       tblCellMar.appendChild(m);
     }
     tblPr.appendChild(tblCellMar);
+    const tblDescription = doc.createElementNS(W_NS, 'w:tblDescription');
+    tblDescription.setAttribute('w:val', 'tmt-proposal-signature-anchor');
+    tblPr.appendChild(tblDescription);
     tbl.appendChild(tblPr);
 
     const tblGrid = doc.createElementNS(W_NS, 'w:tblGrid');

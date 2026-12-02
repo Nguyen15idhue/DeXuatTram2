@@ -52,6 +52,28 @@ test('signature anchors use the responsible user and preserve explicit signer se
   assert.equal(generation.buildAnchorPlan({}, ['{sign_gdkv}'])[0].field, 'nguoi_phu_trach');
 });
 
+test('initial signature positions allow multiple boxes per eligible signer and reject out-of-bounds pages', () => {
+  const candidates = [{ id: 8, full_name: 'Signer', chuc_vu: 'Manager' }];
+  const positions = generation.normalizeInitialSignaturePositions([{
+    user_id: 8,
+    boxes: [
+      { page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.12, box_height: 0.05 },
+      { page: 3, pos_x: 0.7, pos_y: 0.8, box_width: 0.2, box_height: 0.1 }
+    ]
+  }], candidates, 3);
+  assert.equal(positions[0].boxes.length, 2);
+  assert.equal(positions[0].boxes[1].page, 3);
+  assert.equal(positions[0].signer_title, 'Manager');
+  assert.throws(() => generation.normalizeInitialSignaturePositions([{
+    user_id: 8,
+    boxes: [{ page: 4, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }]
+  }], candidates, 3), /không hợp lệ/);
+  assert.throws(() => generation.normalizeInitialSignaturePositions([
+    { user_id: 8, boxes: [{ page: 1, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }] },
+    { user_id: 8, boxes: [{ page: 1, pos_x: 0, pos_y: 0, box_width: 0.1, box_height: 0.1 }] }
+  ], candidates, 3), /không hợp lệ/);
+});
+
 test('automatic phone token is detected in headers even when split across runs', () => {
   const zip = createDocx('Nội dung');
   zip.file('word/header1.xml', '<w:p><w:r><w:t>{bc_dx_sdt_</w:t></w:r><w:r><w:t>nguoi_phu_trach}</w:t></w:r></w:p>');

@@ -362,7 +362,56 @@ exports.preview = async (input = {}) => {
   }
 };
 
-const validateGeneratedPreview = async ({ proposalId, user, pdfBuffer, proof, signaturePositions } = {}) => {
+const normalizeInitialSignaturePositions = (positions, candidates, pageCount) => {
+  if (!Array.isArray(positions) || positions.length > 50) {
+    throw error('Danh sách cấu hình chữ ký nháy không hợp lệ');
+  }
+  const byUser = new Map(candidates.map((candidate) => [Number(candidate.id), candidate]));
+  const seenUsers = new Set();
+  let totalBoxes = 0;
+  return positions.map((item) => {
+    const userId = Number(item?.user_id);
+    const candidate = byUser.get(userId);
+    if (!candidate || seenUsers.has(userId) || !Array.isArray(item.boxes)
+      || item.boxes.length < 1 || item.boxes.length > 50) {
+      throw error('Người ký hoặc vị trí chữ ký nháy không hợp lệ');
+    }
+    seenUsers.add(userId);
+    totalBoxes += item.boxes.length;
+    if (totalBoxes > 50) throw error('Mỗi BCĐX được cấu hình tối đa 50 vị trí chữ ký nháy');
+    const boxes = item.boxes.map((box, index) => {
+      const page = Number(box?.page);
+      const x = Number(box?.pos_x);
+      const y = Number(box?.pos_y);
+      const width = Number(box?.box_width);
+      const height = Number(box?.box_height);
+      if (!Number.isInteger(page) || page < 1 || page > pageCount
+        || ![x, y, width, height].every(Number.isFinite)
+        || width < 0.02 || height < 0.02 || x < 0 || y < 0
+        || x + width > 1 || y + height > 1) {
+        throw error('Vị trí hoặc kích thước chữ ký nháy không hợp lệ');
+      }
+      return {
+        id: index + 1,
+        page,
+        pos_x: x,
+        pos_y: y,
+        box_width: width,
+        box_height: height
+      };
+    });
+    return {
+      user_id: userId,
+      full_name: candidate.full_name,
+      signer_title: candidate.chuc_vu || candidate.department || null,
+      boxes
+    };
+  });
+};
+
+const validateGeneratedPreview = async ({
+  proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions
+} = {}) => {
   let claims;
   try {
     claims = jwt.verify(proof, proofSecret(), { algorithms: ['HS256'] });
@@ -450,12 +499,22 @@ const validateGeneratedPreview = async ({ proposalId, user, pdfBuffer, proof, si
         anchor_token: source?.anchor_token || null, page, pos_x: x, pos_y: y, box_width: width, box_height: height };
     });
   }
+  if (initialSignaturePositions !== undefined) {
+    const approval = require('./proposalApprovalService');
+    const candidates = await approval.getDocumentSignerCandidates(context.rawProposal, signatureAnchorSnapshot);
+    const pageCount = (await require('pdf-lib').PDFDocument.load(pdfBuffer)).getPageCount();
+    signatureAnchorSnapshot.draft_initial_signers = normalizeInitialSignaturePositions(
+      initialSignaturePositions, candidates, pageCount
+    );
+  }
   return { claims, context, draft, signatureAnchorSnapshot };
 };
 
-exports.generate = async ({ proposalId, user, pdfBuffer, proof, signaturePositions, ip, confirmModelChange } = {}) => {
+exports.generate = async ({
+  proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions, ip, confirmModelChange
+} = {}) => {
   const { claims, context, draft, signatureAnchorSnapshot } = await validateGeneratedPreview({
-    proposalId, user, pdfBuffer, proof, signaturePositions
+    proposalId, user, pdfBuffer, proof, signaturePositions, initialSignaturePositions
   });
   if (context.model === 'NQ_LK') {
     const models = new Set(draft.chot_so_luong_tru.map(row => row.mo_hinh));
@@ -521,7 +580,9 @@ exports.generatePair = async ({ proposalId, user, entries, confirmRetained, ip }
   const verified = [];
   for (const entry of generated) {
     const result = await validateGeneratedPreview({
-      proposalId, user, pdfBuffer: entry.pdfBuffer, proof: entry.proof, signaturePositions: entry.signaturePositions
+      proposalId, user, pdfBuffer: entry.pdfBuffer, proof: entry.proof,
+      signaturePositions: entry.signaturePositions,
+      initialSignaturePositions: entry.initialSignaturePositions
     });
     if (result.context.model !== 'NQ_LK' || result.claims.reportModel !== entry.model) {
       throw error('PDF không khớp mô hình BCĐX', 409);
@@ -620,3 +681,4 @@ exports.generatePair = async ({ proposalId, user, entries, confirmRetained, ip }
 exports.snapshotHash = snapshotHash;
 exports.buildAnchorPlan = buildAnchorPlan;
 exports.buildProposalUrl = buildProposalUrl;
+exports.normalizeInitialSignaturePositions = normalizeInitialSignaturePositions;

@@ -32,7 +32,8 @@ test('signature detail returns the proposal creator name without replacing owner
       assert.match(sql, /u\.full_name AS user_name/);
       return [[proposal]];
     }
-    if (sql.includes('FROM proposal_signature_configs')
+    if (sql.includes('FROM proposal_initial_signature_configs')
+      || sql.includes('FROM proposal_signature_configs')
       || sql.includes('FROM proposal_requests')
       || sql.includes('FROM signatures WHERE user_id')) return [[]];
     throw new Error(`Unexpected query: ${sql}`);

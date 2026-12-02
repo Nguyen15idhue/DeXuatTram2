@@ -155,12 +155,15 @@ const AdminProposalSignDetailPage = () => {
           String(signer.user_id) === String(detail?.my_config?.user_id),
       )
     : detail?.my_config;
+  const activeInitialConfig = activeDocument?.my_initial_config || null;
   const activeFile = activeDocument
     ? documentFile(activeDocument)
     : detail?.report_files?.[0] || null;
   const activeCanSign =
     (activeDocument ? activeDocument.can_sign : detail?.can_sign) &&
     !isUnsupportedSigningFile(activeFile);
+  const activeCanSignInitial = !!activeDocument?.can_sign_initial
+    && !isUnsupportedSigningFile(activeFile);
 
   const handleSign = async () => {
     setSigning(true);
@@ -191,6 +194,32 @@ const AdminProposalSignDetailPage = () => {
       } else {
         setToast({ message, type: "error" });
       }
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const handleSignInitials = async () => {
+    setSigning(true);
+    setToast({ message: "", type: "success" });
+    try {
+      const response = await proposalSignatureService.signInitials(
+        id,
+        token,
+        activeDocument?.id,
+      );
+      if (response && response.success === false) {
+        const message = response?.message || "Không ký nháy được";
+        if (message.includes("chưa tải chữ ký số")) setNoSignature(true);
+        else setToast({ message, type: "error" });
+        return;
+      }
+      setToast({ message: "Đã ký nháy BCĐX", type: "success" });
+      await loadDetail();
+    } catch (err) {
+      const message = err?.message || "Không ký nháy được";
+      if (message.includes("chưa tải chữ ký số")) setNoSignature(true);
+      else setToast({ message, type: "error" });
     } finally {
       setSigning(false);
     }
@@ -698,6 +727,11 @@ const AdminProposalSignDetailPage = () => {
                 </span>
               </>
             )}
+            {activeCanSignInitial && (
+              <span className="badge badge-secondary badge-sm">
+                Bạn được giao ký nháy ({activeInitialConfig?.positions?.length || 0} vị trí)
+              </span>
+            )}
           </div>
         </div>
         <p className="text-xs text-base-content/60">
@@ -731,8 +765,12 @@ const AdminProposalSignDetailPage = () => {
           proposalId={detail.id}
           myConfig={activeConfig}
           signers={activeDocument?.recovery_file ? [] : activeSigners}
+          initialSignatures={activeDocument?.initial_signatures || []}
+          myInitialConfig={activeInitialConfig}
           canSign={activeCanSign}
+          canSignInitial={activeCanSignInitial}
           onSign={handleSign}
+          onSignInitials={handleSignInitials}
           signing={signing}
         />
       </section>
@@ -749,7 +787,7 @@ const AdminProposalSignDetailPage = () => {
         <div className="flex items-center gap-2">
           <FileSignature size={16} className="text-primary" />
           <h2 className="font-semibold text-sm">
-            Người ký ({detail.signer_signed}/{detail.signer_total})
+            Người ký chính ({detail.primary_signer_signed}/{detail.primary_signer_total})
           </h2>
         </div>
         <ul className="space-y-1 text-sm">
@@ -778,6 +816,30 @@ const AdminProposalSignDetailPage = () => {
           ))}
         </ul>
       </section>
+      {detail.initial_signature_total > 0 && (
+        <section className="border rounded-lg bg-base-100 p-4 space-y-2">
+          <div className="flex items-center gap-2">
+            <FileSignature size={16} className="text-secondary" />
+            <h2 className="font-semibold text-sm">
+              Chữ ký nháy ({detail.initial_signature_signed}/{detail.initial_signature_total} người được giao)
+            </h2>
+          </div>
+          <ul className="space-y-1 text-sm">
+            {(activeDocument?.initial_signatures || []).map((initial) => (
+              <li key={initial.id} className="flex items-center justify-between gap-2 border-b last:border-b-0 py-1">
+                <span className="truncate">{initial.full_name} · {initial.positions.length} vị trí</span>
+                <span className="text-xs text-base-content/60 whitespace-nowrap">
+                  {initial.status === "SIGNED"
+                    ? `Đã ký nháy ${formatSignedTime(initial.signed_at)}`
+                    : initial.status === "SKIPPED"
+                      ? "Bỏ qua theo xác nhận SUPER_ADMIN"
+                      : "Chờ ký nháy"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-wrap justify-center gap-2 rounded-full bg-base-100 border shadow-lg px-3 py-2">
         {detail.can_withdraw && (
@@ -800,6 +862,16 @@ const AdminProposalSignDetailPage = () => {
           >
             <Crosshair size={14} />
             Đến vị trí ký của tôi
+          </button>
+        )}
+        {activeCanSignInitial && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm gap-1 rounded-full"
+            onClick={() => handleSignInitials()}
+            disabled={signing || !detail.has_signature}
+          >
+            Ký nháy ({activeInitialConfig?.positions?.length || 0})
           </button>
         )}
         {detail.can_request_rework && (

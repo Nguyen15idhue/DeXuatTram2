@@ -1,5 +1,6 @@
 const pool = require('../utils/db');
 const path = require('path');
+const crypto = require('crypto');
 const dynamicUtils = require('./dynamicUtils');
 const proposalGradingService = require('./proposalGradingService');
 const proposalReportService = require('./proposalReportService');
@@ -24,6 +25,9 @@ const LAYOUT_FIELD = 'ban_ve_layout';
 const UPDATE_INFO_REQUEST_TYPE = 'UPDATE_INFO';
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
+const signatureLayoutVersion = (snapshot) => crypto.createHash('sha256')
+  .update(JSON.stringify(snapshot || {}))
+  .digest('hex');
 const documentIdOf = (document) => Number(document && document.id);
 const documentFileIdOf = (document) => Number(document && document.signing_file && document.signing_file.id);
 const isSignableFile = (file) => {
@@ -417,6 +421,7 @@ exports.getSignatureConfig = async ({ user, id } = {}) => {
   assertApprovalAccess(scope);
   const proposal = await loadProposal(id);
   const documents = await proposalReportDocumentService.listDocuments(proposal.id);
+  const baseCandidates = documents.length ? await getSignerCandidatesForProposal(proposal) : [];
   const [rows] = await pool.query(
     `SELECT s.*, u.full_name, u.role, u.email,
             JSON_UNQUOTE(JSON_EXTRACT(u.custom_data, '$.department')) AS user_department
@@ -456,17 +461,25 @@ exports.getSignatureConfig = async ({ user, id } = {}) => {
     proposal_id: proposal.id,
     status: proposal.status,
     can_withdraw: canWithdraw,
-    documents: documents.map((document) => {
+    documents: await Promise.all(documents.map(async (document) => {
       const current = signers.filter((signer) => Number(signer.document_id) === documentIdOf(document));
       const snapshot = document.signature_anchor_snapshot && parseCustomData(document.signature_anchor_snapshot);
       const draft = proposal.status === REVIEWING_STATUS && Array.isArray(snapshot?.draft_signers)
         ? snapshot.draft_signers : [];
+      const initialDraft = Array.isArray(snapshot?.draft_initial_signers)
+        ? snapshot.draft_initial_signers
+        : [];
       return {
         ...document,
         has_signature_draft: proposal.status === REVIEWING_STATUS && Array.isArray(snapshot?.draft_signers),
-        signers: current.length ? current : draft
+        signers: current.length ? current : draft,
+        initial_signers: initialDraft,
+        initial_signer_candidates: exports.getDocumentSignerCandidates
+          ? await exports.getDocumentSignerCandidates(proposal, snapshot || {}, baseCandidates)
+          : baseCandidates,
+        initial_layout_version: signatureLayoutVersion(snapshot)
       };
-    }),
+    })),
     signers
   };
 };
@@ -640,6 +653,169 @@ exports.getDocumentSignerCandidates = async (proposal, snapshot, candidates) => 
     });
   }
   return result;
+};
+
+exports.updateInitialSignatureLayout = async ({
+  user, id, documentId, fileId, expectedVersion, initialSigners, ip
+} = {}) => {
+  const scope = await proposalReportService.resolveScope(user);
+  assertApprovalAccess(scope);
+  assertApprovalMutation(scope);
+  const proposal = await loadProposal(id);
+  if (proposal.status !== REVIEWING_STATUS) {
+    throw err('Chỉ được chỉnh sửa chữ ký nháy khi đề xuất đang duyệt BCĐX', 409);
+  }
+  const parsedDocumentId = Number(documentId);
+  const parsedFileId = Number(fileId);
+  if (!Number.isInteger(parsedDocumentId) || parsedDocumentId <= 0
+    || !Number.isInteger(parsedFileId) || parsedFileId <= 0
+    || typeof expectedVersion !== 'string' || !/^[a-f0-9]{64}$/i.test(expectedVersion)
+    || !Array.isArray(initialSigners)) {
+    throw err('Thông tin cấu hình chữ ký nháy không hợp lệ', 400);
+  }
+
+  const documents = await proposalReportDocumentService.listDocuments(proposal.id);
+  const document = documents.find((item) => documentIdOf(item) === parsedDocumentId);
+  if (!document || !document.is_current) throw err('Không tìm thấy tài liệu BCĐX hiện hành', 404);
+  if (document.conversion_status !== 'READY'
+    || Number(documentFileIdOf(document)) !== parsedFileId
+    || document.signing_file?.mime_type !== 'application/pdf') {
+    throw err('Tài liệu PDF đã thay đổi hoặc chưa sẵn sàng; vui lòng tải lại trang', 409);
+  }
+
+  const snapshot = document.signature_anchor_snapshot
+    ? parseCustomData(document.signature_anchor_snapshot)
+    : {};
+  if (signatureLayoutVersion(snapshot) !== expectedVersion) {
+    throw err('Cấu hình ký nháy đã được cập nhật ở nơi khác; vui lòng tải lại trang', 409);
+  }
+  const candidates = await exports.getDocumentSignerCandidates(proposal, snapshot);
+  const pdfFile = await require('./fileService').getFilePath(parsedFileId);
+  if (!pdfFile || pdfFile.file?.mime_type !== 'application/pdf') {
+    throw err('Không tìm thấy file PDF ký hiện hành', 404);
+  }
+  let pageCount;
+  try {
+    const bytes = await require('fs/promises').readFile(pdfFile.filePath);
+    pageCount = (await require('pdf-lib').PDFDocument.load(bytes)).getPageCount();
+  } catch (cause) {
+    console.error('[ProposalApproval] Unable to read signing PDF:', cause);
+    throw err('Không đọc được PDF để xác thực vị trí chữ ký nháy', 400);
+  }
+  const normalized = require('./proposalReportGenerationService')
+    .normalizeInitialSignaturePositions(initialSigners, candidates, pageCount);
+
+  const connection = await pool.getConnection();
+  let transactionStarted = false;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [lockedProposals] = await connection.query(
+      'SELECT id, status FROM station_proposals WHERE id = ? FOR UPDATE',
+      [proposal.id]
+    );
+    if (!lockedProposals.length) throw err('Không tìm thấy đề xuất', 404);
+    if (lockedProposals[0].status !== REVIEWING_STATUS) {
+      throw err('Đề xuất đã rời bước duyệt BCĐX; không thể sửa chữ ký nháy', 409);
+    }
+
+    const [lockedDocuments] = await connection.query(
+      `SELECT d.id, d.signing_file_id, d.conversion_status, d.signature_anchor_snapshot,
+              f.mime_type
+         FROM proposal_report_documents d
+         LEFT JOIN files f ON f.id = d.signing_file_id
+        WHERE d.id = ? AND d.proposal_id = ? AND d.is_current = 1
+        FOR UPDATE`,
+      [parsedDocumentId, proposal.id]
+    );
+    const lockedDocument = lockedDocuments[0];
+    if (!lockedDocument
+      || Number(lockedDocument.signing_file_id) !== parsedFileId
+      || lockedDocument.conversion_status !== 'READY'
+      || lockedDocument.mime_type !== 'application/pdf') {
+      throw err('Tài liệu PDF đã thay đổi; vui lòng tải lại trang', 409);
+    }
+    const currentSnapshot = lockedDocument.signature_anchor_snapshot
+      ? parseCustomData(lockedDocument.signature_anchor_snapshot)
+      : {};
+    if (signatureLayoutVersion(currentSnapshot) !== expectedVersion) {
+      throw err('Cấu hình ký nháy đã được cập nhật ở nơi khác; vui lòng tải lại trang', 409);
+    }
+
+    const [primaryConfigs] = await connection.query(
+      `SELECT id FROM proposal_signature_configs
+        WHERE proposal_id = ? AND document_id = ? AND status <> 'CANCELLED' LIMIT 1`,
+      [proposal.id, parsedDocumentId]
+    );
+    const [initialConfigs] = await connection.query(
+      `SELECT id FROM proposal_initial_signature_configs
+        WHERE proposal_id = ? AND document_id = ? AND status <> 'CANCELLED' LIMIT 1`,
+      [proposal.id, parsedDocumentId]
+    );
+    if (primaryConfigs.length || initialConfigs.length) {
+      throw err('Tài liệu đã có cấu hình trình ký; không thể sửa chữ ký nháy', 409);
+    }
+
+    const userIds = normalized.map((signer) => signer.user_id);
+    if (userIds.length) {
+      const [activeUsers] = await connection.query(
+        `SELECT id FROM users WHERE status = 'ACTIVE' AND id IN (${userIds.map(() => '?').join(',')}) FOR UPDATE`,
+        userIds
+      );
+      if (activeUsers.length !== userIds.length) {
+        throw err('Một hoặc nhiều người ký nháy không còn hoạt động', 409);
+      }
+    }
+
+    currentSnapshot.draft_initial_signers = normalized;
+    await connection.query(
+      `UPDATE proposal_report_documents
+          SET signature_anchor_snapshot = ?
+        WHERE id = ? AND proposal_id = ? AND is_current = 1`,
+      [JSON.stringify(currentSnapshot), parsedDocumentId, proposal.id]
+    );
+    await connection.commit();
+    transactionStarted = false;
+  } catch (cause) {
+    if (transactionStarted) await connection.rollback();
+    throw cause;
+  } finally {
+    connection.release();
+  }
+
+  await require('./proposalLifecycle').logActivity({
+    proposalId: proposal.id,
+    action: 'initial_signature_layout_updated',
+    fromStatus: REVIEWING_STATUS,
+    toStatus: REVIEWING_STATUS,
+    actorId: user.id,
+    actorRole: user.role,
+    source: 'user',
+    ip,
+    changedFields: {
+      initial_signature_layout: {
+        label: 'Cấu hình người ký và vị trí ký nháy',
+        old: JSON.stringify((snapshot.draft_initial_signers || []).map((signer) => ({
+          user_id: signer.user_id,
+          boxes: signer.boxes
+        }))),
+        new: JSON.stringify(normalized.map((signer) => ({
+          user_id: signer.user_id,
+          boxes: signer.boxes
+        })))
+      }
+    }
+  });
+
+  return {
+    document_id: parsedDocumentId,
+    file_id: parsedFileId,
+    initial_signers: normalized,
+    initial_layout_version: signatureLayoutVersion({
+      ...snapshot,
+      draft_initial_signers: normalized
+    })
+  };
 };
 
 const inferAnchorUserId = (anchor, candidates = []) => {
@@ -866,16 +1042,48 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
     if (new Set(normalized.map((signer) => signer.user_id)).size !== normalized.length) {
       throw err('Mỗi người chỉ được cấu hình một ô ký trên cùng tài liệu', 400);
     }
-    return { document_id: documentIdOf(document), file_id: canonicalFileId, signers: normalized };
+    const anchorSnapshot = parseCustomData(document.signature_anchor_snapshot);
+    const initialSigners = Array.isArray(anchorSnapshot.draft_initial_signers)
+      ? anchorSnapshot.draft_initial_signers
+      : [];
+    const initialUserIds = initialSigners.map((group) => Number(group.user_id));
+    if (initialSigners.length > 50
+      || new Set(initialUserIds).size !== initialUserIds.length
+      || initialSigners.some((group) => !Number.isInteger(Number(group.user_id))
+        || !Array.isArray(group.boxes) || !group.boxes.length || group.boxes.length > 50
+        || group.boxes.some((box) => {
+          const page = Number(box.page);
+          const x = Number(box.pos_x);
+          const y = Number(box.pos_y);
+          const width = Number(box.box_width);
+          const height = Number(box.box_height);
+          return !Number.isInteger(page) || page < 1
+            || ![x, y, width, height].every(Number.isFinite)
+            || x < 0 || y < 0 || width < 0.02 || height < 0.02
+            || x + width > 1 || y + height > 1;
+        }))) {
+      throw err('Cấu hình chữ ký nháy của tài liệu không hợp lệ', 409);
+    }
+    return {
+      document_id: documentIdOf(document),
+      file_id: canonicalFileId,
+      signers: normalized,
+      initial_signers: initialSigners
+    };
   });
   require('./proposalSignatureService')._internals.validateDocumentSignerSets(normalizedDocuments);
 
-  const signerIds = [...new Set(normalizedDocuments.flatMap((document) => document.signers.map((signer) => signer.user_id)))];
+  const signerIds = [...new Set(normalizedDocuments.flatMap((document) => [
+    ...document.signers.map((signer) => signer.user_id),
+    ...document.initial_signers.map((signer) => Number(signer.user_id))
+  ]))];
   const eligibleIds = new Set((await getSignerCandidatesForProposal(proposal)).map((candidate) => candidate.id));
   if (normalizedDocuments.some((document) => {
     const source = activeDocuments.find((item) => documentIdOf(item) === document.document_id);
     const templateIds = resolveTemplateSignerIds(proposal, source);
-    return document.signers.some((signer) => !eligibleIds.has(signer.user_id) && !templateIds.has(signer.user_id));
+    return [...document.signers.map((signer) => signer.user_id),
+      ...document.initial_signers.map((signer) => Number(signer.user_id))]
+      .some((signerId) => !eligibleIds.has(signerId) && !templateIds.has(signerId));
   })) {
     throw err('Chỉ được chọn người ký thuộc các nhóm được phép', 400);
   }
@@ -900,6 +1108,7 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
   const connection = mutationConnection;
   let transactionStarted = false;
   let previousConfigs = [];
+  let previousInitialConfigs = [];
   try {
     await connection.beginTransaction();
     transactionStarted = true;
@@ -913,7 +1122,7 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
     }
 
     const [lockedDocuments] = await connection.query(
-      `SELECT d.id, d.signing_file_id, d.conversion_status, f.mime_type
+      `SELECT d.id, d.signing_file_id, d.conversion_status, d.signature_anchor_snapshot, f.mime_type
          FROM proposal_report_documents d
          LEFT JOIN files f ON f.id=d.signing_file_id
         WHERE d.proposal_id = ? AND d.is_current = 1
@@ -926,7 +1135,9 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
         const current = lockedDocuments.find((item) => Number(item.id) === document.document_id);
         return !current
           || Number(current.signing_file_id) !== document.file_id
-          || current.conversion_status !== 'READY' || current.mime_type !== 'application/pdf';
+          || current.conversion_status !== 'READY' || current.mime_type !== 'application/pdf'
+          || JSON.stringify(parseCustomData(current.signature_anchor_snapshot).draft_initial_signers || [])
+            !== JSON.stringify(document.initial_signers);
       })) {
       throw err('Tài liệu BCĐX hoặc trạng thái chuyển đổi đã thay đổi; vui lòng tải lại cấu hình', 409);
     }
@@ -939,8 +1150,22 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
       [proposal.id]
     );
     previousConfigs = existingConfigs;
+    const [existingInitialConfigs] = await connection.query(
+      `SELECT id, document_id, user_id, status
+         FROM proposal_initial_signature_configs
+        WHERE proposal_id = ? AND status <> 'CANCELLED'
+        FOR UPDATE`,
+      [proposal.id]
+    );
+    previousInitialConfigs = existingInitialConfigs;
     await connection.query(
       `UPDATE proposal_signature_configs
+          SET status = 'CANCELLED'
+        WHERE proposal_id = ? AND status <> 'CANCELLED'`,
+      [proposal.id]
+    );
+    await connection.query(
+      `UPDATE proposal_initial_signature_configs
           SET status = 'CANCELLED'
         WHERE proposal_id = ? AND status <> 'CANCELLED'`,
       [proposal.id]
@@ -964,6 +1189,21 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
             signer.pos_y,
             signer.box_width,
             signer.box_height,
+            user.id
+          ]
+        );
+      }
+      for (const initialSigner of document.initial_signers) {
+        await connection.query(
+          `INSERT INTO proposal_initial_signature_configs
+            (proposal_id, document_id, file_id, user_id, positions, created_by)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            proposal.id,
+            document.document_id,
+            document.file_id,
+            Number(initialSigner.user_id),
+            JSON.stringify(initialSigner.boxes),
             user.id
           ]
         );
@@ -1000,6 +1240,11 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
         label: 'Tài liệu BCĐX',
         old: [...new Set(previousConfigs.map((s) => Number(s.document_id)).filter(Boolean))].join(', '),
         new: normalizedDocuments.map((document) => document.document_id).join(', ')
+      },
+      initial_signers: {
+        label: 'Người ký nháy',
+        old: [...new Set(previousInitialConfigs.map((item) => Number(item.user_id)))].join(', '),
+        new: normalizedDocuments.flatMap((document) => document.initial_signers.map((item) => Number(item.user_id))).join(', ')
       }
     },
     actorId: user.id,

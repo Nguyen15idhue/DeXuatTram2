@@ -1,6 +1,6 @@
 // backend/src/services/libreOfficeService.js
 // Chuyển file Word (.doc/.docx) sang PDF bằng LibreOffice headless,
-// giữ sát kích thước/cấu hình Word, margin ô table = 0 và giữ đúng cỡ dấu chấm đầu dòng.
+// giữ sát kích thước/cấu hình Word, margin ô table khoảng 4px và giữ đúng cỡ dấu chấm đầu dòng.
 const { execFile } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -13,9 +13,10 @@ const PizZip = require("pizzip");
 const { DOMParser, XMLSerializer } = require("@xmldom/xmldom");
 
 const TIMEOUT_MS = 60000;
-const CONVERSION_VERSION = "writer-pdf-v6";
+const CONVERSION_VERSION = "writer-pdf-v7";
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const TABLE_CELL_MARGIN_DXA = 60;
 const XML_CONTENT_FILES =
   /^word\/(?:document|styles|numbering|header\d+|footer\d+)\.xml$/;
 
@@ -495,13 +496,13 @@ const normalizeBulletSizesInZip = (zip, styleInfo) => {
   }
 };
 
-const setZeroMarginsOnElement = (doc, marginContainerEl) => {
+const setTableCellMargins = (doc, marginContainerEl) => {
   while (marginContainerEl.firstChild) {
     marginContainerEl.removeChild(marginContainerEl.firstChild);
   }
   for (const side of ["top", "left", "bottom", "right"]) {
     const sideEl = doc.createElementNS(W_NS, `w:${side}`);
-    sideEl.setAttribute("w:w", "0");
+    sideEl.setAttribute("w:w", String(TABLE_CELL_MARGIN_DXA));
     sideEl.setAttribute("w:type", "dxa");
     marginContainerEl.appendChild(sideEl);
   }
@@ -516,10 +517,15 @@ const normalizeTableElement = (doc, tblEl) => {
     tblLayout.setAttribute("w:type", "fixed");
   }
 
-  const tblCellMar = ensureDirectChild(doc, tblPr, "tblCellMar");
-  setZeroMarginsOnElement(doc, tblCellMar);
-
   const rows = getDirectChildren(tblEl, "tr");
+  const tblDescription = getDirectChild(tblPr, "tblDescription");
+  if (tblDescription?.getAttribute("w:val") === "tmt-proposal-signature-anchor") {
+    return;
+  }
+
+  const tblCellMar = ensureDirectChild(doc, tblPr, "tblCellMar");
+  setTableCellMargins(doc, tblCellMar);
+
   for (const tr of rows) {
     const cells = getDirectChildren(tr, "tc");
     for (const tc of cells) {
@@ -527,7 +533,7 @@ const normalizeTableElement = (doc, tblEl) => {
       if (tcPr) {
         const tcMar = getDirectChild(tcPr, "tcMar");
         if (tcMar) {
-          setZeroMarginsOnElement(doc, tcMar);
+          setTableCellMargins(doc, tcMar);
         }
       }
     }
@@ -552,7 +558,7 @@ const normalizeTablesInZip = (zip) => {
       const tblPrList = doc.getElementsByTagNameNS(W_NS, "tblPr");
       for (let i = 0; i < tblPrList.length; i += 1) {
         const tblCellMar = ensureDirectChild(doc, tblPrList[i], "tblCellMar");
-        setZeroMarginsOnElement(doc, tblCellMar);
+        setTableCellMargins(doc, tblCellMar);
         modified = true;
       }
     } else {

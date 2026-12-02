@@ -12,6 +12,7 @@ const originals = {
 };
 let proposal;
 let configs;
+let initialConfigs;
 let logs;
 let notices;
 let queries;
@@ -38,9 +39,21 @@ test.before(() => {
     throw new Error(`Unexpected pool query: ${sql}`);
   };
   pool.getConnection = async () => ({
-    beginTransaction: async () => { snapshot = { proposal: { ...proposal }, configs: configs.map((item) => ({ ...item })) }; },
+    beginTransaction: async () => {
+      snapshot = {
+        proposal: { ...proposal },
+        configs: configs.map((item) => ({ ...item })),
+        initialConfigs: initialConfigs.map((item) => ({ ...item }))
+      };
+    },
     commit: async () => { committed++; },
-    rollback: async () => { rolledBack++; proposal = snapshot.proposal; configs = snapshot.configs; logs = []; },
+    rollback: async () => {
+      rolledBack++;
+      proposal = snapshot.proposal;
+      configs = snapshot.configs;
+      initialConfigs = snapshot.initialConfigs;
+      logs = [];
+    },
     release: () => { released++; },
     query: async (sql, params) => {
       queries.push({ sql, params });
@@ -50,6 +63,13 @@ test.before(() => {
       if (sql.includes('UPDATE proposal_signature_configs')) {
         let changed = 0;
         configs.forEach((item) => { if (item.status === 'PENDING') { item.status = 'SIGNED'; changed++; } });
+        return [{ affectedRows: changed }];
+      }
+      if (sql.includes('UPDATE proposal_initial_signature_configs')) {
+        let changed = 0;
+        initialConfigs.forEach((item) => {
+          if (item.status === 'PENDING') { item.status = 'SKIPPED'; changed++; }
+        });
         return [{ affectedRows: changed }];
       }
       if (sql.includes('UPDATE station_proposals')) {
@@ -67,7 +87,7 @@ test.before(() => {
 });
 test.beforeEach(() => {
   proposal = { id: 71, status: 'SIGNATURE_PENDING', signed_file_id: null, signature_completed_at: null };
-  configs = []; logs = []; notices = []; queries = [];
+  configs = []; initialConfigs = []; logs = []; notices = []; queries = [];
   failLog = false; committed = 0; rolledBack = 0; released = 0;
 });
 test.after(() => {
@@ -119,8 +139,10 @@ test('marks pending signers across files complete without impersonating a signat
     { status: 'SIGNED', signature_id: 44, signed_at: 'original' },
     { status: 'CANCELLED', signature_id: null, signed_at: null },
   ];
+  initialConfigs = [{ status: 'PENDING' }, { status: 'SIGNED' }];
   await service.completeSigning({ user: superUser, id: 71, reason: 'Offline approval verified' });
   assert.deepEqual(configs.map((item) => item.status), ['SIGNED', 'SIGNED', 'SIGNED', 'CANCELLED']);
+  assert.deepEqual(initialConfigs.map((item) => item.status), ['SKIPPED', 'SIGNED']);
   assert.equal(configs[0].signature_id, null);
   assert.equal(configs[0].signed_at, null);
   assert.equal(configs[2].signed_at, 'original');
@@ -138,10 +160,12 @@ test('rejects missing proposals, other stages and final approvals', async () => 
 });
 test('audit failure rolls back marker and signer changes', async () => {
   configs = [{ status: 'PENDING' }];
+  initialConfigs = [{ status: 'PENDING' }];
   failLog = true;
   await assert.rejects(service.completeSigning({ user: superUser, id: 71, reason: 'Reason' }), /Audit unavailable/);
   assert.equal(proposal.signature_completed_at, null);
   assert.equal(configs[0].status, 'PENDING');
+  assert.equal(initialConfigs[0].status, 'PENDING');
   assert.equal(committed, 0);
   assert.equal(rolledBack, 1);
   assert.equal(notices.length, 0);

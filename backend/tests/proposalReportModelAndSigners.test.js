@@ -22,6 +22,7 @@ test('review receives preview signer positions without creating an active signat
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('FROM station_proposals')) return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
     if (sql.includes('FROM proposal_signature_configs')) return [[]];
+    if (sql.includes('FROM users')) return [[]];
     throw new Error(`Unexpected SQL: ${sql}`);
   });
   const result = await approval.getSignatureConfig({ user: { id: 1 }, id: 71 });
@@ -30,6 +31,128 @@ test('review receives preview signer positions without creating an active signat
   assert.equal(result.documents[1].has_signature_draft, true);
   assert.deepEqual(result.documents[1].signers, []);
   assert.deepEqual(result.signers, []);
+});
+
+test('initial signature layout rejects stale document versions before reading or saving the PDF', async (t) => {
+  const snapshot = { draft_initial_signers: [] };
+  t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN', isAdmin: true }));
+  t.mock.method(documents, 'listDocuments', async () => [{
+    id: 91,
+    is_current: 1,
+    conversion_status: 'READY',
+    signing_file: { id: 11, mime_type: 'application/pdf' },
+    signature_anchor_snapshot: JSON.stringify(snapshot),
+  }]);
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('FROM station_proposals')) {
+      return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+    }
+    throw new Error(`Unexpected SQL: ${sql}`);
+  });
+
+  await assert.rejects(
+    approval.updateInitialSignatureLayout({
+      user: { id: 1, role: 'SUPER_ADMIN' },
+      id: 71,
+      documentId: 91,
+      fileId: 11,
+      expectedVersion: '0'.repeat(64),
+      initialSigners: [],
+    }),
+    { statusCode: 409 },
+  );
+});
+
+test('Back Office can save an eligible initial signer and validated positions without advancing proposal status', async (t) => {
+  const crypto = require('crypto');
+  const fs = require('fs/promises');
+  const PDFDocument = require('pdf-lib').PDFDocument;
+  const files = require('../src/services/fileService');
+  const snapshot = { anchors: [], draft_initial_signers: [] };
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const pdfBytes = Buffer.from(await pdf.save());
+  const updateCalls = [];
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    query: async (sql, params) => {
+      if (sql.includes('FROM station_proposals')) {
+        return [[{ id: 71, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+      }
+      if (sql.includes('FROM proposal_report_documents')) {
+        return [[{
+          id: 91,
+          signing_file_id: 11,
+          conversion_status: 'READY',
+          signature_anchor_snapshot: snapshot,
+          mime_type: 'application/pdf',
+        }]];
+      }
+      if (sql.includes('FROM proposal_signature_configs')) return [[]];
+      if (sql.includes('FROM proposal_initial_signature_configs')) return [[]];
+      if (sql.includes('FROM users')) return [[{ id: 8 }]];
+      if (sql.includes('UPDATE proposal_report_documents')) {
+        updateCalls.push({ sql, params });
+        return [{ affectedRows: 1 }];
+      }
+      throw new Error(`Unexpected transaction SQL: ${sql}`);
+    },
+  };
+  t.mock.method(reports, 'resolveScope', async () => ({
+    role: 'ADMIN',
+    isAdmin: true,
+    isBackOffice: true,
+  }));
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('FROM station_proposals')) {
+      return [[{ id: 71, user_id: 7, status: 'PROPOSAL_REPORT_REVIEWING' }]];
+    }
+    throw new Error(`Unexpected SQL: ${sql}`);
+  });
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(documents, 'listDocuments', async () => [{
+    id: 91,
+    is_current: 1,
+    conversion_status: 'READY',
+    signing_file: { id: 11, mime_type: 'application/pdf' },
+    signature_anchor_snapshot: snapshot,
+  }]);
+  t.mock.method(approval, 'getDocumentSignerCandidates', async () => [
+    { id: 8, full_name: 'Người ký nháy', chuc_vu: 'GĐKV' },
+  ]);
+  t.mock.method(files, 'getFilePath', async () => ({
+    file: { mime_type: 'application/pdf' },
+    filePath: 'mock.pdf',
+  }));
+  t.mock.method(fs, 'readFile', async () => pdfBytes);
+  t.mock.method(lifecycle, 'logActivity', async () => {});
+
+  const expectedVersion = crypto.createHash('sha256')
+    .update(JSON.stringify(snapshot))
+    .digest('hex');
+  const result = await approval.updateInitialSignatureLayout({
+    user: { id: 5, role: 'ADMIN' },
+    id: 71,
+    documentId: 91,
+    fileId: 11,
+    expectedVersion,
+    initialSigners: [{
+      user_id: 8,
+      boxes: [{ page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.12, box_height: 0.05 }],
+    }],
+  });
+
+  assert.equal(updateCalls.length, 1);
+  assert.equal(updateCalls[0].params[1], 91);
+  assert.deepEqual(JSON.parse(updateCalls[0].params[0]).draft_initial_signers, result.initial_signers);
+  assert.equal(result.initial_signers[0].user_id, 8);
+  assert.equal(result.initial_signers[0].boxes[0].page, 1);
+  assert.equal(result.initial_layout_version, crypto.createHash('sha256')
+    .update(JSON.stringify({ ...snapshot, draft_initial_signers: result.initial_signers }))
+    .digest('hex'));
 });
 
 test('preview signer candidates include active template users and reject inactive template users', async (t) => {

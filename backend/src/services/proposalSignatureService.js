@@ -1,4 +1,5 @@
 const pool = require('../utils/db');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const dynamicUtils = require('./dynamicUtils');
@@ -119,13 +120,20 @@ const err = (message, statusCode) => Object.assign(new Error(message), { statusC
 
 const notificationService = require('./notificationService');
 
-const SIGNER_TOTAL_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status <> 'CANCELLED')";
-const SIGNER_SIGNED_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status = 'SIGNED')";
+const PRIMARY_SIGNER_TOTAL_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status <> 'CANCELLED')";
+const PRIMARY_SIGNER_SIGNED_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status = 'SIGNED')";
+const INITIAL_SIGNER_TOTAL_SQL = "(SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.status <> 'CANCELLED')";
+const INITIAL_SIGNER_SIGNED_SQL = "(SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.status IN ('SIGNED', 'SKIPPED'))";
+const SIGNER_TOTAL_SQL = `(${PRIMARY_SIGNER_TOTAL_SQL} + ${INITIAL_SIGNER_TOTAL_SQL})`;
+const SIGNER_SIGNED_SQL = `(${PRIMARY_SIGNER_SIGNED_SQL} + ${INITIAL_SIGNER_SIGNED_SQL})`;
 const SIGNING_COMPLETE_SQL = `(p.signature_completed_at IS NOT NULL OR (${SIGNER_TOTAL_SQL} > 0 AND ${SIGNER_SIGNED_SQL} = ${SIGNER_TOTAL_SQL}))`;
-const MY_CONFIG_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status <> 'CANCELLED')";
-const MY_PENDING_CONFIG_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'PENDING')";
-const MY_SIGNED_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'SIGNED')";
-const MY_COMPLETED_SQL = `(${MY_SIGNED_SQL} > 0 AND ${MY_PENDING_CONFIG_SQL} = 0)`;
+const MY_CONFIG_SQL = `((SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status <> 'CANCELLED')
+  + (SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.user_id = ? AND i.status <> 'CANCELLED'))`;
+const MY_PENDING_CONFIG_SQL = `((SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'PENDING')
+  + (SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.user_id = ? AND i.status = 'PENDING'))`;
+const MY_SIGNED_SQL = `((SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'SIGNED')
+  + (SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.user_id = ? AND i.status IN ('SIGNED', 'SKIPPED')))`;
+const MY_COMPLETED_SQL = `(${MY_CONFIG_SQL} > 0 AND ${MY_PENDING_CONFIG_SQL} = 0)`;
 const CHAIRMAN_PENDING_SQL = `(p.status = 'SIGNATURE_PENDING' AND ${SIGNING_COMPLETE_SQL} AND p.signed_file_id IS NULL)`;
 const CHAIRMAN_COMPLETED_SQL = "(p.status = 'APPROVED' AND p.signed_file_id IS NOT NULL)";
 const CHAIRMAN_VISIBLE_SQL = `(${CHAIRMAN_PENDING_SQL} OR ${CHAIRMAN_COMPLETED_SQL})`;
@@ -162,7 +170,7 @@ const computeSignStatus = (row) => {
 const mapSignatureRow = (row) => {
   const custom = parseCustomData(row.custom_data);
   const signStatus = computeSignStatus(row);
-  const signatureConfigConflict = Number(row.signer_distinct_total || 0) !== Number(row.signer_total || 0);
+  const signatureConfigConflict = Number(row.signer_distinct_total || 0) !== Number(row.primary_signer_total || 0);
   return {
     ...row,
     custom_data: custom,
@@ -211,25 +219,25 @@ exports.listProposals = async ({
   if (safeTab === 'all') {
     if (!scope.isManager) {
       where.push(`(${MY_CONFIG_SQL} > 0${scope.isFinance ? ` OR ${CHAIRMAN_VISIBLE_SQL}` : ''})`);
-      params.push(scope.userId);
+      params.push(scope.userId, scope.userId);
     }
   } else if (safeTab === 'pending') {
     const uploadTask = canHandleChairman
       ? ` OR ${CHAIRMAN_PENDING_SQL}`
       : '';
     where.push(`(${MY_PENDING_CONFIG_SQL} > 0${uploadTask})`);
-    params.push(scope.userId);
+    params.push(scope.userId, scope.userId);
   } else if (safeTab === 'chairman') {
     if (scope.canHandleChairman && scope.role !== 'SUPER_ADMIN') {
       where.push('1=0');
     } else if (scope.role !== 'SUPER_ADMIN') {
       where.push(`${MY_CONFIG_SQL} > 0`);
-      params.push(scope.userId);
+      params.push(scope.userId, scope.userId);
     }
     where.push(CHAIRMAN_PENDING_SQL);
   } else if (safeTab === 'completed') {
     where.push(`(${MY_COMPLETED_SQL}${canHandleChairman ? ` OR ${CHAIRMAN_COMPLETED_SQL}` : ''})`);
-    params.push(scope.userId, scope.userId);
+    params.push(scope.userId, scope.userId, scope.userId, scope.userId);
   }
 
   if (search) {
@@ -246,10 +254,10 @@ exports.listProposals = async ({
   for (const status of values(myStatus)) {
     if (status === 'my_pending') {
       myConditions.push(`${MY_PENDING_CONFIG_SQL} > 0`);
-      params.push(scope.userId);
+      params.push(scope.userId, scope.userId);
     } else if (status === 'my_signed') {
       myConditions.push(MY_COMPLETED_SQL);
-      params.push(scope.userId, scope.userId);
+      params.push(scope.userId, scope.userId, scope.userId, scope.userId);
     }
   }
   if (myConditions.length) where.push(`(${myConditions.join(' OR ')})`);
@@ -275,6 +283,7 @@ exports.listProposals = async ({
             JSON_UNQUOTE(JSON_EXTRACT(u.custom_data, '$.department')) AS owner_department,
             u.parent_id AS manager_user_id, manager.full_name AS manager_name,
             p.signed_file_id,
+            ${PRIMARY_SIGNER_TOTAL_SQL} AS primary_signer_total,
             ${SIGNER_TOTAL_SQL} AS signer_total,
             ${SIGNER_SIGNED_SQL} AS signer_signed,
             (SELECT COUNT(DISTINCT CONCAT(
@@ -282,19 +291,21 @@ exports.listProposals = async ({
                ':', s.user_id
              )) FROM proposal_signature_configs s
               WHERE s.proposal_id = p.id AND s.status <> 'CANCELLED') AS signer_distinct_total,
-            (SELECT COUNT(*) FROM proposal_signature_configs s
-              WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status <> 'CANCELLED') AS my_config_count,
-            (SELECT COUNT(*) FROM proposal_signature_configs s
-              WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'PENDING') AS my_pending_count,
-            (SELECT COUNT(*) FROM proposal_signature_configs s
-              WHERE s.proposal_id = p.id AND s.user_id = ? AND s.status = 'SIGNED') AS my_signed_count
+            ${MY_CONFIG_SQL} AS my_config_count,
+            ${MY_PENDING_CONFIG_SQL} AS my_pending_count,
+            ${MY_SIGNED_SQL} AS my_signed_count
      FROM station_proposals p
      LEFT JOIN users u ON u.id = p.user_id
      LEFT JOIN users manager ON manager.id = u.parent_id
      ${whereClause}
      ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`,
-    [scope.userId, scope.userId, scope.userId, ...params, safeLimit, offset]
+    [
+      scope.userId, scope.userId,
+      scope.userId, scope.userId,
+      scope.userId, scope.userId,
+      ...params, safeLimit, offset
+    ]
   );
 
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
@@ -373,6 +384,45 @@ const loadConfigs = async (proposalId) => {
   }));
 };
 
+const loadInitialConfigs = async (proposalId) => {
+  const [rows] = await pool.query(
+    `SELECT i.id, i.proposal_id, i.document_id, i.file_id, i.user_id, i.positions, i.status,
+            i.signed_at, i.signature_id, i.signature_url, i.created_by,
+            u.full_name, u.email, u.role
+       FROM proposal_initial_signature_configs i
+       LEFT JOIN users u ON u.id = i.user_id
+      WHERE i.proposal_id = ? AND i.status <> 'CANCELLED'
+      ORDER BY i.document_id ASC, i.id ASC`,
+    [proposalId]
+  );
+  return rows.map((row) => {
+    let positions = row.positions;
+    if (typeof positions === 'string') {
+      try {
+        positions = JSON.parse(positions);
+      } catch {
+        positions = [];
+      }
+    }
+    return {
+      id: Number(row.id),
+      proposal_id: Number(row.proposal_id),
+      document_id: Number(row.document_id),
+      file_id: Number(row.file_id),
+      user_id: Number(row.user_id),
+      positions: Array.isArray(positions) ? positions : [],
+      status: row.status,
+      signed_at: row.signed_at,
+      signature_id: row.signature_id ? Number(row.signature_id) : null,
+      signature_url: row.signature_url || null,
+      created_by: row.created_by ? Number(row.created_by) : null,
+      full_name: row.full_name,
+      email: row.email,
+      role: row.role
+    };
+  });
+};
+
 const loadRevisionRequests = async (proposalId) => {
   const [rows] = await pool.query(
     `SELECT r.id, r.request_type, r.description, r.status, r.round_no, r.note, r.target_user_id,
@@ -390,6 +440,7 @@ const loadRevisionRequests = async (proposalId) => {
 
 const buildDetail = async (proposal, scope) => {
   const configs = await loadConfigs(proposal.id);
+  const initialConfigs = await loadInitialConfigs(proposal.id);
   const documents = await getSigningDocuments(proposal.id);
   const legacyDocument = documents.length === 1 ? documents[0] : null;
   const mappedConfigs = configs.map((config) => {
@@ -404,15 +455,24 @@ const buildDetail = async (proposal, scope) => {
   });
   const byDocument = documents.map((document) => {
     const documentConfigs = mappedConfigs.filter((config) => Number(config.document_id) === documentIdOf(document));
+    const documentInitialConfigs = initialConfigs.filter((config) => Number(config.document_id) === documentIdOf(document));
     const myConfig = documentConfigs.find((config) => Number(config.user_id) === Number(scope.userId)) || null;
+    const myInitialConfig = documentInitialConfigs.find((config) => Number(config.user_id) === Number(scope.userId)) || null;
     const hasDuplicateSigner = new Set(documentConfigs.map((config) => Number(config.user_id))).size !== documentConfigs.length;
+    const allConfigured = documentConfigs.length + documentInitialConfigs.length > 0;
+    const allSigned = [...documentConfigs, ...documentInitialConfigs]
+      .every((config) => config.status === 'SIGNED' || config.status === 'SKIPPED');
     return {
       ...document,
       signers: documentConfigs,
-      has_config: documentConfigs.length > 0,
-      has_signed: !!document.signed_file_id || !!proposal.signature_completed_at || (documentConfigs.length > 0 && documentConfigs.every((config) => config.status === 'SIGNED')),
+      initial_signatures: documentInitialConfigs,
+      has_config: allConfigured,
+      has_signed: !!document.signed_file_id || !!proposal.signature_completed_at || (allConfigured && allSigned),
       my_config: myConfig,
-      can_sign: proposal.status === SIGNATURE_PENDING && !hasDuplicateSigner && !!myConfig && myConfig.status === 'PENDING'
+      my_initial_config: myInitialConfig,
+      can_sign: proposal.status === SIGNATURE_PENDING && !hasDuplicateSigner && !!myConfig && myConfig.status === 'PENDING',
+      can_sign_initial: proposal.status === SIGNATURE_PENDING
+        && !!myInitialConfig && myInitialConfig.status === 'PENDING'
     };
   });
   const signatureConfigConflict = byDocument.some((document) => (
@@ -424,6 +484,7 @@ const buildDetail = async (proposal, scope) => {
   const layoutFiles = toFileSummaries(custom['ban_ve_layout']);
   const revisionRequests = await loadRevisionRequests(proposal.id);
   const myConfigs = mappedConfigs.filter((config) => Number(config.user_id) === Number(scope.userId));
+  const myInitialConfigs = initialConfigs.filter((config) => Number(config.user_id) === Number(scope.userId));
   const myConfig = myConfigs.find((config) => config.status === 'PENDING') || myConfigs[0] || null;
   const [signatureRows] = await pool.query(
     'SELECT id, file_url FROM signatures WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
@@ -462,19 +523,30 @@ const buildDetail = async (proposal, scope) => {
     documents: byDocument,
     revision_requests: revisionRequests,
     signers: mappedConfigs,
+    initial_signatures: initialConfigs,
     signature_config_conflict: signatureConfigConflict,
     configured_file_ids: fileIds,
-    signer_total: mappedConfigs.length,
-    signer_signed: mappedConfigs.filter((config) => config.status === 'SIGNED').length,
+    signer_total: mappedConfigs.length + initialConfigs.length,
+    signer_signed: mappedConfigs.filter((config) => config.status === 'SIGNED').length
+      + initialConfigs.filter((config) => config.status === 'SIGNED' || config.status === 'SKIPPED').length,
+    primary_signer_total: mappedConfigs.length,
+    primary_signer_signed: mappedConfigs.filter((config) => config.status === 'SIGNED').length,
+    initial_signature_total: initialConfigs.length,
+    initial_signature_signed: initialConfigs.filter((config) => config.status === 'SIGNED' || config.status === 'SKIPPED').length,
     sign_status: proposal.signed_file_id
       ? SIGN_STATUS.CEO_SIGNED
-      : (proposal.signature_completed_at || (mappedConfigs.length > 0 && mappedConfigs.every((config) => config.status === 'SIGNED'))
+      : (proposal.signature_completed_at
+        || (mappedConfigs.length + initialConfigs.length > 0
+          && mappedConfigs.every((config) => config.status === 'SIGNED')
+          && initialConfigs.every((config) => config.status === 'SIGNED' || config.status === 'SKIPPED'))
         ? SIGN_STATUS.DONE
-        : (mappedConfigs.some((config) => config.status === 'SIGNED') ? SIGN_STATUS.DOING : SIGN_STATUS.PENDING)),
-    can_sign: !signatureConfigConflict && byDocument.some((document) => document.can_sign),
+        : (mappedConfigs.some((config) => config.status === 'SIGNED')
+          || initialConfigs.some((config) => config.status === 'SIGNED') ? SIGN_STATUS.DOING : SIGN_STATUS.PENDING)),
+    can_sign: !signatureConfigConflict && byDocument.some((document) => document.can_sign || document.can_sign_initial),
     has_signature: hasSignature,
     signature_url: hasSignature ? (signatureRows[0].file_url || null) : null,
     is_my_signed: myConfigs.some((config) => config.status === 'SIGNED'),
+    is_my_initial: myInitialConfigs.length > 0,
     my_config: myConfig || null
   };
 };
@@ -488,13 +560,14 @@ exports.getDetail = async ({ user, id } = {}) => {
   }
   const detail = await buildDetail(proposal, scope);
   const financeCanView = scope.canHandleChairman && await exports.canReadChairmanProposal({ user, id: proposal.id });
-  const canView = scope.isManager || !!detail.can_sign || !!detail.is_my_signed
+  const canView = scope.isManager || !!detail.can_sign || !!detail.is_my_signed || !!detail.is_my_initial
     || Number(proposal.user_id) === Number(scope.userId) || financeCanView;
   if (!canView) throw err('Bạn không có quyền xem hồ sơ trình ký này', 403);
   let visibleDetail = detail;
   if (!scope.isManager && !financeCanView && Number(proposal.user_id) !== Number(scope.userId)) {
     const visibleDocuments = detail.documents.filter((document) => (
       document.signers.some((config) => Number(config.user_id) === Number(scope.userId))
+      || document.initial_signatures.some((config) => Number(config.user_id) === Number(scope.userId))
     ));
     if (visibleDocuments.length === 0) throw err('Bạn không được phân công ký tài liệu này', 403);
     const visibleDocumentIds = new Set(visibleDocuments.map((document) => documentIdOf(document)));
@@ -502,16 +575,24 @@ exports.getDetail = async ({ user, id } = {}) => {
       document.source_file_id, document.pdf_file_id, document.signing_file_id, document.signed_file_id
     ].map(Number).filter(Boolean)));
     const visibleSigners = detail.signers.filter((config) => visibleDocumentIds.has(Number(config.document_id)));
+    const visibleInitials = detail.initial_signatures.filter((config) => visibleDocumentIds.has(Number(config.document_id)));
     visibleDetail = {
       ...detail,
       documents: visibleDocuments,
       signers: visibleSigners,
+      initial_signatures: visibleInitials,
       report_files: detail.report_files.filter((file) => visibleFileIds.has(Number(file.id))),
       configured_file_ids: configuredFileIds(visibleSigners),
-      signer_total: visibleSigners.length,
-      signer_signed: visibleSigners.filter((config) => config.status === 'SIGNED').length,
-      can_sign: visibleDocuments.some((document) => document.can_sign),
+      signer_total: visibleSigners.length + visibleInitials.length,
+      signer_signed: visibleSigners.filter((config) => config.status === 'SIGNED').length
+        + visibleInitials.filter((config) => config.status === 'SIGNED' || config.status === 'SKIPPED').length,
+      primary_signer_total: visibleSigners.length,
+      primary_signer_signed: visibleSigners.filter((config) => config.status === 'SIGNED').length,
+      initial_signature_total: visibleInitials.length,
+      initial_signature_signed: visibleInitials.filter((config) => config.status === 'SIGNED' || config.status === 'SKIPPED').length,
+      can_sign: visibleDocuments.some((document) => document.can_sign || document.can_sign_initial),
       is_my_signed: visibleSigners.some((config) => Number(config.user_id) === Number(scope.userId) && config.status === 'SIGNED'),
+      is_my_initial: visibleInitials.some((config) => Number(config.user_id) === Number(scope.userId)),
       my_config: visibleSigners.find((config) => Number(config.user_id) === Number(scope.userId)) || null
     };
   }
@@ -581,20 +662,42 @@ const chairmanUserIds = async () => {
   return rows
     .filter((row) => row.role === 'SUPER_ADMIN'
       || (['ADMIN', 'SALES'].includes(row.role)
-        && (proposalReportService.isFinanceDepartment(parseCustomData(row.custom_data).department)
-          || proposalReportService.isBackOffice(parseCustomData(row.custom_data).department))))
+        && proposalReportService.isFinanceDepartment(parseCustomData(row.custom_data).department)))
     .map((row) => Number(row.id));
 };
 
 const notifyBackOfficeAndSigners = async ({ proposal, actorId, message, type = SIGNATURE_PENDING }) => {
   const configs = await loadConfigs(proposal.id);
-  const pendingSignerIds = configs
+  const initialConfigs = await loadInitialConfigs(proposal.id);
+  const pendingSignerIds = [...configs, ...initialConfigs]
     .filter((config) => config.status !== 'SIGNED' && config.status !== 'CANCELLED')
+    .filter((config) => config.status !== 'SKIPPED')
     .map((config) => Number(config.user_id));
   await notifyRecipients(pendingSignerIds, {
     type,
     title: 'Đề xuất đang trình ký',
     message,
+    entityId: proposal.id,
+    actorId
+  });
+};
+
+const notifyChairmanIfReady = async ({ proposal, actorId }) => {
+  const [rows] = await pool.query(
+    `SELECT
+       (SELECT COUNT(*) FROM proposal_signature_configs WHERE proposal_id = ? AND status <> 'CANCELLED')
+       + (SELECT COUNT(*) FROM proposal_initial_signature_configs WHERE proposal_id = ? AND status <> 'CANCELLED') AS total,
+       (SELECT COUNT(*) FROM proposal_signature_configs WHERE proposal_id = ? AND status = 'PENDING')
+       + (SELECT COUNT(*) FROM proposal_initial_signature_configs WHERE proposal_id = ? AND status = 'PENDING') AS pending`,
+    [proposal.id, proposal.id, proposal.id, proposal.id]
+  );
+  if (!Number(rows[0]?.total) || Number(rows[0]?.pending)) return;
+  const code = notificationService.proposalCode(proposal.custom_data, proposal.id);
+  const actorName = (await notificationService.getUserName(actorId)) || 'Hệ thống';
+  await notifyRecipients((await chairmanUserIds()), {
+    type: SIGN_STATUS.DONE,
+    title: 'Đã đủ chữ ký — trình chủ tịch',
+    message: `${code} đã đủ chữ ký (${actorName}). Back Office và Phòng Tài chính và Kế toán vui lòng xuất file và trình chủ tịch ký phê duyệt.`,
     entityId: proposal.id,
     actorId
   });
@@ -699,26 +802,97 @@ const sign = async ({ user, id, documentId, fileId, ip, mutationConnection } = {
   });
   await notifyBackOfficeAndSigners({ proposal, actorId: user.id, message });
 
-  const finalConfigs = await loadConfigs(proposal.id);
-  const finalDocuments = await getSigningDocuments(proposal.id);
-  const allDocumentsSigned = finalDocuments.length > 0 && finalDocuments.every((document) => {
-    const documentConfigs = finalConfigs.filter((item) => (item.document_id
-      ? item.document_id === documentIdOf(document)
-      : Number(item.file_id) === signingFileIdOf(document)));
-    return documentConfigs.length > 0 && documentConfigs.every((item) => item.status === 'SIGNED');
-  });
-  if (allDocumentsSigned) {
-    const code = notificationService.proposalCode(proposal.custom_data, proposal.id);
-    const actorName = (await notificationService.getUserName(user.id)) || 'Hệ thống';
-    await notifyRecipients((await chairmanUserIds()), {
-      type: SIGN_STATUS.DONE,
-      title: 'Đã đủ chữ ký — trình chủ tịch',
-      message: `${code} đã đủ chữ ký (${actorName}). Back Office và Phòng Tài chính và Kế toán vui lòng xuất file và trình chủ tịch ký phê duyệt.`,
-      entityId: proposal.id,
-      actorId: user.id
-    });
+  await notifyChairmanIfReady({ proposal, actorId: user.id });
+
+  const updated = await loadProposal(id);
+  return buildDetail(updated, scope);
+};
+
+const signInitials = async ({ user, id, documentId, ip, mutationConnection } = {}) => {
+  const scope = await resolveScope(user);
+  const proposal = await loadProposal(id);
+  if (proposal.status !== SIGNATURE_PENDING) {
+    throw err('Đề xuất không ở trạng thái trình ký', 400);
+  }
+  const documents = await getSigningDocuments(proposal.id);
+  const document = documents.find((item) => documentIdOf(item) === Number(documentId));
+  if (!document) throw err('Không tìm thấy tài liệu BCĐX', 404);
+  if (!isDocumentReadyForSignature(document) || document.signing_file?.mime_type !== 'application/pdf') {
+    throw err('Chữ ký nháy chỉ hỗ trợ tài liệu PDF đã chuyển đổi', 400);
   }
 
+  const connection = mutationConnection;
+  let transactionStarted = false;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+    await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [scope.userId]);
+    const [signatureRows] = await connection.query(
+      'SELECT id, file_url FROM signatures WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
+      [scope.userId]
+    );
+    if (!signatureRows.length) throw err('Bạn chưa tải chữ ký số trong hồ sơ cá nhân', 400);
+    const signature = signatureRows[0];
+    const image = await signedDocumentService.validateSignature(signature.id);
+    if (image.bytes.length > 16 * 1024 * 1024 - 1) {
+      throw err('Ảnh chữ ký nháy vượt quá dung lượng lưu trữ cho phép', 400);
+    }
+    const [lockedProposals] = await connection.query(
+      'SELECT status FROM station_proposals WHERE id = ? FOR UPDATE',
+      [proposal.id]
+    );
+    if (!lockedProposals.length) throw err('Không tìm thấy đề xuất', 404);
+    if (lockedProposals[0].status !== SIGNATURE_PENDING) {
+      throw err('Đề xuất không ở trạng thái trình ký', 409);
+    }
+    const [updateResult] = await connection.query(
+      `UPDATE proposal_initial_signature_configs
+          SET status = 'SIGNED', signed_at = NOW(), signature_id = ?, signature_url = ?,
+              image_data = ?, image_sha256 = ?
+        WHERE proposal_id = ? AND document_id = ? AND file_id = ? AND user_id = ? AND status = 'PENDING'`,
+      [
+        signature.id,
+        signature.file_url || null,
+        image.bytes,
+        crypto.createHash('sha256').update(image.bytes).digest('hex'),
+        proposal.id,
+        documentIdOf(document),
+        signingFileIdOf(document),
+        scope.userId
+      ]
+    );
+    if (!updateResult.affectedRows) throw err('Bạn không có chữ ký nháy đang chờ trên tài liệu này', 403);
+    await connection.commit();
+    transactionStarted = false;
+  } catch (error) {
+    if (transactionStarted) await connection.rollback();
+    throw error;
+  }
+
+  await require('./proposalLifecycle').logActivity({
+    proposalId: proposal.id,
+    action: 'initial_signature_signed',
+    fromStatus: proposal.status,
+    toStatus: proposal.status,
+    changedFields: {
+      initial_signature: {
+        label: 'Chữ ký nháy',
+        old: 'Chờ ký',
+        new: `${scope.userId} · ${Number(image.bytes.length)} bytes`
+      }
+    },
+    actorId: user.id,
+    actorRole: user.role,
+    source: 'user',
+    ip
+  });
+  const message = await buildMessage(proposal, user.id, {
+    status: SIGNATURE_PENDING,
+    actionLabel: 'Người ký nháy',
+    reason: 'Đã ký nháy BCĐX'
+  });
+  await notifyBackOfficeAndSigners({ proposal, actorId: user.id, message });
+  await notifyChairmanIfReady({ proposal, actorId: user.id });
   const updated = await loadProposal(id);
   return buildDetail(updated, scope);
 };
@@ -852,12 +1026,16 @@ const uploadSignedFile = async ({ user, id, files, documents: uploadedDocuments,
   const activeDocuments = await getSigningDocuments(proposal.id);
   if (activeDocuments.length === 0) throw err('Đề xuất chưa có tài liệu BCĐX hiện hành', 400);
   const configs = await loadConfigs(proposal.id);
+  const initialConfigs = await loadInitialConfigs(proposal.id);
   const docConfigs = activeDocuments.map((document) => configs.filter((config) => (
     config.document_id
       ? config.document_id === documentIdOf(document)
       : Number(config.file_id) === signingFileIdOf(document)
   )));
-  if (!proposal.signature_completed_at && docConfigs.some((items) => items.length === 0 || items.some((config) => config.status !== 'SIGNED'))) {
+  if (!proposal.signature_completed_at && (
+    docConfigs.some((items) => items.length === 0 || items.some((config) => config.status !== 'SIGNED'))
+    || initialConfigs.some((config) => config.status !== 'SIGNED' && config.status !== 'SKIPPED')
+  )) {
     throw err('Chưa đủ chữ ký trên toàn bộ tài liệu BCĐX', 400);
   }
 
@@ -941,6 +1119,9 @@ const uploadSignedFile = async ({ user, id, files, documents: uploadedDocuments,
 exports.sign = (args = {}) => withSignatureMutationLock(args.id, (mutationConnection) => (
   sign({ ...args, mutationConnection })
 ));
+exports.signInitials = (args = {}) => withSignatureMutationLock(args.id, (mutationConnection) => (
+  signInitials({ ...args, mutationConnection })
+));
 exports.completeSigning = async ({ user, id, reason, ip } = {}) => {
   if (user?.role !== 'SUPER_ADMIN') throw err('Chỉ SUPER_ADMIN được xác nhận hoàn tất ký', 403);
   const proposalId = Number(id);
@@ -963,6 +1144,10 @@ exports.completeSigning = async ({ user, id, reason, ip } = {}) => {
         "UPDATE proposal_signature_configs SET status = 'SIGNED' WHERE proposal_id = ? AND status = 'PENDING'",
         [proposalId]
       );
+      const [skippedInitials] = await connection.query(
+        "UPDATE proposal_initial_signature_configs SET status = 'SKIPPED' WHERE proposal_id = ? AND status = 'PENDING'",
+        [proposalId]
+      );
       await connection.query('UPDATE station_proposals SET signature_completed_at = NOW(), updated_at = NOW() WHERE id = ?', [proposalId]);
       await require('./proposalLifecycle').logActivity({
         proposalId, action: 'signature_manually_completed', fromStatus: SIGNATURE_PENDING, toStatus: SIGNATURE_PENDING,
@@ -970,6 +1155,7 @@ exports.completeSigning = async ({ user, id, reason, ip } = {}) => {
         changedFields: {
           sign_status: { label: 'Trạng thái ký duyệt', old: 'Chưa hoàn tất', new: SIGN_STATUS.DONE },
           completed_signers: { label: 'Số ô ký được xác nhận thay', old: 0, new: updated.affectedRows },
+          skipped_initial_signatures: { label: 'Nhóm chữ ký nháy được bỏ qua', old: 0, new: skippedInitials.affectedRows },
         },
       });
       await connection.commit();
@@ -1073,9 +1259,32 @@ exports.getSignedDocument = async ({ user, id, documentId, all = false, ip } = {
     if (document.signed_file_id || document.recovery_file_id) {
       return signedDocumentService.build({ signedFileId: fileId, signers: [] });
     }
+    const [initialRows] = await pool.query(
+      `SELECT positions, image_data, image_sha256
+         FROM proposal_initial_signature_configs
+        WHERE proposal_id = ? AND document_id = ? AND status = 'SIGNED'
+          AND image_data IS NOT NULL AND image_sha256 IS NOT NULL`,
+      [proposal.id, documentIdOf(document)]
+    );
+    const initials = initialRows.map((row) => {
+      let positions = row.positions;
+      if (typeof positions === 'string') {
+        try {
+          positions = JSON.parse(positions);
+        } catch {
+          positions = [];
+        }
+      }
+      return {
+        positions: Array.isArray(positions) ? positions : [],
+        image_data: row.image_data,
+        image_sha256: row.image_sha256
+      };
+    });
     return signedDocumentService.build({
       reportFileId: fileId,
-      signers: documentSigners.filter((signer) => signer.status === 'SIGNED' && signer.signature_id)
+      signers: documentSigners.filter((signer) => signer.status === 'SIGNED' && signer.signature_id),
+      initials
     });
   };
 
@@ -1109,4 +1318,22 @@ exports.getSignatureImage = async ({ user, id, configId } = {}) => {
       && Number(item.document_id) === Number(config.document_id));
   if (!canView) throw err('Bạn không có quyền xem chữ ký này', 403);
   return signedDocumentService.readSignature(config);
+};
+
+exports.getInitialSignatureImage = async ({ user, id, configId } = {}) => {
+  const detail = await exports.getDetail({ user, id });
+  const config = (detail.initial_signatures || []).find((item) =>
+    Number(item.id) === Number(configId) && item.status === 'SIGNED'
+  );
+  if (!config) throw err('Không tìm thấy ảnh chữ ký nháy đã ký', 404);
+  const [rows] = await pool.query(
+    `SELECT image_data, image_sha256 FROM proposal_initial_signature_configs
+      WHERE id = ? AND proposal_id = ? AND status = 'SIGNED' LIMIT 1`,
+    [config.id, id]
+  );
+  if (!rows.length || !Buffer.isBuffer(rows[0].image_data)
+    || crypto.createHash('sha256').update(rows[0].image_data).digest('hex') !== rows[0].image_sha256) {
+    throw err('Không tìm thấy ảnh chữ ký nháy đã ký', 404);
+  }
+  return rows[0].image_data;
 };

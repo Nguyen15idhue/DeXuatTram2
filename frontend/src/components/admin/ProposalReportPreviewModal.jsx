@@ -35,8 +35,11 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [draftRevision, setDraftRevision] = useState("");
   const [editingPoles, setEditingPoles] = useState(false);
   const [signers, setSigners] = useState([]);
+  const [initialSigners, setInitialSigners] = useState([]);
+  const [initialSignaturesEnabled, setInitialSignaturesEnabled] = useState(false);
   const [candidates, setCandidates] = useState([]);
   const [selectedUser, setSelectedUser] = useState("");
+  const [selectedInitialUser, setSelectedInitialUser] = useState("");
   const [pageCount, setPageCount] = useState(0);
   const [signatureWarning, setSignatureWarning] = useState("");
   const [isPair, setIsPair] = useState(false);
@@ -125,6 +128,8 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     warnings,
     blocking,
     signers,
+    initialSigners,
+    initialSignaturesEnabled,
     candidates,
     signatureWarning,
     pageCount,
@@ -187,11 +192,14 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     setWarnings(next.warnings || []);
     setBlocking(next.blocking || []);
     setSigners(next.signers || []);
+    setInitialSigners(next.initialSigners || []);
+    setInitialSignaturesEnabled(!!next.initialSignaturesEnabled);
     setCandidates(next.candidates || []);
     setSignatureWarning(next.signatureWarning || "");
     setPageCount(next.pageCount || 0);
     setRetainedDocumentId(next.retainedDocumentId || "");
     setSelectedUser("");
+    setSelectedInitialUser("");
     setError("");
   };
 
@@ -231,6 +239,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
         ]),
       ),
     );
+    setInitialSigners([]);
     setInputs(
       Object.fromEntries(
         (next?.input_fields || []).map((field) => [
@@ -301,8 +310,10 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           normalizeSignerBox(signer),
         ),
       );
+      setInitialSigners([]);
       setCandidates(result.signatureAnchors?.candidates || []);
       setSelectedUser("");
+      setSelectedInitialUser("");
       setSignatureWarning(anchorDetectionMessage(result.signatureAnchors));
     } catch (cause) {
       if (mounted.current)
@@ -354,6 +365,43 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     );
   };
 
+  const addInitialSigner = () => {
+    const candidate = candidates.find((item) => String(item.id) === selectedInitialUser);
+    if (!candidate || initialSigners.some((item) => Number(item.user_id) === Number(candidate.id))) return;
+    setInitialSigners((current) => [
+      ...current,
+      {
+        user_id: Number(candidate.id),
+        full_name: candidate.full_name,
+        boxes: [{
+          id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
+          page: 1,
+          pos_x: 0.78,
+          pos_y: 0.9,
+          box_width: 0.12,
+          box_height: 0.045
+        }]
+      }
+    ]);
+    setSelectedInitialUser("");
+  };
+
+  const addInitialPosition = (userId) => {
+    setInitialSigners((current) => current.map((group) => Number(group.user_id) !== Number(userId)
+      ? group
+      : {
+          ...group,
+          boxes: [...group.boxes, {
+            id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
+            page: 1,
+            pos_x: 0.78,
+            pos_y: 0.9,
+            box_width: 0.12,
+            box_height: 0.045
+          }]
+        }));
+  };
+
   const sendReport = async () => {
     setConfirming(false);
     setRendering(true);
@@ -366,6 +414,9 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           blob: allPairStates[model].previewBlob,
           proof: allPairStates[model].proof,
           signers: allPairStates[model].signers,
+          initialSigners: allPairStates[model].initialSignaturesEnabled
+            ? allPairStates[model].initialSigners
+            : [],
           retainedDocumentId: allPairStates[model].retainedDocumentId,
         }));
         result = await proposalReportService.generatePair(
@@ -383,6 +434,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           token,
           state.signers,
           true,
+          state.initialSignaturesEnabled ? state.initialSigners : [],
         );
       } else {
         result = await proposalReportService.generate(
@@ -391,6 +443,8 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           proof,
           token,
           signers,
+          false,
+          initialSignaturesEnabled ? initialSigners : [],
         );
       }
       ensureDocumentResponse(result);
@@ -910,9 +964,119 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                       url={previewUrl}
                       signers={signers}
                       onChange={setSigners}
+                      initialSigners={initialSignaturesEnabled ? initialSigners : []}
+                      onInitialChange={setInitialSigners}
                       onPageCount={setPageCount}
                       disabled={rendering}
                     />
+                    <section className="space-y-2 rounded-lg border border-secondary/30 p-3" aria-label="Cấu hình chữ ký nháy">
+                      <label className="flex items-center gap-2 font-semibold">
+                        <input
+                          type="checkbox"
+                          className="checkbox checkbox-secondary checkbox-sm"
+                          checked={initialSignaturesEnabled}
+                          disabled={rendering}
+                          onChange={(event) => setInitialSignaturesEnabled(event.target.checked)}
+                        />
+                        Cấu hình chữ ký nháy (không bắt buộc)
+                      </label>
+                      <p className="text-xs text-base-content/70">
+                        Giao người ký và thêm một hoặc nhiều vị trí trên PDF. Mỗi người xác nhận một lần để đóng ảnh chữ ký cá nhân vào tất cả vị trí được giao; bản BCĐX không kèm tên hoặc thời gian.
+                      </p>
+                      {initialSignaturesEnabled && (
+                        <>
+                          <div className="flex gap-2">
+                            <select
+                              aria-label="Chọn người ký nháy"
+                              className="select select-bordered select-sm flex-1"
+                              value={selectedInitialUser}
+                              onChange={(event) => setSelectedInitialUser(event.target.value)}
+                              disabled={rendering}
+                            >
+                              <option value="">-- Chọn người ký nháy --</option>
+                              {candidates
+                                .filter((candidate) => !initialSigners.some(
+                                  (group) => Number(group.user_id) === Number(candidate.id),
+                                ))
+                                .map((candidate) => (
+                                  <option key={candidate.id} value={candidate.id}>
+                                    {candidate.full_name}{candidate.chuc_vu ? ` (${candidate.chuc_vu})` : ""}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={addInitialSigner}
+                              disabled={rendering || !selectedInitialUser || !pageCount}
+                            >
+                              Thêm người ký nháy
+                            </button>
+                          </div>
+                          {initialSigners.map((group) => (
+                            <div key={group.user_id} className="space-y-2 rounded border p-2 text-sm">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="flex-1">{group.full_name} · {group.boxes.length} vị trí</span>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-xs"
+                                  disabled={rendering || group.boxes.length >= 50}
+                                  onClick={() => addInitialPosition(group.user_id)}
+                                >
+                                  Thêm vị trí
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-xs text-error"
+                                  disabled={rendering}
+                                  onClick={() => setInitialSigners((current) => current.filter(
+                                    (item) => Number(item.user_id) !== Number(group.user_id),
+                                  ))}
+                                >
+                                  Xóa người
+                                </button>
+                              </div>
+                              {group.boxes.map((box, index) => (
+                                <div key={box.id} className="flex items-center gap-2 text-xs">
+                                  <span className="flex-1">Vị trí {index + 1}</span>
+                                  <label>
+                                    Trang{" "}
+                                    <input
+                                      aria-label={`Trang ký nháy ${index + 1} của ${group.full_name}`}
+                                      type="number"
+                                      min="1"
+                                      max={pageCount || 1}
+                                      className="input input-bordered input-xs w-16"
+                                      value={box.page}
+                                      disabled={rendering || !pageCount}
+                                      onChange={(event) => {
+                                        const page = Math.min(pageCount, Math.max(1, Number.parseInt(event.target.value, 10) || 1));
+                                        setInitialSigners((current) => current.map((item) => Number(item.user_id) !== Number(group.user_id)
+                                          ? item
+                                          : { ...item, boxes: item.boxes.map((position) => position.id === box.id ? { ...position, page } : position) }));
+                                      }}
+                                    />
+                                  </label>
+                                  {group.boxes.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-xs text-error"
+                                      disabled={rendering}
+                                      aria-label={`Xóa vị trí ký nháy ${index + 1} của ${group.full_name}`}
+                                      onClick={() => setInitialSigners((current) => current.map((item) => Number(item.user_id) !== Number(group.user_id)
+                                        ? item
+                                        : { ...item, boxes: item.boxes.filter((position) => position.id !== box.id) }))}
+                                    >
+                                      Xóa vị trí
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </section>
                   </section>
                 )}
               </>

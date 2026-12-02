@@ -108,6 +108,28 @@ exports.getSignatureConfig = async (req, res) => {
   }
 };
 
+exports.updateInitialSignatureLayout = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = await proposalApprovalService.updateInitialSignatureLayout({
+      user: req.user,
+      id: req.params.id,
+      documentId: body.document_id,
+      fileId: body.file_id,
+      expectedVersion: body.expected_version,
+      initialSigners: body.initial_signers,
+      ip: req.ip
+    });
+    res.json({
+      success: true,
+      data: result,
+      message: 'Đã lưu cấu hình người ký và vị trí ký nháy'
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 exports.getSignerCandidates = async (req, res) => {
   try {
     const result = await proposalApprovalService.getSignerCandidates({

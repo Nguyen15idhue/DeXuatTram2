@@ -94,10 +94,19 @@ exports.generate = async (req, res) => {
         throw Object.assign(new Error('Danh sách ô ký không hợp lệ'), { statusCode: 400 });
       }
     }
+    let initialSignaturePositions;
+    if (req.body?.initial_signature_positions !== undefined) {
+      try {
+        initialSignaturePositions = JSON.parse(req.body.initial_signature_positions);
+      } catch {
+        throw Object.assign(new Error('Danh sách chữ ký nháy không hợp lệ'), { statusCode: 400 });
+      }
+    }
     const result = await proposalReportGenerationService.generate({
       proposalId: req.params.id,
       proof: req.body?.proof,
       signaturePositions,
+      initialSignaturePositions,
       pdfBuffer: req.file?.buffer,
       confirmModelChange: req.body?.confirm_model_change === 'true',
       user: req.user,
@@ -129,6 +138,7 @@ exports.generatePair = async (req, res) => {
       model: entry.model,
       proof: entry.proof,
       signaturePositions: entry.signature_positions,
+      initialSignaturePositions: entry.initial_signature_positions,
       retainedDocumentId: entry.retained_document_id,
       pdfBuffer: req.files?.[`file_${entry.model}`]?.[0]?.buffer
     }));

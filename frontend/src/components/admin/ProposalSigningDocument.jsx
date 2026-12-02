@@ -101,13 +101,66 @@ const SignatureOverlay = ({
   );
 };
 
-const ProposalSigningDocument = forwardRef(({ file, proposalId, myConfig, signers, canSign, onSign, signing }, ref) => {
+const InitialSignatureOverlay = ({ initial, box, proposalId, token, canSign, onSign, signing }) => (
+  <div
+    data-signer-overlay=""
+    data-signer-overlay-id={`initial-${initial.id}-${box.id}`}
+    className={`absolute z-10 flex items-center justify-center overflow-hidden border-2 bg-white/90 ${initial.status === 'SIGNED' ? 'border-success' : 'border-dashed border-secondary'}`}
+    style={{
+      left: `${Number(box.pos_x) * 100}%`,
+      top: `${Number(box.pos_y) * 100}%`,
+      width: `${Number(box.box_width) * 100}%`,
+      height: `${Number(box.box_height) * 100}%`,
+      pointerEvents: 'none',
+      boxSizing: 'border-box'
+    }}
+  >
+    {initial.status === 'SIGNED' ? (
+      <img
+        src={`${API_URL}/admin/proposal-signatures/${proposalId}/initial-signature-image/${initial.id}?token=${encodeURIComponent(token || '')}`}
+        alt="Ảnh chữ ký nháy"
+        className="max-h-full max-w-full object-contain"
+      />
+    ) : (
+      <span className="text-center text-[9px] text-base-content/60">Chờ ký nháy · {initial.full_name}</span>
+    )}
+    {canSign && (
+      <button
+        type="button"
+        className="btn btn-xs btn-secondary pointer-events-auto absolute right-0 top-0 z-20"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onSign(initial);
+        }}
+        disabled={signing}
+      >
+        Ký nháy
+      </button>
+    )}
+  </div>
+);
+
+const ProposalSigningDocument = forwardRef(({
+  file,
+  proposalId,
+  myConfig,
+  signers,
+  initialSignatures = [],
+  myInitialConfig,
+  canSign,
+  canSignInitial,
+  onSign,
+  onSignInitials,
+  signing
+}, ref) => {
   const { token } = useAuth();
   const minBoxHeightRatio = getSignerBoxMinHeightRatio(file);
 
-  const renderPageOverlay = (pageNumber) => signers
-    .filter((signer) => Number(signer.page) === pageNumber)
-    .map((signer) => (
+  const renderPageOverlay = (pageNumber) => <>
+    {signers
+      .filter((signer) => Number(signer.page) === pageNumber)
+      .map((signer) => (
       <SignatureOverlay
         key={signer.id}
         signer={signer}
@@ -118,7 +171,23 @@ const ProposalSigningDocument = forwardRef(({ file, proposalId, myConfig, signer
         onSign={onSign}
         signing={signing}
       />
-    ));
+      ))}
+    {initialSignatures.flatMap((initial) => initial.positions
+      .filter((box) => Number(box.page) === pageNumber)
+      .map((box) => (
+        <InitialSignatureOverlay
+          key={`initial-${initial.id}-${box.id}`}
+          initial={initial}
+          box={box}
+          proposalId={proposalId}
+          token={token}
+          canSign={canSignInitial && Number(initial.user_id) === Number(myInitialConfig?.user_id)
+            && initial.status === 'PENDING'}
+          onSign={onSignInitials}
+          signing={signing}
+        />
+      )))}
+  </>;
 
   return (
     <ProposalDocumentPages
