@@ -13,6 +13,11 @@ import {
   normalizeSignerBox,
 } from "../../utils/proposalSignature";
 import { DEFAULT_SIGNER_BOX } from "../../utils/proposalApproval";
+import {
+  hydrateReportFields,
+  invalidateReportPreview,
+  shareReportField,
+} from "../../utils/proposalReportSharedData";
 
 const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const { token } = useAuth();
@@ -36,7 +41,8 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [editingPoles, setEditingPoles] = useState(false);
   const [signers, setSigners] = useState([]);
   const [initialSigners, setInitialSigners] = useState([]);
-  const [initialSignaturesEnabled, setInitialSignaturesEnabled] = useState(false);
+  const [initialSignaturesEnabled, setInitialSignaturesEnabled] =
+    useState(false);
   const [candidates, setCandidates] = useState([]);
   const [selectedUser, setSelectedUser] = useState("");
   const [selectedInitialUser, setSelectedInitialUser] = useState("");
@@ -51,6 +57,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [viewingFile, setViewingFile] = useState(null);
   const [draftDirty, setDraftDirty] = useState(true);
   const [sharedValues, setSharedValues] = useState({});
+  const [sharedInputs, setSharedInputs] = useState({});
 
   useEffect(() => {
     mounted.current = true;
@@ -137,6 +144,24 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     ready: Boolean(previewUrl),
   });
   const allPairStates = { ...pairStates, [modelTab]: currentPairState() };
+  const otherModel = modelTab === "NQ" ? "LK" : "NQ";
+  const otherTemplate = (templatesByModel[otherModel] || []).find(
+    (item) => String(item.id) === String(pairStates[otherModel]?.templateId),
+  );
+  const sharedFieldHint = (field, group) => {
+    if (!isPair) return null;
+    const fields =
+      group === "values" ? otherTemplate?.fields : otherTemplate?.input_fields;
+    const matching = fields?.find((target) => target.key === field.key);
+    if (!matching) return null;
+    return matching.type === field.type ? (
+      <span className="ml-2 text-xs text-info">Dùng chung NQ/LK</span>
+    ) : (
+      <span className="ml-2 text-xs text-warning">
+        Key trùng nhưng khác kiểu; không đồng bộ
+      </span>
+    );
+  };
   const readyForPair =
     !invalidPoleModels &&
     requiredModels.length > 0 &&
@@ -156,32 +181,48 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
         (model) => !allPairStates[model]?.retainedDocumentId,
       ));
 
+  const clearCurrentPreview = () => {
+    setPreviewUrl("");
+    setProof("");
+    setPreviewBlob(null);
+    setWarnings([]);
+    setBlocking([]);
+  };
+
   const invalidatePairPreviews = () => {
     setPairStates((current) =>
       Object.fromEntries(
         Object.entries(current).map(([key, item]) => [
           key,
-          { ...item, ready: false, proof: "", previewBlob: null },
+          invalidateReportPreview(item),
         ]),
       ),
     );
-    setPreviewUrl("");
-    setProof("");
-    setPreviewBlob(null);
-    setWarnings([]);
+    clearCurrentPreview();
   };
 
   const switchModel = (nextModel) => {
     if (nextModel === modelTab) return;
     const next = pairStates[nextModel] || {};
+    const nextTemplate = (templatesByModel[nextModel] || []).find(
+      (item) => String(item.id) === String(next.templateId),
+    );
     setPairStates((current) => ({
       ...current,
       [modelTab]: currentPairState(),
     }));
     setModelTab(nextModel);
     setTemplateId(next.templateId || "");
-    setValues(next.values || {});
-    setInputs(next.inputs || {});
+    setValues(
+      hydrateReportFields(nextTemplate?.fields, sharedValues, next.values),
+    );
+    setInputs(
+      hydrateReportFields(
+        nextTemplate?.input_fields,
+        sharedInputs,
+        next.inputs,
+      ),
+    );
     setPreviewBlob(next.previewBlob || null);
     setPreviewUrl(
       next.ready && next.previewBlob
@@ -203,27 +244,27 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     setError("");
   };
 
-  const changeValue = (key, value) => {
-    setValues((current) => ({ ...current, [key]: value }));
-    setPreviewUrl("");
-    setWarnings([]);
+  const changeField = (group, field, value) => {
+    const currentData = group === "values" ? values : inputs;
+    if (currentData[field.key] === value) return;
+    const setData = group === "values" ? setValues : setInputs;
+    setData((current) => ({ ...current, [field.key]: value }));
+    clearCurrentPreview();
     if (isPair) {
-      setSharedValues((current) => ({ ...current, [key]: value }));
+      const setShared = group === "values" ? setSharedValues : setSharedInputs;
+      setShared((current) => ({
+        ...current,
+        [field.key]: { ...current[field.key], [field.type]: value },
+      }));
       setPairStates((current) =>
-        Object.fromEntries(
-          Object.entries(current).map(([model, item]) => [
-            model,
-            Object.hasOwn(item.values || {}, key)
-              ? {
-                  ...item,
-                  values: { ...item.values, [key]: value },
-                  ready: false,
-                  proof: "",
-                  previewBlob: null,
-                }
-              : item,
-          ]),
-        ),
+        shareReportField({
+          states: current,
+          templatesByModel,
+          sourceModel: modelTab,
+          group,
+          field,
+          value,
+        }),
       );
     }
   };
@@ -231,25 +272,12 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const chooseTemplate = (id) => {
     const next = availableTemplates.find((item) => String(item.id) === id);
     setTemplateId(id);
-    setValues(
-      Object.fromEntries(
-        (next?.fields || []).map((field) => [
-          field.key,
-          String(sharedValues[field.key] ?? field.value ?? ""),
-        ]),
-      ),
-    );
+    setValues(hydrateReportFields(next?.fields, isPair ? sharedValues : {}));
     setInitialSigners([]);
     setInputs(
-      Object.fromEntries(
-        (next?.input_fields || []).map((field) => [
-          field.key,
-          String(field.value ?? ""),
-        ]),
-      ),
+      hydrateReportFields(next?.input_fields, isPair ? sharedInputs : {}),
     );
-    setPreviewUrl("");
-    setWarnings([]);
+    clearCurrentPreview();
     setError("");
   };
 
@@ -366,40 +394,60 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   };
 
   const addInitialSigner = () => {
-    const candidate = candidates.find((item) => String(item.id) === selectedInitialUser);
-    if (!candidate || initialSigners.some((item) => Number(item.user_id) === Number(candidate.id))) return;
+    const candidate = candidates.find(
+      (item) => String(item.id) === selectedInitialUser,
+    );
+    if (
+      !candidate ||
+      initialSigners.some(
+        (item) => Number(item.user_id) === Number(candidate.id),
+      )
+    )
+      return;
     setInitialSigners((current) => [
       ...current,
       {
         user_id: Number(candidate.id),
         full_name: candidate.full_name,
-        boxes: [{
-          id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-          page: 1,
-          pos_x: 0.78,
-          pos_y: 0.9,
-          box_width: 0.12,
-          box_height: 0.045
-        }]
-      }
+        boxes: [
+          {
+            id:
+              window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
+            page: 1,
+            pos_x: 0.78,
+            pos_y: 0.9,
+            box_width: 0.12,
+            box_height: 0.045,
+          },
+        ],
+      },
     ]);
     setSelectedInitialUser("");
   };
 
   const addInitialPosition = (userId) => {
-    setInitialSigners((current) => current.map((group) => Number(group.user_id) !== Number(userId)
-      ? group
-      : {
-          ...group,
-          boxes: [...group.boxes, {
-            id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-            page: 1,
-            pos_x: 0.78,
-            pos_y: 0.9,
-            box_width: 0.12,
-            box_height: 0.045
-          }]
-        }));
+    setInitialSigners((current) =>
+      current.map((group) =>
+        Number(group.user_id) !== Number(userId)
+          ? group
+          : {
+              ...group,
+              boxes: [
+                ...group.boxes,
+                {
+                  id:
+                    window.crypto?.randomUUID?.() ||
+                    `${Date.now()}-${Math.random()}`,
+                  page: 1,
+                  pos_x: 0.78,
+                  pos_y: 0.9,
+                  box_width: 0.12,
+                  box_height: 0.045,
+                },
+              ],
+            },
+      ),
+    );
   };
 
   const sendReport = async () => {
@@ -545,7 +593,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                   })}
                 </div>
                 <label className="form-control max-w-sm">
-                  <span className="label-text mb-1">
+                  <span className="label-text mb-1 mr-2">
                     Ngày dự kiến ON (bắt buộc)
                   </span>
                   <input
@@ -709,8 +757,9 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                         .filter((field) => field.key !== "ngay_du_kien_on")
                         .map((field) => (
                           <label className="form-control" key={field.key}>
-                            <span className="label-text mb-1">
+                            <span className="label-text mb-1 mr-2">
                               {field.label}
+                              {sharedFieldHint(field, "values")}
                             </span>
                             {field.type === "textarea" ? (
                               <textarea
@@ -718,7 +767,11 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                                 value={values[field.key] || ""}
                                 disabled={rendering}
                                 onChange={(event) => {
-                                  changeValue(field.key, event.target.value);
+                                  changeField(
+                                    "values",
+                                    field,
+                                    event.target.value,
+                                  );
                                 }}
                               />
                             ) : (
@@ -728,7 +781,11 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                                 value={values[field.key] || ""}
                                 disabled={rendering}
                                 onChange={(event) => {
-                                  changeValue(field.key, event.target.value);
+                                  changeField(
+                                    "values",
+                                    field,
+                                    event.target.value,
+                                  );
                                 }}
                               />
                             )}
@@ -744,22 +801,20 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                           Chỉ dùng cho bản xem thử. Trường bắt buộc còn trống
                           được đánh dấu và cảnh báo; đóng cửa sổ sẽ mất dữ liệu
                           nhập.
+                          {isPair &&
+                            " Key cùng kiểu được dùng chung giữa NQ/LK; sửa dữ liệu cần xem lại PDF bị ảnh hưởng. File cũ giữ lại không được cập nhật."}
                         </p>
                         <div className="grid gap-3 md:grid-cols-2 overflow-y-auto">
                           {template.input_fields.map((field) => {
                             const change = (event) => {
-                              setInputs((current) => ({
-                                ...current,
-                                [field.key]: event.target.value,
-                              }));
-                              setPreviewUrl("");
-                              setWarnings([]);
+                              changeField("inputs", field, event.target.value);
                             };
                             return (
                               <label className="form-control" key={field.key}>
-                                <span className="label-text mb-1">
+                                <span className="label-text mb-1 mr-2">
                                   {field.label}
                                   {field.required ? " (bắt buộc)" : ""}
+                                  {sharedFieldHint(field, "inputs")}
                                 </span>
                                 {field.type === "textarea" ? (
                                   <textarea
@@ -800,7 +855,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                     >
                       {rendering
                         ? "Đang lưu và tạo bản xem thử..."
-                        : "Lưu trụ, ngày ON và xem thử PDF"}
+                        : "Lưu và tạo BCĐX"}
                     </button>
                   </>
                 )}
@@ -964,24 +1019,34 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                       url={previewUrl}
                       signers={signers}
                       onChange={setSigners}
-                      initialSigners={initialSignaturesEnabled ? initialSigners : []}
+                      initialSigners={
+                        initialSignaturesEnabled ? initialSigners : []
+                      }
                       onInitialChange={setInitialSigners}
                       onPageCount={setPageCount}
                       disabled={rendering}
                     />
-                    <section className="space-y-2 rounded-lg border border-secondary/30 p-3" aria-label="Cấu hình chữ ký nháy">
+                    <section
+                      className="space-y-2 rounded-lg border border-secondary/30 p-3"
+                      aria-label="Cấu hình chữ ký nháy"
+                    >
                       <label className="flex items-center gap-2 font-semibold">
                         <input
                           type="checkbox"
                           className="checkbox checkbox-secondary checkbox-sm"
                           checked={initialSignaturesEnabled}
                           disabled={rendering}
-                          onChange={(event) => setInitialSignaturesEnabled(event.target.checked)}
+                          onChange={(event) =>
+                            setInitialSignaturesEnabled(event.target.checked)
+                          }
                         />
                         Cấu hình chữ ký nháy (không bắt buộc)
                       </label>
                       <p className="text-xs text-base-content/70">
-                        Giao người ký và thêm một hoặc nhiều vị trí trên PDF. Mỗi người xác nhận một lần để đóng ảnh chữ ký cá nhân vào tất cả vị trí được giao; bản BCĐX không kèm tên hoặc thời gian.
+                        Giao người ký và thêm một hoặc nhiều vị trí trên PDF.
+                        Mỗi người xác nhận một lần để đóng ảnh chữ ký cá nhân
+                        vào tất cả vị trí được giao; bản BCĐX không kèm tên hoặc
+                        thời gian.
                       </p>
                       {initialSignaturesEnabled && (
                         <>
@@ -990,17 +1055,30 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                               aria-label="Chọn người ký nháy"
                               className="select select-bordered select-sm flex-1"
                               value={selectedInitialUser}
-                              onChange={(event) => setSelectedInitialUser(event.target.value)}
+                              onChange={(event) =>
+                                setSelectedInitialUser(event.target.value)
+                              }
                               disabled={rendering}
                             >
                               <option value="">-- Chọn người ký nháy --</option>
                               {candidates
-                                .filter((candidate) => !initialSigners.some(
-                                  (group) => Number(group.user_id) === Number(candidate.id),
-                                ))
+                                .filter(
+                                  (candidate) =>
+                                    !initialSigners.some(
+                                      (group) =>
+                                        Number(group.user_id) ===
+                                        Number(candidate.id),
+                                    ),
+                                )
                                 .map((candidate) => (
-                                  <option key={candidate.id} value={candidate.id}>
-                                    {candidate.full_name}{candidate.chuc_vu ? ` (${candidate.chuc_vu})` : ""}
+                                  <option
+                                    key={candidate.id}
+                                    value={candidate.id}
+                                  >
+                                    {candidate.full_name}
+                                    {candidate.chuc_vu
+                                      ? ` (${candidate.chuc_vu})`
+                                      : ""}
                                   </option>
                                 ))}
                             </select>
@@ -1008,20 +1086,32 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={addInitialSigner}
-                              disabled={rendering || !selectedInitialUser || !pageCount}
+                              disabled={
+                                rendering || !selectedInitialUser || !pageCount
+                              }
                             >
                               Thêm người ký nháy
                             </button>
                           </div>
                           {initialSigners.map((group) => (
-                            <div key={group.user_id} className="space-y-2 rounded border p-2 text-sm">
+                            <div
+                              key={group.user_id}
+                              className="space-y-2 rounded border p-2 text-sm"
+                            >
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="flex-1">{group.full_name} · {group.boxes.length} vị trí</span>
+                                <span className="flex-1">
+                                  {group.full_name} · {group.boxes.length} vị
+                                  trí
+                                </span>
                                 <button
                                   type="button"
                                   className="btn btn-outline btn-xs"
-                                  disabled={rendering || group.boxes.length >= 50}
-                                  onClick={() => addInitialPosition(group.user_id)}
+                                  disabled={
+                                    rendering || group.boxes.length >= 50
+                                  }
+                                  onClick={() =>
+                                    addInitialPosition(group.user_id)
+                                  }
                                 >
                                   Thêm vị trí
                                 </button>
@@ -1029,16 +1119,27 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                                   type="button"
                                   className="btn btn-ghost btn-xs text-error"
                                   disabled={rendering}
-                                  onClick={() => setInitialSigners((current) => current.filter(
-                                    (item) => Number(item.user_id) !== Number(group.user_id),
-                                  ))}
+                                  onClick={() =>
+                                    setInitialSigners((current) =>
+                                      current.filter(
+                                        (item) =>
+                                          Number(item.user_id) !==
+                                          Number(group.user_id),
+                                      ),
+                                    )
+                                  }
                                 >
                                   Xóa người
                                 </button>
                               </div>
                               {group.boxes.map((box, index) => (
-                                <div key={box.id} className="flex items-center gap-2 text-xs">
-                                  <span className="flex-1">Vị trí {index + 1}</span>
+                                <div
+                                  key={box.id}
+                                  className="flex items-center gap-2 text-xs"
+                                >
+                                  <span className="flex-1">
+                                    Vị trí {index + 1}
+                                  </span>
                                   <label>
                                     Trang{" "}
                                     <input
@@ -1050,10 +1151,32 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                                       value={box.page}
                                       disabled={rendering || !pageCount}
                                       onChange={(event) => {
-                                        const page = Math.min(pageCount, Math.max(1, Number.parseInt(event.target.value, 10) || 1));
-                                        setInitialSigners((current) => current.map((item) => Number(item.user_id) !== Number(group.user_id)
-                                          ? item
-                                          : { ...item, boxes: item.boxes.map((position) => position.id === box.id ? { ...position, page } : position) }));
+                                        const page = Math.min(
+                                          pageCount,
+                                          Math.max(
+                                            1,
+                                            Number.parseInt(
+                                              event.target.value,
+                                              10,
+                                            ) || 1,
+                                          ),
+                                        );
+                                        setInitialSigners((current) =>
+                                          current.map((item) =>
+                                            Number(item.user_id) !==
+                                            Number(group.user_id)
+                                              ? item
+                                              : {
+                                                  ...item,
+                                                  boxes: item.boxes.map(
+                                                    (position) =>
+                                                      position.id === box.id
+                                                        ? { ...position, page }
+                                                        : position,
+                                                  ),
+                                                },
+                                          ),
+                                        );
                                       }}
                                     />
                                   </label>
@@ -1063,9 +1186,22 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                                       className="btn btn-ghost btn-xs text-error"
                                       disabled={rendering}
                                       aria-label={`Xóa vị trí ký nháy ${index + 1} của ${group.full_name}`}
-                                      onClick={() => setInitialSigners((current) => current.map((item) => Number(item.user_id) !== Number(group.user_id)
-                                        ? item
-                                        : { ...item, boxes: item.boxes.filter((position) => position.id !== box.id) }))}
+                                      onClick={() =>
+                                        setInitialSigners((current) =>
+                                          current.map((item) =>
+                                            Number(item.user_id) !==
+                                            Number(group.user_id)
+                                              ? item
+                                              : {
+                                                  ...item,
+                                                  boxes: item.boxes.filter(
+                                                    (position) =>
+                                                      position.id !== box.id,
+                                                  ),
+                                                },
+                                          ),
+                                        )
+                                      }
                                     >
                                       Xóa vị trí
                                     </button>

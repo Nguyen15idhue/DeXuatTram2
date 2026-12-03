@@ -582,6 +582,7 @@ test('preview uses temporary finalized poles and current catalogue prices withou
   t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{name}') }));
   t.mock.method(documents, 'buildData', async (proposal) => {
     assert.equal(proposal.tong_gia_tri_chot, 300);
+    assert.equal(proposal.chot_so_luong_tru[0].gia_niem_yet, 100);
     assert.deepEqual(proposal.chot_so_luong_tru.map(({ loai_tru, so_luong, gia_chot, thanh_tien }) =>
       ({ loai_tru, so_luong, gia_chot, thanh_tien })), [
       { loai_tru: 'DC60', so_luong: 3, gia_chot: 100, thanh_tien: 300 }
@@ -597,6 +598,33 @@ test('preview uses temporary finalized poles and current catalogue prices withou
     chotSoLuongTru: [{ mo_hinh: 'LK', so_luong: 0, loai_tru: 'DC60' }] }), /số lượng/i);
   await assert.rejects(generation.preview({ proposalId: 4, templateId: 10, values: {}, user,
     chotSoLuongTru: [] }), /ít nhất một dòng/);
+});
+
+test('listed pole price maps to a formatted document loop without changing finalized amounts', async (t) => {
+  documents.clearCache();
+  t.after(() => documents.clearCache());
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => [{
+    key: 'chot_so_luong_tru', type: 'table',
+    source_config: { columns: [
+      { key: 'gia_niem_yet', column_type: 'number', display_format: 'dot' },
+      { key: 'gia_chot', column_type: 'number', display_format: 'dot' },
+      { key: 'thanh_tien', column_type: 'number', display_format: 'dot' }
+    ] }
+  }]);
+  t.mock.method(pool, 'query', async sql => {
+    assert.match(sql, /FROM document_constants/);
+    return [[]];
+  });
+  const proposal = {
+    chot_so_luong_tru: [{ gia_niem_yet: 1234567, gia_chot: 900000, so_luong: 2, thanh_tien: 1800000 }],
+    tong_gia_tri_chot: 1800000
+  };
+  const { data } = await documents.buildData(proposal, { loops: {
+    poles: { parts: [{ kind: 'table', table: 'chot_so_luong_tru',
+      columns: { listed: 'gia_niem_yet', price: 'gia_chot', amount: 'thanh_tien' } }] }
+  } });
+  assert.deepEqual(data.poles, [{ stt: 1, listed: '1.234.567', price: '900.000', amount: '1.800.000' }]);
+  assert.equal(proposal.tong_gia_tri_chot, 1800000);
 });
 
 test('real document mapping reads proposal data and marks unmapped tokens in preview', async (t) => {

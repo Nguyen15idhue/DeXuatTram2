@@ -4,6 +4,92 @@ const { PDFDocument } = require(path.resolve(__dirname, '..', 'backend', 'node_m
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5187' });
 
+test('NQ_LK shares typed keys both ways and invalidates only affected previews', async ({ page }) => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage([600, 800]);
+  const bytes = Buffer.from(await pdf.save());
+  const errors = [];
+  const previews = [];
+  const rows = [
+    { mo_hinh: 'NQ', so_luong: 1, loai_tru: 'DC60' },
+    { mo_hinh: 'LK', so_luong: 1, loai_tru: 'DC60' },
+  ];
+  const fields = [{ key: 'investor', label: 'Investor', type: 'text', value: 'Default' }];
+  const inputs = [
+    { key: 'delivery', label: 'Delivery', type: 'date', value: '' },
+    { key: 'quantity', label: 'Quantity', type: 'number', value: '99' },
+  ];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/api/**', async route => {
+    const req = route.request();
+    const name = new URL(req.url()).pathname;
+    let data = [];
+    if (name.endsWith('/auth/me')) data = { user: { id: 1, role: 'SUPER_ADMIN', full_name: 'UI Test' } };
+    else if (name.endsWith('/admin/proposal-reports')) data = [{
+      id: 4, ma_de_xuat: 'DX-4', status: 'PROPOSAL_REPORT_CREATING', can_upload: true, custom_data: {},
+    }];
+    else if (name.endsWith('/generation-options')) data = {
+      model: 'NQ_LK', templates: [], documents: [],
+      templates_by_model: {
+        NQ: [{ id: 21, name: 'NQ', fields, input_fields: [...inputs, { key: 'private_nq', label: 'Private NQ', type: 'text' }] }],
+        LK: [{ id: 22, name: 'LK', fields, input_fields: inputs }],
+      },
+      draft: { chot_so_luong_tru: rows, ngay_du_kien_on: '2026-12-01', revision: 'r' },
+    };
+    else if (name.endsWith('/generation-draft')) data = { chot_so_luong_tru: rows, revision: 'r' };
+    else if (name.endsWith('/generation-preview')) {
+      previews.push(req.postDataJSON());
+      data = { pdf: bytes.toString('base64'), proof: 'proof', warnings: [], blocking: [],
+        signature_anchors: { anchors: [], candidates: [] } };
+    } else if (name.endsWith('/filter-options')) data = { owners: [], managers: [], provinces: [], models: [], regions: [] };
+    else if (name.endsWith('/views')) data = [{ id: 8, entity: 'station_proposals', usage: 'table', status: 'active' }];
+    else if (name.endsWith('/assistant/status')) data = {};
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      success: true, data, pagination: { page: 1, total: 1, totalPages: 1, limit: 20 },
+    }) });
+  });
+  await page.addInitScript(() => localStorage.setItem('token', 'shared-data-test'));
+  await page.goto('/admin/proposals/lap-to-trinh?tab=all');
+  await page.getByRole('button', { name: 'Xem thử mẫu' }).click();
+  const dialog = page.getByRole('dialog');
+  const previewButton = dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true });
+  const sendButton = dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' });
+  const tabNq = dialog.getByRole('button', { name: 'Nhượng quyền (NQ)', exact: true });
+  const tabLk = dialog.getByRole('button', { name: 'Liên kết (LK)', exact: true });
+  await dialog.getByLabel('Mẫu BCĐX').selectOption('21');
+  await dialog.getByLabel('Investor').fill('Shared investor');
+  await dialog.getByLabel('Delivery').fill('2026-12-20');
+  await dialog.getByLabel('Quantity').fill('0');
+  await previewButton.click();
+  await expect.poll(() => previews.length).toBe(1);
+  await tabLk.click();
+  await dialog.getByLabel('Mẫu BCĐX').selectOption('22');
+  await expect(dialog.getByLabel('Investor')).toHaveValue('Shared investor');
+  await expect(dialog.getByLabel('Delivery')).toHaveValue('2026-12-20');
+  await expect(dialog.getByLabel('Quantity')).toHaveValue('0');
+  await previewButton.click();
+  await expect(sendButton).toBeEnabled();
+  await dialog.getByLabel('Investor').fill('');
+  await expect(sendButton).toBeDisabled();
+  await tabNq.click();
+  await expect(dialog.getByLabel('Investor')).toHaveValue('');
+  await expect(dialog.locator('[data-proposal-page]')).toHaveCount(0);
+  await previewButton.click();
+  await tabLk.click();
+  await previewButton.click();
+  await expect(sendButton).toBeEnabled();
+  const beforePrivateChange = previews.length;
+  await tabNq.click();
+  await dialog.getByLabel('Private NQ').fill('Private');
+  await expect(sendButton).toBeDisabled();
+  await previewButton.click();
+  await expect(sendButton).toBeEnabled();
+  expect(previews.length).toBe(beforePrivateChange + 1);
+  expect(previews.at(-1).inputs.delivery).toBe('2026-12-20');
+  expect(previews.at(-1).inputs.quantity).toBe('0');
+  expect(errors).toEqual([]);
+});
+
 test('GĐKV chọn, thay, xóa và căn ô ký trên PDF xem thử trước khi gửi duyệt', async ({ page }) => {
   const pdf = await PDFDocument.create();
   pdf.addPage([600, 800]);
@@ -48,12 +134,12 @@ test('GĐKV chọn, thay, xóa và căn ô ký trên PDF xem thử trước khi 
   await expect(dialog.getByLabel('Ghi chú BCĐX (bắt buộc)')).toBeVisible();
   await expect(dialog.getByLabel('sdt_gdkv (bắt buộc)')).toHaveCount(0);
   await dialog.getByLabel('Ghi chú BCĐX (bắt buộc)').fill('Đã nhập');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   const overlay = dialog.locator('[data-signer-overlay-id="7"]');
   await expect(overlay).toBeVisible();
   await dialog.getByLabel('Chọn người ký').selectOption('9');
   await dialog.getByRole('button', { name: 'Thêm người ký' }).click();
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await expect(dialog.locator('[data-signer-overlay-id="9"]')).toHaveCount(0);
   await expect(overlay).toBeVisible();
   await overlay.scrollIntoViewIfNeeded();
@@ -120,7 +206,8 @@ test('NQ_LK xem hai PDF từ một nháp và gửi duyệt cùng lúc', async ({
     };
     else if (name.endsWith('/data-lists/18')) data = {
       columns_config: [{ key: 'ten' }, { key: 'gia' }, { key: 'gia_uu_dai' }],
-      rows: [{ data: { ten: 'DC60', gia: 100, gia_uu_dai: 80 } }, { data: { ten: 'DC120', gia: 200, gia_uu_dai: 150 } }]
+      rows: [{ data: { ten: 'DC60', gia: 100, gia_uu_dai: 80 } }, { data: { ten: 'DC120', gia: 200, gia_uu_dai: 150 } },
+        { data: { ten: 'DC180', gia: 1234567, gia_uu_dai: 900000 } }]
     };
     else if (name.endsWith('/generation-draft')) {
       saves++;
@@ -155,6 +242,14 @@ test('NQ_LK xem hai PDF từ một nháp và gửi duyệt cùng lúc', async ({
   const poleDialog = page.getByRole('dialog').last();
   const nq = poleDialog.getByRole('heading', { name: 'Trụ chốt Nhượng quyền (NQ)' }).locator('..');
   const lk = poleDialog.getByRole('heading', { name: 'Trụ chốt Liên kết (LK)' }).locator('..');
+  await expect(nq.getByRole('columnheader', { name: 'Giá niêm yết', exact: true })).toBeVisible();
+  await expect(nq.locator('tbody tr').first().locator('td').nth(3)).toHaveText('100 ₫');
+  await expect(nq.locator('tbody tr').first().locator('td').nth(4)).toHaveText('80 ₫');
+  await nq.getByRole('combobox').selectOption('DC180');
+  await expect(nq.locator('tbody tr').first().locator('td').nth(3)).toHaveText('1.234.567 ₫');
+  await expect(nq.locator('tbody tr').first().locator('td').nth(4)).toHaveText('900.000 ₫');
+  await expect(nq.locator('tbody tr').first().locator('td').nth(5)).toHaveText('1.800.000 ₫');
+  await nq.getByRole('combobox').selectOption('DC60');
   await nq.getByRole('spinbutton').fill('3');
   await lk.getByRole('spinbutton').fill('6');
   await expect(nq).toContainText('240');
@@ -170,12 +265,12 @@ test('NQ_LK xem hai PDF từ một nháp và gửi duyệt cùng lúc', async ({
   await expect(dialog.getByLabel('Trụ chốt LK')).toContainText('6 × DC120');
   await dialog.getByLabel('Mẫu BCĐX').selectOption('21');
   await dialog.getByLabel('Tên khách').fill('Tên chung');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Liên kết (LK)' }).click();
   await dialog.getByLabel('Mẫu BCĐX').selectOption('22');
   await expect(dialog.getByLabel('Tên khách')).toHaveValue('Tên chung');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeEnabled();
   expect(saves).toBe(1);
   expect(savedDrafts[0].chot_so_luong_tru.map(item => [item.mo_hinh, item.so_luong])).toEqual([['NQ', 3], ['LK', 6]]);
@@ -185,10 +280,10 @@ test('NQ_LK xem hai PDF từ một nháp và gửi duyệt cùng lúc', async ({
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Nhượng quyền (NQ)' }).click();
   await expect(dialog.getByLabel('Tên khách')).toHaveValue('Tên mới');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await dialog.getByRole('button', { name: 'Liên kết (LK)' }).click();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeEnabled();
   expect(saves).toBe(1);
   await dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' }).click();
@@ -196,10 +291,10 @@ test('NQ_LK xem hai PDF từ một nháp và gửi duyệt cùng lúc', async ({
   await page.getByRole('button', { name: 'Gửi duyệt', exact: true }).click();
   await expect(dialog.getByText('SĐT GĐKV quản lý hoặc vai trò tài khoản đã thay đổi, vui lòng xem lại PDF')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await dialog.getByRole('button', { name: 'Nhượng quyền (NQ)' }).click();
   await expect(dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' }).click();
   await page.getByRole('button', { name: 'Gửi duyệt', exact: true }).click();
   await expect.poll(() => submitted).toContain('"model":"NQ"');
@@ -247,7 +342,7 @@ test('NQ_LK xác nhận giữ file cũ chưa phân loại khi lập lại một 
   await page.getByRole('button', { name: 'Xem thử mẫu' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Mẫu BCĐX').selectOption('21');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await dialog.getByRole('button', { name: 'Liên kết (LK)' }).click();
   await dialog.getByLabel('Tài liệu LK').selectOption('7');
   await expect(dialog.getByText('File giữ lại có thể không khớp trụ hoặc thông tin mới.', { exact: false })).toBeVisible();
@@ -294,7 +389,7 @@ test('NQ_LK chỉ còn trụ NQ yêu cầu xác nhận đổi mô hình', async 
   await page.getByRole('button', { name: 'Xem thử mẫu' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Mẫu BCĐX').selectOption('21');
-  await dialog.getByRole('button', { name: 'Lưu trụ, ngày ON và xem thử PDF' }).click();
+  await dialog.getByRole('button', { name: 'Lưu và tạo BCĐX', exact: true }).click();
   await dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' }).click();
   await expect(page.getByText('Xác nhận đổi mô hình đề xuất thành NQ', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Gửi duyệt', exact: true }).click();
