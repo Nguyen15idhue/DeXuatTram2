@@ -9,6 +9,47 @@ const signedDocuments = require('../src/services/signedDocumentService');
 const lifecycle = require('../src/services/proposalLifecycle');
 const notification = require('../src/services/notificationService');
 
+test('printing uses authorized stamped bytes, converts Word to inline PDF and preserves download behavior', async (t) => {
+  const controller = require('../src/controllers/proposalSignatureController');
+  const converter = require('../src/services/libreOfficeService');
+  const stamped = Buffer.from('Word with signatures and initials');
+  const pdf = Buffer.from('%PDF-print');
+  const calls = [];
+  t.mock.method(service, 'getSignedDocument', async args => {
+    calls.push(args);
+    return { original_name: 'BCDX.docx', mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: stamped };
+  });
+  const conversion = t.mock.method(converter, 'convertToPdf', async (bytes, extension) => {
+    assert.deepEqual(bytes, stamped);
+    assert.equal(extension, '.docx');
+    return { pdfBuffer: pdf };
+  });
+  const headers = {};
+  let bytes, status;
+  const res = {
+    setHeader: (name, value) => { headers[name] = value; },
+    send: value => { bytes = value; },
+    status: value => { status = value; return res; },
+    json: value => { bytes = value; }
+  };
+  const req = { user: { id: 5 }, params: { id: 1148 }, query: { document_id: '91', format: 'pdf' } };
+  await controller.downloadSignedDocument(req, res);
+  assert.equal(calls[0].documentId, '91');
+  assert.equal(headers['Content-Type'], 'application/pdf');
+  assert.match(headers['Content-Disposition'], /^inline;/);
+  assert.deepEqual(bytes, pdf);
+  await controller.downloadSignedDocument({ ...req, query: { document_id: '91' } }, res);
+  assert.match(headers['Content-Disposition'], /^attachment;/);
+  assert.deepEqual(bytes, stamped);
+  assert.equal(conversion.mock.calls.length, 1);
+  t.mock.method(service, 'getSignedDocument', async () => {
+    throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+  });
+  await controller.downloadSignedDocument(req, res);
+  assert.equal(status, 403);
+  assert.equal(conversion.mock.calls.length, 1);
+});
+
 test('signing initials commits once and returns success after writing the audit log', async (t) => {
   const imageBytes = Buffer.from('signature-image');
   const proposal = {

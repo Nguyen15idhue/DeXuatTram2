@@ -1,6 +1,7 @@
 const pool = require('../utils/db');
 const path = require('path');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const dynamicUtils = require('./dynamicUtils');
 const proposalGradingService = require('./proposalGradingService');
 
@@ -495,9 +496,13 @@ const draftRevision = (proposal) => crypto.createHash('sha256').update(JSON.stri
   proposal.saved_on_date
 ])).digest('hex');
 
+const proposalEditRevision = ({ saved_on_date, ...proposal }) =>
+  crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex');
+exports.proposalEditRevision = proposalEditRevision;
+
 exports.getGenerationDraft = async (id) => {
   const [rows] = await pool.query(
-    "SELECT chot_so_luong_tru, tong_gia_tri_chot, DATE_FORMAT(ngay_du_kien_on, '%Y-%m-%d') AS saved_on_date FROM station_proposals WHERE id=?",
+    "SELECT *, DATE_FORMAT(ngay_du_kien_on, '%Y-%m-%d') AS saved_on_date FROM station_proposals WHERE id=?",
     [id]
   );
   if (!rows.length) throw err('Không tìm thấy đề xuất', 404);
@@ -506,11 +511,15 @@ exports.getGenerationDraft = async (id) => {
     chot_so_luong_tru: typeof proposal.chot_so_luong_tru === 'string' ? JSON.parse(proposal.chot_so_luong_tru) : proposal.chot_so_luong_tru,
     tong_gia_tri_chot: proposal.tong_gia_tri_chot,
     ngay_du_kien_on: proposal.saved_on_date,
-    revision: draftRevision(proposal)
+    revision: draftRevision(proposal),
+    proposal_revision: proposalEditRevision(proposal)
   };
 };
 
-exports.saveGenerationDraft = async ({ user, id, chotSoLuongTru, ngayDuKienOn, revision, ip } = {}) => {
+exports.saveGenerationDraft = async ({
+  user, id, chotSoLuongTru, ngayDuKienOn, revision, ip,
+  fieldEdits, expectedProposalRevision
+} = {}) => {
   if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw err('Đề xuất không hợp lệ', 400);
   const date = normalizeExpectedOnDate(ngayDuKienOn);
   if (!date) throw err('Vui lòng nhập ngày dự kiến ON', 400);
@@ -535,28 +544,86 @@ exports.saveGenerationDraft = async ({ user, id, chotSoLuongTru, ngayDuKienOn, r
     if (draftRevision(proposal) !== revision) {
       throw err('Trụ chốt hoặc ngày dự kiến ON đã thay đổi, vui lòng tải lại', 409);
     }
-    await connection.query(
-      'UPDATE station_proposals SET chot_so_luong_tru=?, tong_gia_tri_chot=?, ngay_du_kien_on=?, updated_at=NOW() WHERE id=?',
-      [JSON.stringify(rows), total, date, proposal.id]
-    );
-    await require('./proposalLifecycle').logActivity({
-      proposalId: proposal.id, action: 'updated', fromStatus: proposal.status, toStatus: proposal.status,
-      actorId: user.id, actorRole: user.role, source: 'user', ip, connection,
-      changedFields: {
-        chot_so_luong_tru: { label: 'Số lượng trụ chốt', old: JSON.stringify(proposal.chot_so_luong_tru || []), new: JSON.stringify(rows) },
-        tong_gia_tri_chot: { label: 'Tổng giá trị chốt', old: String(proposal.tong_gia_tri_chot ?? ''), new: String(total) },
-        ngay_du_kien_on: { label: 'Ngày dự kiến ON', old: proposal.saved_on_date || '', new: date }
-      }
+    if (fieldEdits !== undefined && expectedProposalRevision !== proposalEditRevision(proposal)) {
+      throw err('Thông tin đề xuất đã thay đổi, vui lòng tải lại trước khi lưu', 409);
+    }
+    const fields = fieldEdits === undefined ? [] : await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
+    const updates = fieldEdits === undefined ? {} : await require('./proposalReportGenerationService').normalizeGenerationEdits({
+      entries: fieldEdits, proposal, fields
     });
+    if (Object.hasOwn(updates, 'ngay_du_kien_on') && updates.ngay_du_kien_on !== date) {
+      throw err('Ngày dự kiến ON trong mẫu không khớp ngày ON đã chọn', 400);
+    }
+    delete updates.ngay_du_kien_on;
+    const merged = dynamicUtils.mergeData(proposal, fields);
+    const changedFields = {};
+    for (const [key, value] of Object.entries(updates)) {
+      const old = merged[key] instanceof Date
+        ? normalizeExpectedOnDate(merged[key].toISOString().slice(0, 10)) : merged[key];
+      if (String(old ?? '') !== String(value ?? '')) {
+        changedFields[key] = { label: fields.find(field => field.key === key)?.label || key, old: old ?? null, new: value };
+      }
+    }
+    const oldRows = typeof proposal.chot_so_luong_tru === 'string'
+      ? JSON.parse(proposal.chot_so_luong_tru) : proposal.chot_so_luong_tru;
+    const draftChanged = !isDeepStrictEqual(oldRows, rows)
+      || Number(proposal.tong_gia_tri_chot) !== Number(total) || proposal.saved_on_date !== date;
+    const changed = draftChanged || Object.keys(changedFields).length > 0;
+    if (changed) {
+      const changedUpdates = Object.fromEntries(Object.keys(changedFields).map(key => [key, updates[key]]));
+      const { fixedData, dynamicData } = dynamicUtils.splitData('station_proposals', changedUpdates, fields);
+      const custom = { ...parseCustomData(proposal.custom_data), ...dynamicData };
+      if (fieldEdits !== undefined) {
+        const computed = await require('./dynamicEngineService').computePostFormulas(
+          'station_proposals', proposal.id,
+          { ...merged, ...updates, chot_so_luong_tru: rows, tong_gia_tri_chot: total, ngay_du_kien_on: date },
+          proposal.user_id, null, { connection, excludeKeys: ['ma_de_xuat'] }
+        );
+        for (const [key, value] of Object.entries(computed)) {
+          if (fields.some(field => field.key === key && field.source_type === 'json')) {
+            if (!isDeepStrictEqual(custom[key], value)) {
+              changedFields[key] = { label: fields.find(field => field.key === key).label, old: custom[key] ?? null, new: value };
+            }
+            custom[key] = value;
+          }
+        }
+      }
+      const extra = Object.entries(fixedData);
+      if (fieldEdits !== undefined) extra.push(['custom_data', JSON.stringify(custom)]);
+      await connection.query(
+        `UPDATE station_proposals SET chot_so_luong_tru=?, tong_gia_tri_chot=?, ngay_du_kien_on=?${extra.map(([key]) => `, \`${key}\`=?`).join('')}, updated_at=NOW() WHERE id=?`,
+        [JSON.stringify(rows), total, date, ...extra.map(([, value]) => value === '' ? null : value), proposal.id]
+      );
+    }
+    if (changed) {
+      await require('./proposalLifecycle').logActivity({
+        proposalId: proposal.id, action: 'updated', fromStatus: proposal.status, toStatus: proposal.status,
+        actorId: user.id, actorRole: user.role, source: 'user', ip, connection,
+        changedFields: {
+          ...changedFields,
+          ...(draftChanged ? {
+            chot_so_luong_tru: { label: 'Số lượng trụ chốt', old: JSON.stringify(proposal.chot_so_luong_tru || []), new: JSON.stringify(rows) },
+            tong_gia_tri_chot: { label: 'Tổng giá trị chốt', old: String(proposal.tong_gia_tri_chot ?? ''), new: String(total) },
+            ngay_du_kien_on: { label: 'Ngày dự kiến ON', old: proposal.saved_on_date || '', new: date }
+          } : {})
+        }
+      });
+    }
     const [saved] = await connection.query(
-      "SELECT chot_so_luong_tru, tong_gia_tri_chot, DATE_FORMAT(ngay_du_kien_on, '%Y-%m-%d') AS saved_on_date FROM station_proposals WHERE id=?",
+      "SELECT *, DATE_FORMAT(ngay_du_kien_on, '%Y-%m-%d') AS saved_on_date FROM station_proposals WHERE id=?",
       [proposal.id]
     );
     const nextRevision = draftRevision(saved[0]);
+    const savedValues = dynamicUtils.mergeData(saved[0], fields);
     await connection.commit();
     return {
       chot_so_luong_tru: rows, tong_gia_tri_chot: total, ngay_du_kien_on: date,
-      revision: nextRevision
+      revision: nextRevision, proposal_revision: proposalEditRevision(saved[0]),
+      changed,
+      values: Object.fromEntries(Object.keys(updates).map(key => {
+        const value = savedValues[key];
+        return [key, value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '')];
+      }))
     };
   } catch (error) {
     await connection.rollback();

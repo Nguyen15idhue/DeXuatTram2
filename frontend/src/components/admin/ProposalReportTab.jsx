@@ -325,7 +325,10 @@ const ProposalReportTab = ({ tab }) => {
         onSaved={handleUploaded}
       />
 
-      {previewRecord && <ProposalReportPreviewModal record={previewRecord} onClose={() => setPreviewRecord(null)} onSaved={() => {
+      {previewRecord && <ProposalReportPreviewModal record={previewRecord} onClose={(changed) => {
+        setPreviewRecord(null);
+        if (changed) loadItems(page, pageSize, debouncedSearch, appliedFilters);
+      }} onSaved={() => {
         setPreviewRecord(null);
         setToastType('success');
         setToastMessage('Đã gửi BCĐX sang bước duyệt');

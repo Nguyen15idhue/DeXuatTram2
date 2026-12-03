@@ -3,6 +3,7 @@ export const invalidateReportPreview = (state) => ({
   ready: false,
   proof: "",
   previewBlob: null,
+  docxBlob: null,
   warnings: [],
   blocking: [],
 });

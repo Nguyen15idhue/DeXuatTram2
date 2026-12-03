@@ -55,6 +55,7 @@ import {
   LayoutTemplate,
   Paperclip,
   PenSquare,
+  Printer,
   RotateCcw,
   Upload,
 } from "lucide-react";
@@ -97,6 +98,11 @@ const AdminProposalSignDetailPage = () => {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const docRef = useRef(null);
+  const printRef = useRef(null);
+  const printMounted = useRef(false);
+  const [printUrl, setPrintUrl] = useState("");
+  const [preparingPrint, setPreparingPrint] = useState(false);
+  const [printReady, setPrintReady] = useState(false);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -114,6 +120,44 @@ const AdminProposalSignDetailPage = () => {
   const [toast, setToast] = useState({ message: "", type: "success" });
   const [documentId, setDocumentId] = useState(null);
   const [recoveryModal, setRecoveryModal] = useState(false);
+
+  useEffect(() => {
+    printMounted.current = true;
+    return () => { printMounted.current = false; };
+  }, []);
+
+  useEffect(() => () => {
+    if (printUrl) URL.revokeObjectURL(printUrl);
+  }, [printUrl]);
+
+  const printPdf = () => {
+    try {
+      if (!printRef.current?.contentWindow) throw new Error("Chưa tải xong PDF để in");
+      printRef.current.contentWindow.focus();
+      printRef.current.contentWindow.print();
+    } catch (cause) {
+      setToast({
+        message: `${cause.message || "Trình duyệt không hỗ trợ in tự động"}. Bạn có thể chọn “Mở PDF để in”.`,
+        type: "error",
+      });
+    }
+  };
+
+  const handlePrint = async () => {
+    setPreparingPrint(true);
+    setPrintReady(false);
+    try {
+      const { blob } = await proposalSignatureService.downloadSignedDocument(id, token, {
+        documentId: activeDocument?.id, format: "pdf",
+      });
+      if (!printMounted.current) return;
+      setPrintUrl(URL.createObjectURL(blob));
+    } catch (cause) {
+      setToast({ message: cause.message || "Không chuẩn bị được bản in BCĐX", type: "error" });
+    } finally {
+      if (printMounted.current) setPreparingPrint(false);
+    }
+  };
 
   const loadDetail = useCallback(async () => {
     if (!id) return;
@@ -706,6 +750,10 @@ const AdminProposalSignDetailPage = () => {
             </h2>
           </div>
           <div className="flex items-center gap-2">
+            <button type="button" className="btn btn-outline btn-sm gap-1"
+              onClick={handlePrint} disabled={preparingPrint || !activeFile}>
+              <Printer size={15} /> {preparingPrint ? "Đang chuẩn bị bản in…" : "In BCĐX"}
+            </button>
             {showSignButton && (
               <>
                 <button
@@ -774,6 +822,23 @@ const AdminProposalSignDetailPage = () => {
           signing={signing}
         />
       </section>
+      {printUrl && (
+        <div className="modal modal-open z-[100]" role="dialog" aria-modal="true" aria-label="In BCĐX">
+          <div className="modal-box w-11/12 max-w-6xl">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold">In BCĐX</h3>
+              <div className="flex gap-2">
+                <button className="btn btn-primary btn-sm" disabled={!printReady} onClick={printPdf}>In lại</button>
+                <a className="btn btn-outline btn-sm" href={printUrl} target="_blank" rel="noreferrer">Mở PDF để in</a>
+                <button className="btn btn-ghost btn-sm" onClick={() => setPrintUrl("")}>Đóng</button>
+              </div>
+            </div>
+            <iframe ref={printRef} title="PDF in BCĐX" src={printUrl} className="h-[75vh] w-full border-0"
+              onLoad={() => { setPrintReady(true); printPdf(); }}
+              onError={() => setToast({ message: "Không mở được bản in. Hãy chọn “Mở PDF để in”.", type: "error" })} />
+          </div>
+        </div>
+      )}
       {recoveryModal && activeDocument && (
         <ProposalDocumentRecoveryModal
           proposalId={detail.id}

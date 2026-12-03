@@ -4,6 +4,72 @@ const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:5174';
 test.use({ baseURL });
 
 for (const renderer of ['leaflet', 'maplibre']) {
+  test(`${renderer}: distance labels remain visible at every zoom`, async ({ page, request }) => {
+    test.setTimeout(90000);
+    if (renderer === 'maplibre') {
+      const response = await request.get('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf');
+      expect(response.ok()).toBe(true);
+      const glyphs = await response.body();
+      await page.route('**/fonts/**', route => route.fulfill({ contentType: 'application/x-protobuf', body: glyphs }));
+    }
+    await page.route('**/api/**', route => route.fulfill({ json: { success: true, data: {} } }));
+    await page.goto('/login');
+    await page.evaluate(async renderer => {
+      const container = document.createElement('div');
+      container.style.cssText = 'position:fixed;inset:0;z-index:9999;background:white';
+      document.body.appendChild(container);
+      const module = await import(`/src/components/map/renderers/${renderer}Runtime.js`);
+      const runtime = await module[renderer === 'leaflet' ? 'createLeafletRuntime' : 'createMaplibreRuntime']({
+        container, center: [21.02, 105.85], zoom: 6,
+        style: { version: 8, sources: {}, layers: [] },
+      });
+      if (!runtime) throw new Error('Map renderer unavailable');
+      window.__distanceTest = runtime;
+      runtime.setPolylines([]);
+    }, renderer);
+    if (renderer === 'maplibre') {
+      await page.waitForFunction(() => !!window.__distanceTest.map.getSource('app-polylines'));
+    }
+    await page.evaluate(() => {
+      window.__distanceTest.setPolylines([{
+        a: { latitude: 21.02, longitude: 105.85 },
+        b: { latitude: 21.0201, longitude: 105.8501 },
+        distance_m: 15,
+      }]);
+    });
+    for (const zoom of [6, 9, 11, 12, 15]) {
+      await page.evaluate(zoom => {
+        const { map, id } = window.__distanceTest;
+        if (id === 'maplibre') map.jumpTo({ zoom });
+        else map.setZoom(zoom, { animate: false });
+      }, zoom);
+      if (renderer === 'leaflet') {
+        await expect(page.locator('.dup-distance-label')).toBeVisible();
+        await expect(page.locator('.dup-distance-label')).toContainText('15');
+      } else {
+        await expect.poll(() => page.evaluate(() => {
+          const map = window.__distanceTest.map;
+          if (!map.getLayer('app-polylines-label')) return [];
+          return map.queryRenderedFeatures({ layers: ['app-polylines-label'] }).map(feature => feature.properties._label);
+        }), { timeout: 20000 }).toContain('15 m');
+      }
+      if (renderer === 'maplibre') {
+        await page.evaluate(() => {
+          window.__distanceTest.map.jumpTo({ zoom: 6 });
+          window.__distanceTest.setStyle({
+            version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } }],
+          });
+        });
+        await expect.poll(() => page.evaluate(() => {
+          const map = window.__distanceTest.map;
+          if (!map.getLayer('app-polylines-label')) return [];
+          return map.queryRenderedFeatures({ layers: ['app-polylines-label'] }).map(feature => feature.properties._label);
+        })).toContain('15 m');
+      }
+    }
+    await page.evaluate(() => window.__distanceTest.remove());
+  });
+
   test(`${renderer}: station filters include active and deploying proposals on both maps`, async ({ page }) => {
     test.setTimeout(120000);
     const errors = [];

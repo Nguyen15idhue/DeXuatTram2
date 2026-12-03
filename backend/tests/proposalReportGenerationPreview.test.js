@@ -191,10 +191,98 @@ test('preview filters templates, applies permitted edits without database writes
     values: { ten_phap_nhan: 'Tên mới', so_luong: '3' }
   });
   assert.equal(result.pdfBuffer.toString(), '%PDF-test');
+  assert.match(new PizZip(result.docxBuffer).file('word/document.xml').asText(), /Tên mới: 3/);
   assert.ok(queries.every((sql) => /^\s*SELECT/i.test(sql)));
   await assert.rejects(generation.preview({ proposalId: 4, templateId: 11, user, values: {} }), /không khả dụng/);
   await assert.rejects(generation.preview({ proposalId: 4, templateId: 10, user, values: { status: 'APPROVED' } }), /không được phép|không hợp lệ/);
   await assert.rejects(generation.preview({ proposalId: 4, templateId: 10, user, values: { ngay_du_kien: '2026-02-31' } }), /ngày không hợp lệ/);
+});
+
+test('generation save merges proposal fields transactionally, detects concurrent edits and leaves unchanged pair previews valid', async (t) => {
+  const rows = [{ mo_hinh: 'LK', so_luong: 2, loai_tru: 'DC60', gia_chot: 100, thanh_tien: 200 }];
+  let proposal = {
+    id: 4, user_id: 1, status: 'PROPOSAL_REPORT_CREATING', owner_name: 'Old owner',
+    owner_phone: '0901234567', custom_data: { mo_hinh_dau_tu: 'LK', investor: 'Old', unrelated: 'Keep' },
+    chot_so_luong_tru: rows, tong_gia_tri_chot: '200.00', saved_on_date: '2026-12-01'
+  };
+  const definitions = [
+    { key: 'mo_hinh_dau_tu', type: 'select', source_type: 'json' },
+    { key: 'investor', label: 'Investor', type: 'text', source_type: 'json', required: 1 },
+    { key: 'owner_name', label: 'Owner', type: 'text', source_type: 'fixed', required: 1 },
+    { key: 'owner_phone', label: 'Phone', type: 'phone', source_type: 'fixed', required: 1 },
+    { key: 'derived', label: 'Derived', type: 'formula', source_type: 'json' },
+    { key: 'status', label: 'Status', type: 'text', source_type: 'fixed' }
+  ];
+  const mapping = { tokens: Object.fromEntries(definitions.map(field => [field.key, { source: 'field', key: field.key }])) };
+  t.mock.method(templates, 'listTemplates', async () => [{ ...template, model: 'LK', mapping }]);
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => definitions);
+  t.mock.method(reports, 'normalizePreviewChotRows', async () => ({ rows, total: 200 }));
+  t.mock.method(require('../src/services/dynamicEngineService'), 'computePostFormulas', async () => ({ derived: 'Calculated' }));
+  const logs = [];
+  t.mock.method(lifecycle, 'logActivity', async entry => logs.push(entry));
+  let before, writes = 0, rolledBack = 0;
+  const connection = {
+    beginTransaction: async () => { before = structuredClone(proposal); },
+    commit: async () => {},
+    rollback: async () => { proposal = before; rolledBack++; },
+    release: () => {},
+    query: async (sql, params) => {
+      if (!sql.startsWith('UPDATE')) return [[structuredClone(proposal)]];
+      writes++;
+      const keys = [...sql.matchAll(/(?:SET |, )`?(\w+)`?=\?/g)].map(match => match[1]);
+      keys.forEach((key, index) => {
+        const value = params[index];
+        if (key === 'ngay_du_kien_on') proposal.saved_on_date = value;
+        else if (key === 'tong_gia_tri_chot') proposal[key] = Number(value).toFixed(2);
+        else proposal[key] = ['custom_data', 'chot_so_luong_tru'].includes(key) ? JSON.parse(value) : value;
+      });
+      return [{ affectedRows: 1 }];
+    }
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'query', async sql => sql.includes('FROM users')
+    ? [[{ custom_data: {} }]] : [[structuredClone(proposal)]]);
+  const draft = await reports.getGenerationDraft(4);
+  const request = {
+    user, id: 4, chotSoLuongTru: rows, ngayDuKienOn: '2026-12-01',
+    revision: draft.revision, expectedProposalRevision: draft.proposal_revision,
+    fieldEdits: [{ template_id: 10, values: { investor: 'New', owner_name: 'New owner' } }]
+  };
+  const saved = await reports.saveGenerationDraft(request);
+  assert.equal(proposal.owner_name, 'New owner');
+  assert.deepEqual(proposal.custom_data, {
+    mo_hinh_dau_tu: 'LK', investor: 'New', unrelated: 'Keep', derived: 'Calculated'
+  });
+  assert.equal(proposal.status, 'PROPOSAL_REPORT_CREATING');
+  assert.equal(saved.values.investor, 'New');
+  assert.equal(logs[0].changedFields.owner_name.old, 'Old owner');
+  const unchanged = await reports.saveGenerationDraft({ ...request, expectedProposalRevision: saved.proposal_revision });
+  assert.equal(unchanged.changed, false);
+  assert.equal(unchanged.proposal_revision, saved.proposal_revision);
+  assert.equal(writes, 1);
+  await assert.rejects(reports.saveGenerationDraft(request), { statusCode: 409 });
+  const next = { ...request, expectedProposalRevision: saved.proposal_revision };
+  await assert.rejects(reports.saveGenerationDraft({ ...next,
+    fieldEdits: [{ template_id: 10, values: { owner_phone: '123' } }]
+  }), /10 hoặc 11/);
+  await assert.rejects(reports.saveGenerationDraft({ ...next,
+    fieldEdits: [{ template_id: 10, values: { owner_name: 'A'.repeat(101) } }]
+  }), /tối đa 100/);
+  await assert.rejects(reports.saveGenerationDraft({ ...next,
+    fieldEdits: [{ template_id: 10, values: { status: 'APPROVED' } }]
+  }), /không được phép/);
+  await assert.rejects(reports.saveGenerationDraft({ ...next,
+    fieldEdits: [{ template_id: 10, values: { investor: 'A' } }, { template_id: 10, values: { investor: 'B' } }]
+  }), /không thống nhất/);
+  t.mock.method(lifecycle, 'logActivity', async () => { throw new Error('Audit unavailable'); });
+  await assert.rejects(reports.saveGenerationDraft({ ...next,
+    fieldEdits: [{ template_id: 10, values: { investor: 'Must rollback' } }]
+  }), /Audit unavailable/);
+  assert.equal(proposal.custom_data.investor, 'New');
+  t.mock.method(require('../src/services/proposalAccessService'), 'canActAsProposalOwner', async () => false);
+  await assert.rejects(reports.saveGenerationDraft({ ...next, user: { id: 99, role: 'ADMIN' } }), { statusCode: 403 });
+  assert.equal(proposal.custom_data.investor, 'New');
+  assert.equal(rolledBack, 7);
 });
 
 test('only the unchanged, complete preview PDF may be sent for review', async (t) => {

@@ -280,7 +280,10 @@ const AdminProposalReportDetailPage = () => {
         onClose={() => setUploadOpen(false)}
         onSaved={handleUploaded}
       />
-      {previewOpen && <ProposalReportPreviewModal record={proposal} onClose={() => setPreviewOpen(false)} onSaved={async () => {
+      {previewOpen && <ProposalReportPreviewModal record={proposal} onClose={(changed) => {
+        setPreviewOpen(false);
+        if (changed) loadDetail();
+      }} onSaved={async () => {
         setPreviewOpen(false);
         setToast('Đã gửi BCĐX sang bước duyệt');
         await loadDetail();

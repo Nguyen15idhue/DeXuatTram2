@@ -167,7 +167,8 @@ exports.saveGenerationDraft = async (req, res) => {
   try {
     const data = await proposalReportService.saveGenerationDraft({
       user: req.user, id: req.params.id, chotSoLuongTru: req.body?.chot_so_luong_tru,
-      ngayDuKienOn: req.body?.ngay_du_kien_on, revision: req.body?.revision, ip: req.ip
+      ngayDuKienOn: req.body?.ngay_du_kien_on, revision: req.body?.revision, ip: req.ip,
+      fieldEdits: req.body?.field_edits, expectedProposalRevision: req.body?.proposal_revision
     });
     res.set('Cache-Control', 'no-store').json({ success: true, data });
   } catch (error) {
@@ -184,6 +185,7 @@ exports.generationPreview = async (req, res) => {
       inputs: req.body?.inputs,
       chotSoLuongTru: req.body?.chot_so_luong_tru,
       savedDraftRevision: req.body?.saved_draft_revision,
+      savedProposalRevision: req.body?.proposal_revision,
       reportModel: req.body?.report_model,
       user: req.user
     });
@@ -192,6 +194,7 @@ exports.generationPreview = async (req, res) => {
         success: true,
         data: {
           pdf: result.pdfBuffer.toString('base64'),
+          docx: result.docxBuffer.toString('base64'),
           warnings: [...(result.warnings || []), ...(result.fontWarnings || [])],
           blocking: result.blocking || [],
           signature_anchors: result.signatureAnchors,

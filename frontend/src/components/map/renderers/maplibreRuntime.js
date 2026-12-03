@@ -390,7 +390,7 @@ export async function createMaplibreRuntime({ container, center, zoom, style, ti
   }
 
   function applyPolylines() {
-    const { pairs, renderPopup } = polylinesState || {};
+    const { pairs, renderPopup, showLabels = true } = polylinesState || {};
     if (!pairs) return;
     const features = pairs
       .map((pr) => {
@@ -408,7 +408,18 @@ export async function createMaplibreRuntime({ container, center, zoom, style, ti
         };
       })
       .filter(Boolean);
-    const data = { type: 'FeatureCollection', features };
+    const data = { type: 'FeatureCollection', features: features.flatMap(feature => {
+      if (!showLabels) return [feature];
+      const [a, b] = feature.geometry.coordinates;
+      return [feature, {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] },
+        properties: feature.properties,
+      }];
+    }) };
+    if (features.length && !map.getStyle().glyphs) {
+      map.setGlyphs('https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf');
+    }
     if (!map.getSource('app-polylines')) {
       map.addSource('app-polylines', { type: 'geojson', data });
       sourceIds.add('app-polylines');
@@ -416,23 +427,9 @@ export async function createMaplibreRuntime({ container, center, zoom, style, ti
         id: 'app-polylines-line',
         type: 'line',
         source: 'app-polylines',
+        filter: ['==', ['geometry-type'], 'LineString'],
         paint: { 'line-color': ['get', '_color'], 'line-width': 3, 'line-opacity': 0.85 },
       });
-      try {
-        map.addLayer({
-          id: 'app-polylines-label',
-          type: 'symbol',
-          source: 'app-polylines',
-          minzoom: 12,
-          layout: {
-            'symbol-placement': 'line-center',
-            'text-field': ['get', '_label'],
-            'text-size': 11,
-            'text-font': ['Noto Sans Regular'],
-          },
-          paint: { 'text-color': '#374151', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 },
-        });
-      } catch { /* style lacks glyphs */ }
       map.on('click', 'app-polylines-line', (e) => {
         const pair = pairs[0];
         if (renderPopup && pair) openPopup({ renderPopup: () => renderPopup(pair) }, e.lngLat);
@@ -442,6 +439,24 @@ export async function createMaplibreRuntime({ container, center, zoom, style, ti
       overlayOrderDirty = true;
     } else {
       map.getSource('app-polylines').setData(data);
+    }
+    if (features.length && !map.getLayer('app-polylines-label')) {
+      map.addLayer({
+        id: 'app-polylines-label',
+        type: 'symbol',
+        source: 'app-polylines',
+        filter: ['==', ['geometry-type'], 'Point'],
+        layout: {
+          'symbol-placement': 'point',
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+          'text-field': ['get', '_label'],
+          'text-size': 11,
+          'text-font': ['Noto Sans Regular'],
+        },
+        paint: { 'text-color': '#374151', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 },
+      });
+      overlayOrderDirty = true;
     }
   }
 
@@ -517,6 +532,8 @@ export async function createMaplibreRuntime({ container, center, zoom, style, ti
           'text-size': 12,
           'text-font': ['Noto Sans Regular'],
           'text-offset': [0, -1.2],
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
         },
         paint: { 'text-color': '#111827', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
       });

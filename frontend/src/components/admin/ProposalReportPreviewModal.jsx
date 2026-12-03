@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { proposalReportService } from "../../services/api";
 import { ensureDocumentResponse } from "../../utils/proposalDocuments";
@@ -22,6 +22,7 @@ import {
 const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const { token } = useAuth();
   const mounted = useRef(false);
+  const savedChanges = useRef(false);
   const [templates, setTemplates] = useState([]);
   const [templateId, setTemplateId] = useState("");
   const [values, setValues] = useState({});
@@ -30,6 +31,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [warnings, setWarnings] = useState([]);
   const [blocking, setBlocking] = useState([]);
   const [previewBlob, setPreviewBlob] = useState(null);
+  const [docxBlob, setDocxBlob] = useState(null);
   const [proof, setProof] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -38,6 +40,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [poleRows, setPoleRows] = useState(null);
   const [expectedOnDate, setExpectedOnDate] = useState("");
   const [draftRevision, setDraftRevision] = useState("");
+  const [proposalRevision, setProposalRevision] = useState("");
   const [editingPoles, setEditingPoles] = useState(false);
   const [signers, setSigners] = useState([]);
   const [initialSigners, setInitialSigners] = useState([]);
@@ -55,7 +58,6 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
   const [documents, setDocuments] = useState([]);
   const [retainedDocumentId, setRetainedDocumentId] = useState("");
   const [viewingFile, setViewingFile] = useState(null);
-  const [draftDirty, setDraftDirty] = useState(true);
   const [sharedValues, setSharedValues] = useState({});
   const [sharedInputs, setSharedInputs] = useState({});
 
@@ -93,6 +95,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
             setModelTab("LK");
           setExpectedOnDate(draft?.ngay_du_kien_on || "");
           setDraftRevision(draft?.revision || "");
+          setProposalRevision(draft?.proposal_revision || "");
         }
       })
       .catch((cause) => {
@@ -131,6 +134,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     values,
     inputs,
     previewBlob,
+    docxBlob,
     proof,
     warnings,
     blocking,
@@ -185,6 +189,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     setPreviewUrl("");
     setProof("");
     setPreviewBlob(null);
+    setDocxBlob(null);
     setWarnings([]);
     setBlocking([]);
   };
@@ -224,6 +229,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
       ),
     );
     setPreviewBlob(next.previewBlob || null);
+    setDocxBlob(next.docxBlob || null);
     setPreviewUrl(
       next.ready && next.previewBlob
         ? URL.createObjectURL(next.previewBlob)
@@ -296,32 +302,61 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
         throw new Error("Bảng trụ phải có NQ hoặc LK và không được chứa TĐT.");
       }
       let revision = draftRevision;
-      if (!isPair || draftDirty) {
+      let savedProposalRevision = proposalRevision;
+      let previewValues = values;
+      {
+        const entries = (isPair ? Object.values(allPairStates) : [currentPairState()])
+          .filter(state => state.templateId && !state.retainedDocumentId)
+          .map(state => ({
+            template_id: Number(state.templateId),
+            values: Object.hasOwn(state.values, "ngay_du_kien_on")
+              ? { ...state.values, ngay_du_kien_on: expectedOnDate }
+              : state.values,
+          }));
         const draftResponse = await proposalReportService.saveGenerationDraft(
           record.id,
           {
             chot_so_luong_tru: poleRows,
             ngay_du_kien_on: expectedOnDate,
             revision: draftRevision,
+            proposal_revision: proposalRevision,
+            field_edits: entries,
           },
           token,
         );
         ensureDocumentResponse(draftResponse);
         saved = true;
+        savedChanges.current ||= !!draftResponse.data.changed;
         if (!mounted.current) return;
         revision = draftResponse.data.revision;
         setDraftRevision(revision);
+        setProposalRevision(draftResponse.data.proposal_revision);
+        savedProposalRevision = draftResponse.data.proposal_revision;
         setPoleRows(draftResponse.data.chot_so_luong_tru);
-        setDraftDirty(false);
+        previewValues = Object.fromEntries(Object.entries(values).map(([key, value]) => [
+          key, draftResponse.data.values?.[key] ?? value,
+        ]));
+        setValues(previewValues);
+        const refreshTemplates = items => (items || []).map(item => ({
+          ...item,
+          fields: item.fields?.map(field => Object.hasOwn(draftResponse.data.values || {}, field.key)
+            ? { ...field, value: draftResponse.data.values[field.key] } : field),
+        }));
+        setTemplates(refreshTemplates);
+        setTemplatesByModel(current => Object.fromEntries(
+          Object.entries(current).map(([model, items]) => [model, refreshTemplates(items)]),
+        ));
+        if (isPair && draftResponse.data.changed) invalidatePairPreviews();
       }
       const result = await proposalReportService.previewGeneration(
         record.id,
         {
           template_id: Number(templateId),
-          values: Object.hasOwn(values, "ngay_du_kien_on")
-            ? { ...values, ngay_du_kien_on: expectedOnDate }
-            : values,
+          values: Object.hasOwn(previewValues, "ngay_du_kien_on")
+            ? { ...previewValues, ngay_du_kien_on: expectedOnDate }
+            : previewValues,
           saved_draft_revision: revision,
+          proposal_revision: savedProposalRevision,
           ...(isPair ? { report_model: modelTab } : {}),
           ...(template?.input_fields?.length ? { inputs } : {}),
         },
@@ -332,6 +367,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
       setWarnings(result.warnings);
       setBlocking(result.blocking);
       setPreviewBlob(result.blob);
+      setDocxBlob(result.docxBlob);
       setProof(result.proof || "");
       setSigners(
         buildSignersFromAnchors(result.signatureAnchors).map((signer) =>
@@ -346,11 +382,22 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
     } catch (cause) {
       if (mounted.current)
         setError(
-          `${saved ? "Đã lưu trụ chốt và ngày ON. " : ""}${cause.message || "Không tạo được bản xem thử"}`,
+          `${saved ? "Đã lưu thông tin đề xuất, trụ chốt và ngày ON. " : ""}${cause.message || "Không tạo được bản xem thử"}`,
         );
     } finally {
       if (mounted.current) setRendering(false);
     }
+  };
+
+  const downloadWord = () => {
+    if (!docxBlob) return;
+    const url = URL.createObjectURL(docxBlob);
+    const link = document.createElement("a");
+    link.href = url;
+    const code = record.ma_de_xuat || record.custom_data?.ma_de_xuat || record.id;
+    link.download = `BCDX_${isPair ? `${modelTab}_` : ""}${code}.docx`.replace(/[\\/:*?"<>|]/g, "_");
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
   };
 
   const candidateDetails = (candidate) => ({
@@ -530,7 +577,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           <button
             type="button"
             className="btn btn-ghost btn-sm btn-circle"
-            onClick={onClose}
+            onClick={() => onClose(savedChanges.current)}
             disabled={rendering}
             aria-label="Đóng"
           >
@@ -538,7 +585,7 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           </button>
         </div>
         <div className="alert alert-warning my-3 text-sm">
-          Khi xem thử, hệ thống lưu trụ chốt và ngày ON vào đề xuất trước. Vị
+          Khi xem thử, hệ thống lưu thông tin đề xuất đã chỉnh sửa, trụ chốt và ngày ON trước. Vị
           trí ký chỉ lưu tạm khi cửa sổ này mở và được gửi cùng PDF khi xác
           nhận.
         </div>
@@ -603,7 +650,6 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                     disabled={rendering}
                     onChange={(event) => {
                       setExpectedOnDate(event.target.value);
-                      setDraftDirty(true);
                       invalidatePairPreviews();
                     }}
                   />
@@ -847,6 +893,10 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                         </div>
                       </>
                     )}
+                    <p className="text-sm text-base-content/70">
+                      Thông tin đề xuất chỉnh sửa tại đây sẽ được cập nhật khi lưu
+                      và xem thử. Trường nhập bổ sung riêng của mẫu chỉ dùng để tạo tài liệu.
+                    </p>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -855,8 +905,14 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
                     >
                       {rendering
                         ? "Đang lưu và tạo bản xem thử..."
-                        : "Lưu và tạo BCĐX"}
+                        : "Lưu và xem thử"}
                     </button>
+                    {previewUrl && docxBlob && (
+                      <button type="button" className="btn btn-outline btn-sm ml-2"
+                        disabled={rendering || blocking.length > 0} onClick={downloadWord}>
+                        <Download size={15} /> Tải Word (.docx)
+                      </button>
+                    )}
                   </>
                 )}
                 {warnings.length > 0 && (
@@ -1260,7 +1316,6 @@ const ProposalReportPreviewModal = ({ record, onClose, onSaved }) => {
           onSelectPoles={(rows) => {
             setPoleRows(rows);
             if (isPair) {
-              setDraftDirty(true);
               if (!rows.some((row) => row.mo_hinh === modelTab)) {
                 const next = ["NQ", "LK"].find((model) =>
                   rows.some((row) => row.mo_hinh === model),

@@ -19,7 +19,18 @@ const EDIT_STATUSES = new Set([
   'PROPOSAL_REPORT_UPDATING'
 ]);
 const EDITABLE_TYPES = new Set(['text', 'textarea', 'email', 'phone', 'url', 'number', 'date']);
-const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const FORBIDDEN_KEYS = new Set([
+  '__proto__', 'prototype', 'constructor', 'id', 'user_id', 'status', 'custom_data',
+  'ma_de_xuat', 'ma_de_xuat_gen', 'tracking_code', 'created_at', 'updated_at',
+  'note', 'review_level', 'signed_file_id', 'station_id', 'reject_reason',
+  'reviewed_by', 'reviewed_at', 'quy_hoach_score', 'quy_hoach_note', 'phap_ly_score', 'phap_ly_note',
+  'tong_gia_tri_chot', 'chot_so_luong_tru'
+]);
+const EDITABLE_COLUMNS = new Set([
+  'owner_name', 'owner_phone', 'address', 'area', 'description',
+  'latitude', 'longitude', 'land_type', 'ngay_du_kien_on'
+]);
+const COLUMN_TEXT_LIMITS = { owner_name: 100, owner_phone: 20, address: 255, area: 50, land_type: 100 };
 const SIGN_ANCHOR_RE = /^\{sign_[a-z0-9_]+\}$/i;
 const DEFAULT_SIGNATURE_BOX = { width: 0.30, height: 0.10 };
 const DEFAULT_QR = { size_cm: 4, width_px: 600 };
@@ -144,6 +155,7 @@ const editableFields = (template, fields, proposal) => {
     if (!binding || binding.source !== 'field' || result.has(binding.key)) continue;
     const field = byKey.get(binding.key);
     if (!field || FORBIDDEN_KEYS.has(field.key) || !EDITABLE_TYPES.has(field.type)) continue;
+    if (field.source_type === 'fixed' && !EDITABLE_COLUMNS.has(field.key)) continue;
     const value = proposal[field.key];
     if (value !== null && value !== undefined && typeof value === 'object' && !(value instanceof Date)) continue;
     const dateValue = value instanceof Date
@@ -157,6 +169,71 @@ const editableFields = (template, fields, proposal) => {
     });
   }
   return [...result.values()];
+};
+
+const normalizeValues = (values, allowed, validate = false) => {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw error('Dữ liệu đề xuất không hợp lệ');
+  const overrides = {};
+  for (const [key, value] of Object.entries(values)) {
+    const field = allowed.get(key);
+    if (!field || typeof value !== 'string' || value.length > 10000) {
+      throw error(`Dữ liệu đề xuất không hợp lệ hoặc không được phép: ${key}`);
+    }
+    if (field.type === 'number' && value !== '' && !Number.isFinite(Number(value))) {
+      throw error(`${field.label}: số không hợp lệ`);
+    }
+    if (field.type === 'date' && value !== '') {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      const date = match && new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+      if (!date || date.toISOString().slice(0, 10) !== value) throw error(`${field.label}: ngày không hợp lệ`);
+    }
+    if (validate) {
+      const errors = dynamicUtils.validateField(field, value);
+      if (errors.length) throw error(errors.join('; '));
+      if (field.source_type === 'fixed' && COLUMN_TEXT_LIMITS[key] && value.length > COLUMN_TEXT_LIMITS[key]) {
+        throw error(`${field.label}: tối đa ${COLUMN_TEXT_LIMITS[key]} ký tự`);
+      }
+      if (['latitude', 'longitude'].includes(key) && value !== ''
+        && Math.abs(Number(value)) > (key === 'latitude' ? 90 : 180)) throw error(`${field.label}: tọa độ không hợp lệ`);
+    }
+    overrides[key] = field.type === 'number' && value !== '' ? Number(value) : value;
+  }
+  return overrides;
+};
+
+exports.normalizeGenerationEdits = async ({ entries, proposal, fields }) => {
+  if (!Array.isArray(entries) || entries.length > 2) throw error('Danh sách mẫu BCĐX không hợp lệ');
+  const merged = dynamicUtils.mergeData(proposal, fields);
+  const templates = await documentTemplateService.listTemplates();
+  const updates = {};
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+      || !Number.isSafeInteger(Number(entry.template_id)) || Number(entry.template_id) <= 0) {
+      throw error('Mẫu BCĐX không hợp lệ');
+    }
+    const template = templates.find(item => Number(item.id) === Number(entry.template_id)
+      && item.status === 'active' && item.file_id
+      && ['station_proposals', 'proposal_report'].includes(item.entity)
+      && (!item.model || item.model === merged.mo_hinh_dau_tu
+        || (merged.mo_hinh_dau_tu === 'NQ_LK' && ['NQ', 'LK'].includes(item.model))));
+    if (!template) throw error('Mẫu không khả dụng hoặc không phù hợp mô hình đề xuất');
+    const allowed = new Map(editableFields(template, fields, merged)
+      .filter(field => {
+        const definition = fields.find(item => item.key === field.key);
+        return definition.source_type === 'json'
+          || (definition.source_type === 'fixed' && EDITABLE_COLUMNS.has(field.key));
+      }).map(field => [
+        field.key, { ...fields.find(definition => definition.key === field.key), ...field }
+      ]));
+    const values = normalizeValues(entry.values, allowed, true);
+    for (const [key, value] of Object.entries(values)) {
+      if (Object.hasOwn(updates, key) && updates[key] !== value) {
+        throw error(`Hai mẫu có giá trị không thống nhất: ${key}`);
+      }
+      updates[key] = value;
+    }
+  }
+  return updates;
 };
 
 exports.listPreviewOptions = async ({ proposalId, user } = {}) => {
@@ -190,14 +267,21 @@ exports.listPreviewOptions = async ({ proposalId, user } = {}) => {
     : [];
   return {
     model,
-    draft: await require('./proposalReportService').getGenerationDraft(proposalId),
+    draft: {
+      ...await require('./proposalReportService').getGenerationDraft(proposalId),
+      proposal_revision: require('./proposalReportService').proposalEditRevision(rawProposal)
+    },
     templates: await Promise.all(templates.map(template => toOption(template))),
     ...(templatesByModel ? { templates_by_model: templatesByModel, documents } : {})
   };
 };
 
-const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuongTru, savedDraftRevision, reportModel, user } = {}) => {
+const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuongTru, savedDraftRevision, savedProposalRevision, reportModel, user } = {}) => {
   const context = await loadContext(proposalId, user);
+  if (savedProposalRevision !== undefined
+    && savedProposalRevision !== require('./proposalReportService').proposalEditRevision(context.rawProposal)) {
+    throw error('Thông tin đề xuất đã thay đổi sau khi lưu, vui lòng tải lại', 409);
+  }
   if (reportModel !== undefined && (context.model !== 'NQ_LK' || !['NQ', 'LK'].includes(reportModel))) {
     throw error('Mô hình BCĐX không phù hợp đề xuất');
   }
@@ -205,29 +289,10 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   if (!Number.isSafeInteger(id) || id <= 0) throw error('Vui lòng chọn mẫu BCĐX');
   const template = (await getAvailableTemplates(reportModel || context.model)).find((item) => Number(item.id) === id);
   if (!template) throw error('Mẫu không khả dụng hoặc không phù hợp mô hình đề xuất');
-  if (!values || typeof values !== 'object' || Array.isArray(values)) throw error('Dữ liệu xem trước không hợp lệ');
   const allowed = new Map(editableFields(template, context.fields, context.proposal)
     .filter(field => !reportModel || field.key !== 'tong_gia_tri_chot')
     .map((field) => [field.key, field]));
-  if (Object.keys(values).length > allowed.size) throw error('Dữ liệu xem trước có trường không được phép');
-  const overrides = {};
-  for (const [key, value] of Object.entries(values)) {
-    const field = allowed.get(key);
-    if (!field || typeof value !== 'string' || value.length > 10000) {
-      throw error(`Dữ liệu xem trước không hợp lệ: ${key}`);
-    }
-    if (field.type === 'number' && value !== '' && !Number.isFinite(Number(value))) {
-      throw error(`${field.label}: số không hợp lệ`);
-    }
-    if (field.type === 'date' && value !== '') {
-      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-      const date = match && new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-      if (!date || date.toISOString().slice(0, 10) !== value) {
-        throw error(`${field.label}: ngày không hợp lệ`);
-      }
-    }
-    overrides[key] = field.type === 'number' && value !== '' ? Number(value) : value;
-  }
+  const overrides = normalizeValues(values, allowed);
   const mapping = template.mapping || {};
   const resolvedInputs = validateInputs(mapping, inputs);
   const tokens = await documentTemplateService.listTokens(template.id);
@@ -297,6 +362,7 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
   }
 
   const rendered = renderDocument({ zip, data, mapping, inputs, numericData });
+  if (rendered.buffer.length > 20 * 1024 * 1024) throw error('Word BCĐX vượt quá 20 MB');
   if (preWarnings.length) rendered.warnings = [...preWarnings, ...rendered.warnings];
   const converted = await libreOfficeService.convertToPdf(rendered.buffer, '.docx');
   if (converted.pdfBuffer.length > 20 * 1024 * 1024) throw error('PDF BCĐX vượt quá 20 MB');
@@ -348,7 +414,7 @@ const preview = async ({ proposalId, templateId, values, inputs = {}, chotSoLuon
       blocked: blocking.length > 0
     }, proofSecret(), { algorithm: 'HS256', expiresIn: '1h' });
   }
-  return { ...converted, warnings: rendered.warnings, blocking, proof, signatureAnchors };
+  return { ...converted, docxBuffer: rendered.buffer, warnings: rendered.warnings, blocking, proof, signatureAnchors };
 };
 
 let pendingPreviews = 0;
