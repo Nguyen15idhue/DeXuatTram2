@@ -751,31 +751,68 @@ const columnName = (columnNumber) => {
   return label;
 };
 
-const readSheetRows = async (sheets, config) => {
+const inspectSheet = async (sheets, config, fields = []) => {
+  const metadata = await sheets.spreadsheets.get({
+    spreadsheetId: config.spreadsheetId,
+    fields: 'sheets.properties'
+  });
+  const sheet = metadata.data.sheets?.find((item) => item.properties.title === config.tabName)?.properties;
+  if (!sheet?.gridProperties) throw new Error('Không tìm thấy cấu trúc tab đồng bộ đề xuất');
+  const width = buildColumns(fields, config.tabName).length;
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId: config.spreadsheetId,
-    range: `${quoteTab(config.tabName)}!A2:B`,
-    valueRenderOption: 'UNFORMATTED_VALUE'
+    range: `${quoteTab(config.tabName)}!A2:${columnName(sheet.gridProperties.columnCount)}`,
+    valueRenderOption: 'FORMULA'
   });
   const rows = response.data.values || [];
   const rowById = new Map();
   let maxSerial = 0;
+  let lastOccupiedRow = 1;
   const orphanSerialRows = [];
+  const shiftedBlocks = [];
+  const duplicateRows = [];
+  const invalidRows = [];
+  const hasValue = (value) => value !== null && value !== undefined && String(value).trim() !== '';
   rows.forEach((row, index) => {
+    const rowNumber = index + 2;
+    if (row.some(hasValue)) lastOccupiedRow = rowNumber;
+    for (let start = 1; start + 2 < row.length; start++) {
+      if (/^[1-9]\d*$/.test(String(row[start] ?? ''))
+          && /^[1-9]\d*$/.test(String(row[start + 1] ?? ''))
+          && /^(NQ_LK|NQ|LK|TDT)_[A-Z0-9_]+_\d+$/.test(String(row[start + 2] ?? ''))) {
+        shiftedBlocks.push({ row: rowNumber, start, id: String(row[start + 1]), code: String(row[start + 2]) });
+      }
+    }
     const first = String(row[0] ?? '').trim();
     const second = String(row[1] ?? '').trim();
-    const firstNum = /^\d+$/.test(first) ? Number(first) : null;
-    const secondNum = /^\d+$/.test(second) ? Number(second) : null;
-    if (firstNum !== null && !second) orphanSerialRows.push(index + 2);
-    if (second && secondNum === null) throw new Error(`ID đề xuất không hợp lệ tại dòng ${index + 2}`);
+    const firstNum = /^[1-9]\d*$/.test(first) && Number.isSafeInteger(Number(first)) ? Number(first) : null;
+    const secondNum = /^[1-9]\d*$/.test(second) && Number.isSafeInteger(Number(second)) ? Number(second) : null;
+    if (!second && row.slice(1, width).some(hasValue)) invalidRows.push(rowNumber);
+    if (second && secondNum === null) invalidRows.push(rowNumber);
+    if (firstNum !== null && !second && !row.slice(1, width).some(hasValue)) orphanSerialRows.push(rowNumber);
     const id = secondNum !== null ? String(secondNum) : '';
     const serial = firstNum !== null && secondNum !== null ? firstNum : null;
     if (!id) return;
-    if (rowById.has(id)) throw new Error(`ID đề xuất ${id} bị trùng trên Google Sheet`);
-    rowById.set(id, { row: index + 2, serial });
+    if (rowById.has(id)) duplicateRows.push({ id, row: rowNumber, firstRow: rowById.get(id).row });
+    else rowById.set(id, { row: rowNumber, serial });
     if (serial && serial > maxSerial) maxSerial = serial;
   });
-  return { rowById, maxSerial, orphanSerialRows };
+  return { rowById, maxSerial, orphanSerialRows, shiftedBlocks, duplicateRows, invalidRows,
+    rows, sheet, width, lastOccupiedRow };
+};
+
+const readSheetRows = async (sheets, config, fields) => {
+  const result = await inspectSheet(sheets, config, fields);
+  if (result.shiftedBlocks.length) {
+    const block = result.shiftedBlocks[0];
+    throw new Error(`Dữ liệu đề xuất bị lệch tại ${columnName(block.start + 1)}${block.row}; cần sao lưu và phục hồi Sheet trước khi đồng bộ`);
+  }
+  if (result.duplicateRows.length) {
+    const duplicate = result.duplicateRows[0];
+    throw new Error(`ID đề xuất ${duplicate.id} bị trùng trên Google Sheet tại dòng ${duplicate.firstRow}, ${duplicate.row}`);
+  }
+  if (result.invalidRows.length) throw new Error(`ID đề xuất không hợp lệ hoặc thiếu tại dòng ${result.invalidRows[0]}`);
+  return result;
 };
 
 const chunks = (items, size) => {
@@ -864,16 +901,21 @@ const loadProposals = async (proposalIds, tabName) => {
 
 const writeSheetRows = async (sheets, config, jobs, proposalsById, fields, definitions, usersById = new Map()) => {
   const tab = quoteTab(config.tabName);
-  const { rowById, maxSerial, orphanSerialRows } = await readSheetRows(sheets, config);
+  const index = await readSheetRows(sheets, config, fields);
+  const { rowById, maxSerial, orphanSerialRows } = index;
   const columns = buildColumns(fields, config.tabName);
   const endColumn = columnName(columns.length);
   const updates = [];
-  const appends = [];
+  const newRows = [];
   const clears = [];
   let nextSerial = maxSerial + 1;
+  let nextRow = index.lastOccupiedRow + 1;
+  const jobIds = new Set();
 
   for (const job of jobs) {
     const id = String(job.proposal_id);
+    if (jobIds.has(id)) throw new Error(`ID đề xuất ${id} bị trùng trong lô đồng bộ`);
+    jobIds.add(id);
     const existing = rowById.get(id);
     if (job.operation === 'DELETE' || !proposalsById.has(Number(job.proposal_id))) {
       if (existing) clears.push(`${tab}!A${existing.row}:${endColumn}${existing.row}`);
@@ -887,15 +929,48 @@ const writeSheetRows = async (sheets, config, jobs, proposalsById, fields, defin
         values: [mapProposalToRow(proposal, fields, serial, usersById, definitions, config.tabName)]
       });
     } else {
-      appends.push(mapProposalToRow(proposal, fields, nextSerial++, usersById, definitions, config.tabName));
+      const row = nextRow++;
+      const write = {
+        range: `${tab}!A${row}:${endColumn}${row}`,
+        values: [mapProposalToRow(proposal, fields, nextSerial++, usersById, definitions, config.tabName)]
+      };
+      newRows.push(write);
+      updates.push(write);
     }
   }
 
+  if (newRows.length) {
+    const lastRow = nextRow - 1;
+    if (lastRow > index.sheet.gridProperties.rowCount) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: config.spreadsheetId,
+        requestBody: { requests: [{ appendDimension: {
+          sheetId: index.sheet.sheetId, dimension: 'ROWS',
+          length: lastRow - index.sheet.gridProperties.rowCount
+        } }] }
+      });
+    }
+    const destination = await sheets.spreadsheets.values.get({
+      spreadsheetId: config.spreadsheetId,
+      range: `${tab}!A${index.lastOccupiedRow + 1}:${endColumn}${lastRow}`,
+      valueRenderOption: 'FORMULA'
+    });
+    if ((destination.data.values || []).some((row) => row.some((value) => String(value ?? '').trim()))) {
+      throw new Error('Vùng ghi đề xuất mới đã có dữ liệu; tải lại Sheet trước khi thử lại');
+    }
+  }
   for (const batch of chunks(updates, SHEET_WRITE_BATCH_SIZE)) {
-    await sheets.spreadsheets.values.batchUpdate({
+    const result = await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: config.spreadsheetId,
       requestBody: { valueInputOption: 'RAW', data: batch }
     });
+    if (result.data.responses?.length !== batch.length
+        || batch.some((write, i) => {
+          const actual = result.data.responses[i]?.updatedRange?.split('!').at(-1);
+          return actual !== write.range.split('!').at(-1);
+        })) {
+      throw new Error('Google Sheet trả vùng ghi không đúng; kiểm tra Sheet trước khi thử lại');
+    }
   }
   for (const batch of chunks(clears, SHEET_WRITE_BATCH_SIZE)) {
     await sheets.spreadsheets.values.batchClear({
@@ -911,17 +986,19 @@ const writeSheetRows = async (sheets, config, jobs, proposalsById, fields, defin
       });
     }
   }
-  for (const batch of chunks(appends, SHEET_WRITE_BATCH_SIZE)) {
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: config.spreadsheetId,
-      range: `${tab}!A:${endColumn}`,
-      valueInputOption: 'RAW',
-      insertDataOption: 'INSERT_ROWS',
-      requestBody: { values: batch }
-    });
+  const updatedIndex = await readSheetRows(sheets, config, fields);
+  for (const job of jobs) {
+    const id = String(job.proposal_id);
+    const exists = updatedIndex.rowById.has(id);
+    const deleted = job.operation === 'DELETE' || !proposalsById.has(Number(job.proposal_id));
+    if (exists === deleted) throw new Error(`Không xác minh được ID đề xuất ${id} tại cột B sau khi ghi Sheet`);
+    if (!deleted) {
+      const write = updates.find((item) => String(item.values[0][1]) === id);
+      const row = Number(/!A(\d+):/.exec(write.range)[1]);
+      if (updatedIndex.rowById.get(id).row !== row) throw new Error(`Đề xuất ${id} không nằm đúng dòng đã ghi`);
+    }
   }
   if (clears.length > 0 || orphanSerialRows.length > 0) {
-    const updatedIndex = await readSheetRows(sheets, config);
     await compactSheetSerials(sheets, config, updatedIndex.rowById);
   }
 };
@@ -1346,6 +1423,8 @@ exports.ensureDataQt1Formats = ensureDataQt1Formats;
 exports.getAllFieldDefinitions = getAllFieldDefinitions;
 exports.assertHeader = assertHeader;
 exports.writeSheetRows = writeSheetRows;
+exports.inspectSheet = inspectSheet;
+exports.columnName = columnName;
 exports.loadProposals = loadProposals;
 exports.createSheetsClient = createSheetsClient;
 exports.migratePoleColumns = migratePoleColumns;

@@ -14,9 +14,21 @@ const user = (id, department, chuc_vu, role = 'SALES') => ({
 
 test('review receives preview signer positions without creating an active signature configuration', async (t) => {
   const draft = [{ user_id: 7, full_name: 'Người phụ trách', page: 1, pos_x: 0.3 }];
+  const initialDraft = [{
+    user_id: 8,
+    full_name: 'Người ký nháy',
+    boxes: [{ id: 1, page: 2, pos_x: 0.1, pos_y: 0.2, box_width: 0.12, box_height: 0.05 }],
+  }];
   t.mock.method(reports, 'resolveScope', async () => ({ isAdmin: true }));
   t.mock.method(documents, 'listDocuments', async () => [
-    { id: 91, signing_file: { id: 11 }, signature_anchor_snapshot: JSON.stringify({ draft_signers: draft }) },
+    {
+      id: 91,
+      signing_file: { id: 11 },
+      signature_anchor_snapshot: JSON.stringify({
+        draft_signers: draft,
+        draft_initial_signers: initialDraft,
+      }),
+    },
     { id: 92, signing_file: { id: 12 }, signature_anchor_snapshot: JSON.stringify({ draft_signers: [] }) }
   ]);
   t.mock.method(pool, 'query', async sql => {
@@ -28,6 +40,7 @@ test('review receives preview signer positions without creating an active signat
   const result = await approval.getSignatureConfig({ user: { id: 1 }, id: 71 });
   assert.deepEqual(result.documents[0].signers, draft);
   assert.equal(result.documents[0].has_signature_draft, true);
+  assert.deepEqual(result.documents[0].initial_signers, initialDraft);
   assert.equal(result.documents[1].has_signature_draft, true);
   assert.deepEqual(result.documents[1].signers, []);
   assert.deepEqual(result.signers, []);

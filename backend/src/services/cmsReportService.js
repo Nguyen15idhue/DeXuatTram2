@@ -51,6 +51,11 @@ const HEADERS = [
   "Cập nhật lúc",
   "Cảnh báo dữ liệu",
 ];
+const OBJECTIVE_FAULT_HEADER = "Số trụ lỗi do khách quan";
+const OBJECTIVE_FAULT_REASONS = new Set([
+  "Trụ sạc mất điện do điện lực",
+  "Mất mạng internet do nhà cung cấp",
+]);
 let currentRun = null;
 const error = (message, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
@@ -128,6 +133,8 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
   let active = 0;
   let inactive = 0;
   let excludedMissingEnd = 0;
+  const includeObjectiveFaults = date === dayKey(new Date(timestamp(fetchedAt, "thời điểm lấy dữ liệu")));
+  let objectiveFaults = includeObjectiveFaults ? 0 : null;
   const cutoff = monthCutoff(date);
   for (const point of points) {
     const created = dayKey(
@@ -144,6 +151,15 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
     const group = created >= cutoff ? "new" : "old";
     if (pointGroups.has(point.id)) throw error("CMS trả trụ trùng ID", 502);
     pointGroups.set(point.id, group);
+    if (includeObjectiveFaults) {
+      if (typeof point.status !== "string" || !point.status.trim())
+        throw error("CMS thiếu hoặc sai trạng thái trụ để thống kê lỗi khách quan", 502);
+      if (point.status === "FAULT") {
+        if (point.reason !== null && typeof point.reason !== "string")
+          throw error("CMS thiếu hoặc sai mô tả lỗi của trụ FAULT", 502);
+        if (OBJECTIVE_FAULT_REASONS.has(point.reason?.trim())) objectiveFaults++;
+      }
+    }
     groups[group].points++;
     if (point.connected === 1) active++;
     else inactive++;
@@ -220,6 +236,7 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
     excludedMissingEnd
       ? `Đã loại ${excludedMissingEnd} phiên FINISHED thiếu thời gian kết thúc khỏi tất cả chỉ số phiên sạc`
       : "",
+    objectiveFaults,
   ];
 };
 
@@ -317,7 +334,7 @@ const createSheetWriter = async (config) => {
   const existing = await sheetCall(() =>
     sheets.spreadsheets.values.get({
       spreadsheetId: config.spreadsheetId,
-      range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, 26))}`,
+      range: `${tab}!A:${columnCount >= 27 ? "AA" : String.fromCharCode(64 + columnCount)}`,
       valueRenderOption: "UNFORMATTED_VALUE",
       dateTimeRenderOption: "SERIAL_NUMBER",
     }),
@@ -334,9 +351,24 @@ const createSheetWriter = async (config) => {
       409,
     );
   }
+  const hasObjectiveFaultHeader = rows[0]?.[26] === OBJECTIVE_FAULT_HEADER;
+  if (!hasObjectiveFaultHeader && (
+    String(rows[0]?.[26] ?? "").trim() !== ""
+    || rows.slice(1).some(row => String(row[26] ?? "").trim() !== "")
+  )) {
+    throw error("Cột AA phải có header Số trụ lỗi do khách quan; không ghi đè dữ liệu hoặc công thức đã có.", 409);
+  }
+  if (!hasObjectiveFaultHeader && columnCount >= 27) {
+    const objectiveFaultCells = await sheetCall(() => sheets.spreadsheets.values.get({
+      spreadsheetId: config.spreadsheetId, range: `${tab}!AA:AA`, valueRenderOption: "FORMULA",
+    }));
+    if ((objectiveFaultCells.data.values || []).some(row => row.some(cell => String(cell ?? "").trim() !== "")))
+      throw error("Cột AA chưa có header nhưng đã có dữ liệu hoặc công thức; chưa được phép khởi tạo.", 409);
+  }
   const rowByDate = new Map();
   for (let index = 1; index < rows.length; index++) {
-    if (rows[index].slice(0, HEADERS.length).every((cell) => String(cell ?? "").trim() === "")) continue;
+    if (rows[index].slice(0, HEADERS.length).every((cell) => String(cell ?? "").trim() === "")
+        && String(rows[index][26] ?? "").trim() === "") continue;
     const raw = rows[index][0];
     const rowNumber = index + 1;
     const date = normalizeSheetDate(raw);
@@ -355,6 +387,14 @@ const createSheetWriter = async (config) => {
     rowByDate.set(date, { rowNumber, existing: true });
   }
 
+  if (columnCount < 27) {
+    await sheetCall(() => sheets.spreadsheets.batchUpdate({
+      spreadsheetId: config.spreadsheetId,
+      requestBody: { requests: [{
+        appendDimension: { sheetId: properties.sheetId, dimension: "COLUMNS", length: 27 - columnCount },
+      }] },
+    }));
+  }
   if (!rows.length) {
     await sheetCall(() =>
       sheets.spreadsheets.values.update({
@@ -365,11 +405,22 @@ const createSheetWriter = async (config) => {
       }),
     );
   }
+  if (!hasObjectiveFaultHeader) {
+    await sheetCall(() => sheets.spreadsheets.values.update({
+      spreadsheetId: config.spreadsheetId,
+      range: `${tab}!AA1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [[OBJECTIVE_FAULT_HEADER]] },
+    }));
+  }
   let nextRow = Math.max(2, rows.length + 1);
   let rowCount = initialRowCount;
   return {
     async write(row) {
       const date = row[0];
+      const faultCount = row[HEADERS.length];
+      if (date === dayKey() && (!Number.isSafeInteger(faultCount) || faultCount < 0))
+        throw error("Thiếu hoặc sai số trụ lỗi khách quan của hôm nay; chưa ghi báo cáo.", 502);
       let entry = rowByDate.get(date);
       if (!entry) {
         entry = { rowNumber: nextRow++, existing: false };
@@ -433,6 +484,22 @@ const createSheetWriter = async (config) => {
         }),
       );
       entry.existing = true;
+      if (date === dayKey()) {
+        await sheetCall(async () => {
+          if (date !== dayKey()) {
+            row[HEADERS.length] = null;
+            return;
+          }
+          await sheets.spreadsheets.values.update({
+            spreadsheetId: config.spreadsheetId,
+            range: `${tab}!AA${rowNumber}`,
+            valueInputOption: "RAW",
+            requestBody: { values: [[faultCount]] },
+          });
+        });
+      } else {
+        row[HEADERS.length] = null;
+      }
     },
   };
 };
@@ -589,7 +656,7 @@ const getStatus = () => {
     schedule: "Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại",
     yesterday: offsetDay(today, -1),
     today,
-    headers: HEADERS,
+    headers: [...HEADERS, OBJECTIVE_FAULT_HEADER],
     raw: { enabled: config.rawEnabled, tabName: RAW_TAB },
     run: currentRun,
   };
@@ -692,6 +759,7 @@ const startRun = ({ from, to, trigger = "manual", rawOnly = false, summaryDates 
 
 module.exports = {
   HEADERS,
+  OBJECTIVE_FAULT_HEADER,
   RAW_HEADERS,
   buildRawRows,
   createRawSheetWriter,

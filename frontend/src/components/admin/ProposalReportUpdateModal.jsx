@@ -309,7 +309,7 @@ const ProposalReportUpdateModal = ({
             if (!row.loai_tru || !nextTypes.some((item) => item.ten === row.loai_tru)) return row;
             const type = nextTypes.find((item) => item.ten === row.loai_tru);
             const price = row.mo_hinh === "NQ" ? type.gia_uu_dai : type.gia;
-            return { ...row, gia_chot: price };
+            return { ...row, gia_chot: price, gia_niem_yet: type.gia };
           }),
         );
       })
@@ -349,8 +349,10 @@ const ProposalReportUpdateModal = ({
           const info = pricesByName.get(String(loaiTru));
           if (info) {
             next.gia_chot = moHinh === "NQ" ? info.gia_uu_dai : info.gia;
+            next.gia_niem_yet = info.gia;
           } else if (typeChanged) {
             next.gia_chot = pricesByName.get(String(patch.loai_tru)) ?? "";
+            next.gia_niem_yet = "";
           }
         }
         return next;
@@ -500,6 +502,7 @@ const ProposalReportUpdateModal = ({
               <p className="text-xs text-base-content/60">
                 Số lượng và loại trụ mặc định lấy từ đề xuất; có thể chỉnh sửa.
                 Giá chốt lấy từ danh mục hiện tại.
+                Giá niêm yết chỉ để hiển thị và gán vào BCĐX, không dùng tính thành tiền.
               </p>
             </div>
 
@@ -560,6 +563,7 @@ const ProposalReportUpdateModal = ({
                       {showModel && <th>Mô hình đầu tư *</th>}
                       <th>Số lượng *</th>
                       <th>Loại trụ *</th>
+                      <th>Giá niêm yết</th>
                       <th>Giá chốt hiện tại</th>
                       <th>Thành tiền</th>
                       <th>Ghi chú</th>
@@ -641,6 +645,9 @@ const ProposalReportUpdateModal = ({
                             </select>
                           </td>
                           <td className="whitespace-nowrap">
+                            {info === undefined ? "—" : formatMoney(info.gia)}
+                          </td>
+                          <td className="whitespace-nowrap">
                             {price === undefined ? "—" : formatMoney(price)}
                           </td>
                           <td className="whitespace-nowrap font-medium">
@@ -681,7 +688,7 @@ const ProposalReportUpdateModal = ({
                   </tbody>
                   <tfoot>
                     <tr>
-                      <th colSpan={showModel ? 6 : 5} className="text-right">
+                      <th colSpan={showModel ? 7 : 6} className="text-right">
                         {splitByModel ? `Tổng ${group.model === 'invalid' ? 'chưa phân loại' : group.model}` : 'Tổng giá trị chốt'}
                       </th>
                       <th className="whitespace-nowrap">

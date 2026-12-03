@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const { google } = require("googleapis");
 const cmsApi = require("../src/services/cmsApiService");
 const reports = require("../src/services/cmsReportService");
+const sheetHeaders = [...reports.HEADERS, "Tháng báo cáo", "Số khách hàng mới", reports.OBJECTIVE_FAULT_HEADER];
 
 const setEnv = (t, values) => {
   const before = Object.fromEntries(
@@ -78,7 +79,7 @@ test("calendar-month age, Vietnam dates, positive-cost and cross-midnight sessio
     20000,
     2,
   ]);
-  assert.equal(row.length, reports.HEADERS.length);
+  assert.equal(row.length, reports.HEADERS.length + 1);
   assert.equal(reports.monthCutoff("2026-03-31"), "2026-02-28");
   assert.equal(reports.monthCutoff("2024-03-31"), "2024-02-29");
   assert.equal(reports.monthCutoff("2026-01-31"), "2025-12-31");
@@ -138,6 +139,29 @@ test("FINISHED transactions without endTime are excluded from all session metric
   assert.match(row[23], /Đã loại 1 phiên FINISHED/);
 });
 
+test("objective faults count only matching FAULT points, exclude 3kW and do not infer from connectivity", () => {
+  const input = {
+    ...fixture(), fetchedAt: "2026-11-16T10:00:00+07:00", transactions: [],
+    points: [
+      { id: "1", status: "FAULT", reason: " Trụ sạc mất điện do điện lực ", connected: 1 },
+      { id: "2", status: "FAULT", reason: "Mất mạng internet do nhà cung cấp", connected: 0 },
+      { id: "3", status: "AVAILABLE", reason: "Trụ sạc mất điện do điện lực", connected: 1 },
+      { id: "4", status: "DISCONNECTED", reason: "Mất mạng internet do nhà cung cấp", connected: 0 },
+      { id: "5", status: "FAULT", reason: "Lỗi khác", connected: 0 },
+      { id: "6", status: "FAULT", reason: null, connected: 0 },
+      { id: "7", status: "FAULT", reason: "Trụ sạc mất điện do điện lực", connected: 0, power: 3000 },
+      { id: "8", status: "FAULT", reason: "Mất mạng internet do nhà cung cấp", connected: 0, createdAt: "2026-11-17T00:00:00Z" },
+    ].map(point => ({ createdAt: "2026-01-01T00:00:00Z", power: 60000, ...point })),
+  };
+  const row = reports.aggregate(input);
+  assert.equal(row[24], 2);
+  assert.equal(reports.aggregate({ ...input, points: [] })[24], 0);
+  assert.equal(reports.aggregate({ ...input, fetchedAt: "2026-11-16T17:00:00Z" })[24], null);
+  assert.throws(() => reports.aggregate({ ...input, points: [{ ...input.points[0], status: undefined }] }), /trạng thái trụ/);
+  assert.throws(() => reports.aggregate({ ...input, points: [{ ...input.points[0], reason: undefined }] }), /mô tả lỗi/);
+  assert.equal(reports.aggregate({ ...input, date: "2026-11-15", points: [{ ...input.points[0], status: undefined }] })[24], null);
+});
+
 test("CMS client uses the server key, reads every page and discards private fields", async (t) => {
   setEnv(t, { CMS_API_KEY: "Bearer fixture-private-key" });
   const requested = [];
@@ -156,6 +180,8 @@ test("CMS client uses the server key, reads every page and discards private fiel
         pointId,
         createdAt: "2026-01-01T00:00:00Z",
         connected: 1,
+        status: "FAULT",
+        reason: "Mất mạng internet do nhà cung cấp",
         ocppPassword: "never-retain",
         phoneNumber: "never-retain",
       })),
@@ -169,6 +195,8 @@ test("CMS client uses the server key, reads every page and discards private fiel
   );
   assert.equal(requested[0].searchParams.has("status"), false);
   assert.equal(requested[0].searchParams.get("isTestChargePoint"), "0");
+  assert.equal(points[0].status, "FAULT");
+  assert.equal(points[0].reason, "Mất mạng internet do nhà cung cấp");
   assert.doesNotMatch(
     JSON.stringify(points),
     /never-retain|phoneNumber|ocppPassword/,
@@ -260,7 +288,7 @@ const fakeSheets = (t, existing, options = {}) => {
   const properties = {
     sheetId: 7,
     title: options.title || "CMS's report",
-    gridProperties: { rowCount: options.rowCount || 1000, columnCount: options.columnCount || 26 },
+    gridProperties: { rowCount: options.rowCount || 1000, columnCount: options.columnCount || 27 },
   };
   t.mock.method(
     google.auth.GoogleAuth.prototype,
@@ -280,6 +308,8 @@ const fakeSheets = (t, existing, options = {}) => {
         batchUpdate: async (request) => { writes.push(request); return {}; },
         get: async (request) => {
           reads.push(request);
+          if (request.range.endsWith("!AA:AA"))
+            return { data: { values: options.aaFormulaRows || existing.map(row => [row[26]]) } };
           return { data: { values: existing } };
         },
         update: async (request) => {
@@ -292,6 +322,7 @@ const fakeSheets = (t, existing, options = {}) => {
             options.failOnce = false;
             throw { code: 503 };
           }
+          options.onUpdate?.(request);
           return {};
         },
       },
@@ -310,7 +341,7 @@ const fakeSheets = (t, existing, options = {}) => {
 };
 
 test("Sheet retries write the same explicit row; reruns update dates and new days never append twice", async (t) => {
-  const { config, writes } = fakeSheets(t, [reports.HEADERS, ["2026-11-15"]], {
+  const { config, writes } = fakeSheets(t, [sheetHeaders, ["2026-11-15"]], {
     failOnce: true,
   });
   const writer = await reports.createSheetWriter(config);
@@ -333,7 +364,7 @@ test("Sheet retries write the same explicit row; reruns update dates and new day
 test("a failed or ambiguous date write reserves its own row and the grid grows for later dates", async (t) => {
   const { config, writes, requests } = fakeSheets(
     t,
-    [reports.HEADERS, ["2026-11-15"]],
+    [sheetHeaders, ["2026-11-15"]],
     { failRange: "'CMS''s report'!A3:X3", rowCount: 2 },
   );
   const writer = await reports.createSheetWriter(config);
@@ -360,17 +391,19 @@ test("empty destination gets a dedicated tab and the full header", async (t) => 
   );
   assert.equal(writes[0].range, "'CMS''s report'!A1:X1");
   assert.deepEqual(writes[0].requestBody.values, [reports.HEADERS]);
+  assert.equal(writes[1].range, "'CMS''s report'!AA1");
+  assert.deepEqual(writes[1].requestBody.values, [[reports.OBJECTIVE_FAULT_HEADER]]);
 });
 
 test("mixed Sheet dates reconcile by calendar day and new rows use a native date", async (t) => {
   const { config, writes, reads, requests } = fakeSheets(t, [
-    reports.HEADERS, ["01/10/2026"], [], [46318], ["2026-11-18"],
+    sheetHeaders, ["01/10/2026"], [], [46318], ["2026-11-18"],
   ]);
   const writer = await reports.createSheetWriter(config);
   for (const date of ["2026-10-01", "2026-10-23", "2026-11-18", "2026-11-19"]) {
     await writer.write(reports.aggregate({ ...fixture(), date, transactions: [] }));
   }
-  assert.equal(reads[0].range, "'CMS''s report'!A:Z");
+  assert.equal(reads[0].range, "'CMS''s report'!A:AA");
   assert.equal(reads[0].dateTimeRenderOption, "SERIAL_NUMBER");
   assert.deepEqual(writes.map(item => item.range), [
     "'CMS''s report'!B2:X2", "'CMS''s report'!B4:X4",
@@ -384,40 +417,135 @@ test("mixed Sheet dates reconcile by calendar day and new rows use a native date
   assert.deepEqual(format.cell.userEnteredFormat.numberFormat, { type: "DATE", pattern: "dd/MM/yyyy" });
 });
 
-test("an A:X report is used without extending columns or rewriting its header", async (t) => {
+test("an A:X report extends columns at the end and initializes only the empty AA header", async (t) => {
   const { config, writes, reads, requests } = fakeSheets(
     t, [reports.HEADERS, ["01/10/2026"]], { columnCount: 24 },
   );
   await reports.createSheetWriter(config);
   assert.equal(reads[0].range, "'CMS''s report'!A:X");
-  assert.deepEqual(requests, []);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(requests[0].requestBody.requests, [
+    { appendDimension: { sheetId: 7, dimension: "COLUMNS", length: 3 } },
+  ]);
+  assert.deepEqual(writes.map(write => write.range), ["'CMS''s report'!AA1"]);
 });
 
-test("summary updates and new rows preserve occupied Y and Z columns", async (t) => {
+test("summary updates and new rows preserve occupied Y/Z, historical AA and AB", async (t) => {
   const { config, writes, reads } = fakeSheets(t, [
-    [...reports.HEADERS, "Tháng báo cáo", "Số khách hàng mới"],
-    ["2026-11-15", ...Array(23).fill(""), 11, 5],
+    [...sheetHeaders, "Giữ AB"],
+    ["2026-11-15", ...Array(23).fill(""), 11, 5, 99, "=external_formula"],
     [...Array(24).fill(""), "dữ liệu khác", 7]
   ]);
   const writer = await reports.createSheetWriter(config);
   const row = reports.aggregate(fixture());
   await writer.write(["2026-11-15", ...row.slice(1), "không ghi Y", "không ghi Z"]);
   await writer.write([...row, "không ghi Y", "không ghi Z"]);
-  assert.equal(reads[0].range, "'CMS''s report'!A:Z");
+  assert.equal(reads[0].range, "'CMS''s report'!A:AA");
   assert.deepEqual(writes.map(item => item.range), [
     "'CMS''s report'!B2:X2", "'CMS''s report'!A4:X4",
   ]);
   assert.deepEqual(writes.map(item => item.requestBody.values[0].length), [23, 24]);
 });
 
+test("today writes numeric zero to explicit AA, retries on the same row and stops AA after midnight", async (t) => {
+  const today = reports.dayKey();
+  const { config, writes } = fakeSheets(t, [sheetHeaders], { failRange: "'CMS''s report'!AA2" });
+  const writer = await reports.createSheetWriter(config);
+  const row = [today, ...Array(23).fill(""), 0];
+  await assert.rejects(writer.write(row), { statusCode: 502 });
+  await assert.rejects(writer.write(row), { statusCode: 502 });
+  assert.deepEqual(writes.map(write => write.range), [
+    "'CMS''s report'!A2:X2", "'CMS''s report'!AA2",
+    "'CMS''s report'!B2:X2", "'CMS''s report'!AA2",
+  ]);
+  assert.deepEqual(writes[1].requestBody.values, [[0]]);
+  await assert.rejects(writer.write([today, ...Array(23).fill(""), null]), /số trụ lỗi/);
+
+  const RealDate = Date;
+  t.mock.method(global, "Date", class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(`${reports.offsetDay(today, 1)}T00:00:00+07:00`);
+    }
+  });
+  await writer.write(row);
+  assert.equal(writes.at(-1).range, "'CMS''s report'!B2:X2");
+  assert.equal(row[24], null);
+});
+
+test("crossing Vietnam midnight between the summary write and AA leaves the old AA untouched", async (t) => {
+  const today = reports.dayKey();
+  const RealDate = Date;
+  let currentDate = today;
+  t.mock.method(global, "Date", class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(`${currentDate}T23:59:59+07:00`);
+    }
+  });
+  const { config, writes } = fakeSheets(t, [sheetHeaders], {
+    onUpdate: () => { currentDate = reports.offsetDay(today, 1); },
+  });
+  const writer = await reports.createSheetWriter(config);
+  const row = [today, ...Array(23).fill(""), 2];
+  await writer.write(row);
+  assert.deepEqual(writes.map(write => write.range), ["'CMS''s report'!A2:X2"]);
+  assert.equal(row[24], null);
+});
+
+test("an AA retry crossing midnight does not issue a second write for yesterday", async (t) => {
+  const today = reports.dayKey();
+  const RealDate = Date;
+  let currentDate = today;
+  t.mock.method(global, "Date", class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(`${currentDate}T23:59:59+07:00`);
+    }
+  });
+  const { config, writes } = fakeSheets(t, [sheetHeaders], {
+    onUpdate: request => {
+      if (request.range.endsWith("!AA2")) {
+        currentDate = reports.offsetDay(today, 1);
+        throw { code: 503 };
+      }
+    },
+  });
+  const writer = await reports.createSheetWriter(config);
+  const row = [today, ...Array(23).fill(""), 2];
+  await writer.write(row);
+  assert.deepEqual(writes.map(write => write.range), ["'CMS''s report'!A2:X2", "'CMS''s report'!AA2"]);
+  assert.equal(row[24], null);
+});
+
+test("a formula evaluating to empty in AA prevents automatic header initialization", async (t) => {
+  const { config, writes, requests } = fakeSheets(t, [reports.HEADERS, ["2026-11-15"]], {
+    aaFormulaRows: [[], ['=IF(TRUE,"",1)']],
+  });
+  await assert.rejects(reports.createSheetWriter(config), { statusCode: 409 });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(requests, []);
+});
+
+for (const rows of [
+  [[...reports.HEADERS, "", "", "Foreign header"]],
+  [reports.HEADERS, ["2026-11-15", ...Array(25).fill(""), "=SUM(A2:A3)"]],
+  [sheetHeaders, [...Array(26).fill(""), 2]],
+]) {
+  test("unrecognized or unanchored AA data is rejected before any Sheet write", async (t) => {
+    const { config, writes, requests } = fakeSheets(t, rows);
+    await assert.rejects(reports.createSheetWriter(config), { statusCode: 409 });
+    assert.deepEqual(writes, []);
+    assert.deepEqual(requests, []);
+  });
+}
+
 for (const { label, rows, message } of [
   { label: "foreign header", rows: [["Another report"]], message: /Header Google Sheet/ },
   { label: "duplicate across text and serial", rows: [
-    reports.HEADERS, ["01/10/2026"], [], [46296],
+    sheetHeaders, ["01/10/2026"], [], [46296],
   ], message: /2026-10-01 bị trùng tại ô A2 và A4/ },
-  { label: "missing date", rows: [reports.HEADERS, ["", "orphan data"]], message: /Ô A2 đang trống/ },
-  { label: "invalid date", rows: [reports.HEADERS, ["31/02/2026"]], message: /Ô A2 không phải ngày hợp lệ/ },
+  { label: "missing date", rows: [sheetHeaders, ["", "orphan data"]], message: /Ô A2 đang trống/ },
+  { label: "invalid date", rows: [sheetHeaders, ["31/02/2026"]], message: /Ô A2 không phải ngày hợp lệ/ },
 ]) {
   test(`Sheet with ${label} is never overwritten`, async (t) => {
     const { config, writes, requests } = fakeSheets(t, rows);

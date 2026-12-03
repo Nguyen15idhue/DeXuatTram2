@@ -1,11 +1,11 @@
 const { test, expect } = require('@playwright/test');
-const { HEADERS } = require('../backend/src/services/cmsReportService');
+const { HEADERS, OBJECTIVE_FAULT_HEADER } = require('../backend/src/services/cmsReportService');
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 
-const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false } = {}) => {
-  let started = false;
-  let statusReads = 0;
+const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false, scheduled = false, objectiveFaults = 0 } = {}) => {
+  let started = scheduled;
+  let statusReads = scheduled ? 2 : 0;
   const posts = [];
   const vehiclePosts = [];
   const errors = [];
@@ -23,7 +23,7 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
       const completed = statusReads > 1;
       data = {
         configured, message: configured ? '' : 'Thiếu cấu hình: CMS_API_KEY',
-        yesterday: '2026-11-16', today: '2026-11-17', headers: HEADERS,
+        yesterday: '2026-11-16', today: '2026-11-17', headers: [...HEADERS, OBJECTIVE_FAULT_HEADER],
         schedule: 'Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại',
         spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/cms-fixture/edit',
         ...(raw && { raw: { enabled: true, tabName: 'Phien_sac_raw', unmapped: ['Tong_kWh'] } }),
@@ -33,10 +33,11 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
           processed: completed && !sheetError ? 1 : 0, totalDays: 1,
           phase: completed ? 'Đã kết thúc' : 'Đang xử lý 2026-11-16',
           startedAt: '2026-11-17T00:00:00Z', finishedAt: completed ? '2026-11-17T00:00:05Z' : null,
-          rows: completed && !sheetError && !rawOnly ? [['2026-11-16', '2026-11-17T00:00:00Z',
+          rows: completed && !sheetError && !rawOnly ? [[scheduled ? '2026-11-17' : '2026-11-16', '2026-11-17T00:00:00Z',
             10, 5, 15, 12, 3, 20, 10, 30, 2, 2, 2, 30, 15, 3, 3, 3,
             100000, 50000, 150000, 100, '2026-11-17T00:00:05Z',
-            'Đã loại 1 phiên FINISHED thiếu thời gian kết thúc khỏi tất cả chỉ số phiên sạc']] : [],
+            'Đã loại 1 phiên FINISHED thiếu thời gian kết thúc khỏi tất cả chỉ số phiên sạc',
+            scheduled ? objectiveFaults : null]] : [],
           rawResults: raw && completed ? [{ date: '2026-11-16', count: 32 }] : [],
           errors: !completed ? [] : sheetError
             ? [{ message: 'Ngày báo cáo 2026-10-01 bị trùng tại ô A2 và A4.' }]
@@ -130,6 +131,20 @@ for (const role of ['ADMIN', 'SUPER_ADMIN']) {
     await expect(page.getByRole('cell', { name: /Đã loại 1 phiên FINISHED/ })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Tháng báo cáo' })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Số khách hàng mới' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: OBJECTIVE_FAULT_HEADER, exact: true })).toBeVisible();
+    await expect(page.getByRole('table').getByRole('row').last().getByRole('cell').nth(24)).toHaveText('—');
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const count of [0, 2]) {
+  test(`scheduled today displays objective fault count ${count} without hiding zero`, async ({ page }) => {
+    const { errors } = await setup(page, { scheduled: true, objectiveFaults: count });
+    await page.goto('/admin/cms-reports');
+    await expect(page.getByRole('columnheader', { name: OBJECTIVE_FAULT_HEADER, exact: true })).toBeVisible();
+    await expect(page.getByRole('table').getByRole('row').last().getByRole('cell').nth(24)).toHaveText(String(count));
+    await expect(page.getByText(/Chỉ cập nhật hôm nay theo lịch tự động/)).toBeVisible();
+    await expect(page.getByText(/Chỉ cập nhật hôm nay theo lịch tự động/)).toContainText('Trụ sạc mất điện do điện lực');
     expect(errors).toEqual([]);
   });
 }
