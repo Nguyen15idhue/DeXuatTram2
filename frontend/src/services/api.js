@@ -715,6 +715,9 @@ export const proposalReportService = {
     const bytes = Uint8Array.from(atob(result.data.pdf), (char) => char.charCodeAt(0));
     return {
       blob: new Blob([bytes], { type: 'application/pdf' }),
+      docxBlob: result.data.docx ? new Blob([
+        Uint8Array.from(atob(result.data.docx), (char) => char.charCodeAt(0))
+      ], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) : null,
       warnings: result.data.warnings || [], blocking: result.data.blocking || [], proof: result.data.proof,
       signatureAnchors: result.data.signature_anchors
     };
@@ -1127,8 +1130,9 @@ export const proposalSignatureService = {
     return api.getWithAuth(`/admin/proposal-signatures/${id}/export`, token);
   },
   async downloadSignedDocument(id, token, options = {}) {
-    const query = options.chairman ? (options.fileId ? `?file_id=${encodeURIComponent(options.fileId)}` : '')
+    let query = options.chairman ? (options.fileId ? `?file_id=${encodeURIComponent(options.fileId)}` : '')
       : options.all ? '?all=1' : options.documentId ? `?document_id=${encodeURIComponent(options.documentId)}` : '';
+    if (options.format === 'pdf') query += `${query ? '&' : '?'}format=pdf`;
     const endpoint = options.chairman ? 'chairman-files' : 'signed-document';
     const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/${endpoint}${query}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -1139,6 +1143,9 @@ export const proposalSignatureService = {
       const body = await parseJsonSafe(response);
       if (body?.message) message = body.message;
       throw new Error(message);
+    }
+    if (options.format === 'pdf' && !response.headers.get('Content-Type')?.includes('application/pdf')) {
+      throw new Error('Không nhận được PDF để in BCĐX');
     }
     const contentDisposition = response.headers.get('Content-Disposition') || '';
     const extension = response.headers.get('Content-Type')?.includes('zip') ? '.zip' : response.headers.get('Content-Type')?.includes('pdf') ? '.pdf' : '.docx';

@@ -402,6 +402,12 @@ router.get('/:id/export', requireAuth, proposalSignatureController.exportFile);
  *         schema:
  *           type: integer
  *       - in: query
+ *         name: format
+ *         description: pdf để trả một tài liệu PDF inline phục vụ in, gồm chữ ký và ký nháy đã thực hiện; không kết hợp all=1
+ *         schema:
+ *           type: string
+ *           enum: [pdf]
+ *       - in: query
  *         name: document_id
  *         schema:
  *           type: integer

@@ -8,7 +8,6 @@ import { ISLAND_MIN_ZOOM } from '../../../utils/provinceData';
 import { formatDistanceM, haversineM } from '../../../utils/formatDistance';
 import { normalizeClusterOptions } from '../../../utils/mapCluster';
 
-const ZOOM_SHOW_DUP_LABEL = 12;
 const WARD_MIN_ZOOM = 12;
 const WARD_MAX_LABELS = 400;
 
@@ -71,7 +70,6 @@ export function createLeafletRuntime({ container, center, zoom, zoomControl = fa
   function closePopupWhileMeasuring() {
     try { map.closePopup(); } catch { /* noop */ }
   }
-  let dupLabelToggle = null;
   let tileErr = { count: 0, fired: false, loaded: false, handler: null };
 
   function renderWardLabels() {
@@ -224,15 +222,10 @@ export function createLeafletRuntime({ container, center, zoom, zoomControl = fa
     },
 
     setPolylines(pairs, { renderPopup, showLabels = true } = {}) {
-      if (dupLabelToggle) {
-        map.off('zoomend', dupLabelToggle);
-        dupLabelToggle = null;
-      }
       if (polylineLayer) {
         map.removeLayer(polylineLayer);
         polylineLayer = null;
       }
-      map.getContainer().classList.remove('hide-dup-labels');
       if (!pairs || pairs.length === 0) return;
 
       const group = L.layerGroup();
@@ -254,13 +247,6 @@ export function createLeafletRuntime({ container, center, zoom, zoomControl = fa
       group.addTo(map);
       polylineLayer = group;
 
-      if (showLabels) {
-        dupLabelToggle = () => {
-          map.getContainer().classList.toggle('hide-dup-labels', map.getZoom() < ZOOM_SHOW_DUP_LABEL);
-        };
-        dupLabelToggle();
-        map.on('zoomend', dupLabelToggle);
-      }
     },
 
     setProvinceLabels(points, show) {
@@ -428,7 +414,6 @@ export function createLeafletRuntime({ container, center, zoom, zoomControl = fa
     },
 
     remove() {
-      if (dupLabelToggle) map.off('zoomend', dupLabelToggle);
       map.remove();
     },
   };

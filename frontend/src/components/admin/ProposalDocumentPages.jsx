@@ -116,7 +116,15 @@ const ProposalDocumentPages = forwardRef(({
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => { cancelled = true; loadingTask?.destroy(); };
+    return () => {
+      cancelled = true;
+      if (loadingTask) {
+        const release = () => loadingTask.destroy();
+        loadingTask.promise.then(release, release).catch(error => {
+          console.error('[ProposalDocumentPages] Failed to release PDF:', error);
+        });
+      }
+    };
   }, [file?.id, file?.previewUrl, token, onReadyChange]);
 
   return (

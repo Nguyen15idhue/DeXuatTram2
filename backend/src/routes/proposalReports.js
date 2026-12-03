@@ -428,7 +428,7 @@ router.get('/:id/generation-options', requireAuth, requireProposalReportManager,
  * /api/admin/proposal-reports/{id}/generation-draft:
  *   put:
  *     tags: [Proposal Reports]
- *     summary: Lưu trụ chốt và ngày dự kiến ON trước khi lập BCĐX
+ *     summary: Lưu thông tin đề xuất, trụ chốt và ngày dự kiến ON trước khi lập BCĐX
  *     security: [{ bearerAuth: [] }]
  *     parameters: [{ in: path, name: id, required: true, schema: { type: integer } }]
  *     requestBody:
@@ -442,6 +442,17 @@ router.get('/:id/generation-options', requireAuth, requireProposalReportManager,
  *               chot_so_luong_tru: { type: array, items: { type: object } }
  *               ngay_du_kien_on: { type: string, format: date }
  *               revision: { type: string }
+ *               proposal_revision: { type: string, description: Phiên bản đề xuất nhận từ generation-options; bắt buộc khi có field_edits }
+ *               field_edits:
+ *                 type: array
+ *                 maxItems: 2
+ *                 description: Trường đề xuất của các mẫu đang chọn; không gồm inputs riêng của mẫu
+ *                 items:
+ *                   type: object
+ *                   required: [template_id, values]
+ *                   properties:
+ *                     template_id: { type: integer }
+ *                     values: { type: object, additionalProperties: { type: string } }
  *     responses:
  *       200: { description: Đã lưu dữ liệu, chưa gửi duyệt }
  *       400: { description: Dữ liệu không hợp lệ }
@@ -477,6 +488,7 @@ router.put('/:id/generation-draft', requireAuth, requireProposalReportManager, p
  *               saved_draft_revision:
  *                 type: string
  *                 description: Phiên bản trụ chốt và ngày ON đã lưu; bản xem thử dùng dữ liệu này nếu được truyền
+ *               proposal_revision: { type: string, description: Phiên bản đề xuất sau khi lưu; trả 409 nếu thông tin đã thay đổi }
  *               report_model: { type: string, enum: [NQ, LK], description: Mô hình tài liệu riêng cho đề xuất NQ_LK }
  *               chot_so_luong_tru:
  *                 type: array
@@ -491,7 +503,7 @@ router.put('/:id/generation-draft', requireAuth, requireProposalReportManager, p
  *                     ghi_chu: { type: string }
  *     responses:
  *       200:
- *         description: PDF xem thử hoặc JSON chứa PDF, cảnh báo, vị trí ký gợi ý và danh sách người ký hợp lệ khi có saved_draft_revision; không thay đổi đề xuất
+ *         description: PDF xem thử hoặc JSON chứa PDF và DOCX base64 của cùng lượt sinh, cảnh báo, vị trí ký gợi ý và danh sách người ký hợp lệ khi có saved_draft_revision; không thay đổi đề xuất
  *         content:
  *           application/pdf: { schema: { type: string, format: binary } }
  *           application/json: { schema: { type: object } }

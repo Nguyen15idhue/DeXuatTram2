@@ -201,13 +201,27 @@ exports.exportFile = async (req, res) => {
 
 exports.downloadSignedDocument = async (req, res) => {
   try {
-    const result = await proposalSignatureService.getSignedDocument({
+    if (req.query.format !== undefined && (req.query.format !== 'pdf' || req.query.all === '1')) {
+      throw Object.assign(new Error('Chỉ hỗ trợ in một tài liệu PDF mỗi lần'), { statusCode: 400 });
+    }
+    let result = await proposalSignatureService.getSignedDocument({
       user: req.user,
       id: req.params.id,
       documentId: req.query.document_id,
       all: req.query.all === '1',
       ip: req.ip
     });
+    if (req.query.format === 'pdf' && result.mime_type !== 'application/pdf') {
+      const extension = require('path').extname(result.original_name || '').toLowerCase();
+      if (!['.doc', '.docx'].includes(extension)) {
+        throw Object.assign(new Error('Chỉ hỗ trợ in BCĐX định dạng Word hoặc PDF'), { statusCode: 400 });
+      }
+      const converted = await require('../services/libreOfficeService').convertToPdf(result.bytes, extension);
+      result = {
+        ...result, bytes: converted.pdfBuffer, mime_type: 'application/pdf',
+        original_name: result.original_name.replace(/\.(docx?)$/i, '.pdf')
+      };
+    }
     const originalName = String(result.original_name || 'BCDX');
     const filename = originalName
       .replace(/[\\/\r\n"]/g, '_');
@@ -215,7 +229,8 @@ exports.downloadSignedDocument = async (req, res) => {
     const encodedFilename = encodeURIComponent(filename);
     res.setHeader('Content-Type', result.mime_type || 'application/octet-stream');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"; filename*=UTF-8''${encodedFilename}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `${req.query.format === 'pdf' ? 'inline' : 'attachment'}; filename="${safeFilename}"; filename*=UTF-8''${encodedFilename}`);
     res.setHeader('Content-Length', result.bytes.length);
     res.send(result.bytes);
   } catch (error) {

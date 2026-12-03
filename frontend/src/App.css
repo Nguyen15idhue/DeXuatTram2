@@ -3392,9 +3392,6 @@ fieldset.form-section,
 .dup-distance-label::before {
   display: none;
 }
-.hide-dup-labels .dup-distance-label {
-  display: none;
-}
 .measure-label-icon {
   background: transparent;
   border: none;
