@@ -102,7 +102,7 @@ test('status timestamps and related ON/user changes enqueue proposals transactio
     created = true;
     run(`
       CREATE TABLE users (id INT PRIMARY KEY, full_name VARCHAR(100), parent_id INT NULL, custom_data JSON);
-      CREATE TABLE station_proposals (id INT PRIMARY KEY, user_id INT NULL, status VARCHAR(30),
+      CREATE TABLE station_proposals (id INT PRIMARY KEY, user_id INT NULL, status VARCHAR(30), custom_data JSON,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
       CREATE TABLE charging_stations (id INT PRIMARY KEY, proposal_id INT NOT NULL, on_date DATE NULL,
         contract_status VARCHAR(20), infra_power_status VARCHAR(20), infra_site_status VARCHAR(20),

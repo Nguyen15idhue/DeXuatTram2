@@ -35,18 +35,26 @@ const createSheet = (header, rows = []) => {
       values[i].forEach((value, offset) => { cells[rowIndex + i][start + offset] = value; });
     }
   };
-  const sheets = { spreadsheets: { values: {
+  const properties = { title: 'Đề xuất', sheetId: 7, gridProperties: { rowCount: 10000, columnCount: Math.max(header.length, 220) } };
+  const sheets = { spreadsheets: {
+    get: async () => ({ data: { sheets: ['Đề xuất', 'Data_QT1', 'TEST_Data_QT1', 'fixture'].map((title) => ({
+      properties: { ...properties, title }
+    })) } }),
+    batchUpdate: async () => { calls.push(['resize']); },
+    values: {
     get: async ({ range }) => {
       if (range.endsWith('!1:1')) return { data: { values: [cells[0]] } };
       if (range.endsWith('!A2:B')) return { data: { values: cells.slice(1).map((row) => row.slice(0, 2)) } };
-      const match = /!([A-Z]+)2:([A-Z]+)$/.exec(range);
+      const match = /!([A-Z]+)(\d+):([A-Z]+)(\d+)?$/.exec(range);
       assert.ok(match, range);
-      return { data: { values: cells.slice(1).map((row) => row.slice(columnIndex(match[1]), columnIndex(match[2]) + 1)) } };
+      return { data: { values: cells.slice(Number(match[2]) - 1, match[4] ? Number(match[4]) : undefined)
+        .map((row) => row.slice(columnIndex(match[1]), columnIndex(match[3]) + 1)) } };
     },
     update: async ({ range, requestBody }) => { calls.push(['update', range]); setRange(range, requestBody.values); },
     batchUpdate: async ({ requestBody }) => {
       calls.push(['batchUpdate']);
       requestBody.data.forEach(({ range, values }) => setRange(range, values));
+      return { data: { responses: requestBody.data.map(({ range }) => ({ updatedRange: range })) } };
     },
     batchClear: async ({ requestBody }) => {
       calls.push(['batchClear']);
@@ -63,6 +71,119 @@ const createSheet = (header, rows = []) => {
   } } };
   return { sheets, cells, calls };
 };
+
+test('new rows use explicit column A ranges beyond external data and retries never append', async () => {
+  const qtConfig = { ...config, tabName: 'Data_QT1' };
+  const columns = service.buildColumns([], qtConfig.tabName);
+  const external = Array(columns.length).fill('');
+  external.push('Keep external data');
+  const sheet = createSheet(columns.map((column) => column.header), [[1, '1'], external]);
+  const jobs = [{ proposal_id: 2, operation: 'UPSERT' }];
+  const proposals = new Map([[2, record(2)]]);
+  sheet.sheets.spreadsheets.values.append = async () => { throw new Error('Append must not be used'); };
+  await service.writeSheetRows(sheet.sheets, qtConfig, jobs, proposals, [], []);
+  await service.writeSheetRows(sheet.sheets, qtConfig, jobs, proposals, [], []);
+  assert.equal(sheet.cells[2][columns.length], 'Keep external data');
+  assert.equal(sheet.cells[3][1], '2');
+  assert.equal(sheet.cells.filter((row) => row[1] === '2').length, 1);
+});
+
+test('shifted blocks, missing IDs and duplicate jobs are rejected before writes', async () => {
+  const qtConfig = { ...config, tabName: 'Data_QT1' };
+  const columns = service.buildColumns([], qtConfig.tabName);
+  const shifted = Array(105).fill('');
+  shifted.push(1, 20, 'NQ_TEST_0020', 'old data');
+  const sheet = createSheet(columns.map((column) => column.header), [shifted]);
+  const jobs = [{ proposal_id: 20, operation: 'UPSERT' }];
+  const proposals = new Map([[20, record(20)]]);
+  await assert.rejects(service.writeSheetRows(sheet.sheets, qtConfig, jobs, proposals, [], []), /bị lệch tại DB2/);
+  assert.deepEqual(sheet.calls, []);
+  const missing = createSheet(columns.map((column) => column.header), [['', '', 'unexpected']]);
+  await assert.rejects(service.writeSheetRows(missing.sheets, qtConfig, jobs, proposals, [], []), /thiếu tại dòng 2/);
+  const clean = createSheet(columns.map((column) => column.header));
+  await assert.rejects(service.writeSheetRows(clean.sheets, qtConfig, [...jobs, ...jobs], proposals, [], []), /trùng trong lô/);
+  assert.deepEqual(clean.calls, []);
+});
+
+test('wrong write ranges or lost responses fail without duplicating a retry', async () => {
+  const sheet = createSheet(headers);
+  const write = sheet.sheets.spreadsheets.values.batchUpdate;
+  const jobs = [{ proposal_id: 20, operation: 'UPSERT' }];
+  const proposals = new Map([[20, record(20)]]);
+  sheet.sheets.spreadsheets.values.batchUpdate = async (request) => {
+    await write(request);
+    return { data: { responses: [{ updatedRange: "'Đề xuất'!DB2:HF2" }] } };
+  };
+  await assert.rejects(service.writeSheetRows(sheet.sheets, config, jobs, proposals, fields, definitions), /vùng ghi không đúng/);
+  sheet.sheets.spreadsheets.values.batchUpdate = async (request) => {
+    await write(request);
+    throw new Error('Response lost after write');
+  };
+  await assert.rejects(service.writeSheetRows(sheet.sheets, config, jobs, proposals, fields, definitions), /Response lost/);
+  sheet.sheets.spreadsheets.values.batchUpdate = write;
+  await service.writeSheetRows(sheet.sheets, config, jobs, proposals, fields, definitions);
+  assert.equal(sheet.cells.filter((row) => row[1] === '20').length, 1);
+});
+
+test('occupied destinations are refused and row capacity expands only at the end', async () => {
+  const sheet = createSheet(headers, [[1, '1']]);
+  sheet.sheets.spreadsheets.get = async () => ({ data: { sheets: [{
+    properties: { title: config.tabName, sheetId: 7, gridProperties: { rowCount: 2, columnCount: 220 } }
+  }] } });
+  const get = sheet.sheets.spreadsheets.values.get;
+  sheet.sheets.spreadsheets.values.get = async (request) => request.range === `'Đề xuất'!A3:${service.columnName(headers.length)}3`
+    ? { data: { values: [['=external_formula']] } } : get(request);
+  const requests = [];
+  sheet.sheets.spreadsheets.batchUpdate = async (request) => requests.push(request.requestBody.requests);
+  const jobs = [{ proposal_id: 2, operation: 'UPSERT' }];
+  const proposals = new Map([[2, record(2)]]);
+  await assert.rejects(service.writeSheetRows(sheet.sheets, config, jobs, proposals, fields, definitions), /đã có dữ liệu/);
+  assert.deepEqual(sheet.calls, []);
+  assert.deepEqual(requests[0], [{ appendDimension: { sheetId: 7, dimension: 'ROWS', length: 1 } }]);
+});
+
+test('successful write responses still require the expected ID on readback', async () => {
+  const sheet = createSheet(headers);
+  const write = sheet.sheets.spreadsheets.values.batchUpdate;
+  sheet.sheets.spreadsheets.values.batchUpdate = async (request) => {
+    const response = await write(request);
+    sheet.cells[1][1] = '21';
+    return response;
+  };
+  await assert.rejects(service.writeSheetRows(sheet.sheets, config,
+    [{ proposal_id: 20, operation: 'UPSERT' }], new Map([[20, record(20)]]), fields, definitions), /20/);
+});
+
+test('repair is dry-run by default, backs up before clearing, and preserves unrelated cells', async (t) => {
+  const { repair } = require('../scripts/repair-proposal-sheet');
+  t.mock.method(service, 'getAllFieldDefinitions', async () => []);
+  const qtConfig = { ...config, tabName: 'TEST_Data_QT1' };
+  const columns = service.buildColumns([], qtConfig.tabName);
+  const shifted = Array(106).fill('');
+  shifted.push(...service.mapProposalToRow(record(20, { ma_de_xuat_gen: 'NQ_TEST_0020' }), [], 1, new Map(), [], qtConfig.tabName));
+  shifted.push('Keep manual tail');
+  const sheet = createSheet(columns.map((column) => column.header), [shifted]);
+  let backups = 0;
+  sheet.sheets.spreadsheets.sheets = { copyTo: async () => { backups++; return { data: { sheetId: 99 } }; } };
+  sheet.sheets.spreadsheets.batchUpdate = async () => {};
+  const connection = { query: async () => [[{ id: 20, ma_de_xuat_gen: 'NQ_TEST_0020' }]] };
+  const dry = await repair(sheet.sheets, qtConfig, connection);
+  assert.equal(dry.shiftedBlocks, 1);
+  assert.equal(backups, 0);
+  assert.deepEqual(sheet.calls, []);
+  await assert.rejects(repair(sheet.sheets, qtConfig, connection, { apply: true }), /Cần xác nhận/);
+  const copy = sheet.sheets.spreadsheets.sheets.copyTo;
+  sheet.sheets.spreadsheets.sheets.copyTo = async () => { throw new Error('Backup failed'); };
+  await assert.rejects(repair(sheet.sheets, qtConfig, connection,
+    { apply: true, exclusive: true, authoritative: true }), /Backup failed/);
+  assert.deepEqual(sheet.calls, []);
+  sheet.sheets.spreadsheets.sheets.copyTo = copy;
+  const result = await repair(sheet.sheets, qtConfig, connection, { apply: true, exclusive: true, authoritative: true });
+  assert.equal(backups, 1);
+  assert.ok(result.backupTitle);
+  assert.equal(sheet.cells[1][106 + columns.length], 'Keep manual tail');
+  assert.equal((await repair(sheet.sheets, qtConfig, connection)).shiftedBlocks, 0);
+});
 
 test('proposal submitter column prefers the selected user and falls back to the creator', () => {
   const users = new Map([[42, { id: 42, full_name: 'Người được chọn' }]]);
@@ -140,7 +261,9 @@ test('Data_QT1 worker writes the date serial and applies its date format before 
     require('../src/utils/ttlCache').del('fielddefs:all:station_proposals');
   });
   const sheet = createSheet(service.buildColumns([], 'Data_QT1').map(column => column.header));
-  sheet.sheets.spreadsheets.get = async () => ({ data: { sheets: [{ properties: { title: 'Data_QT1', sheetId: 7 } }] } });
+  sheet.sheets.spreadsheets.get = async () => ({ data: { sheets: [{ properties: {
+    title: 'Data_QT1', sheetId: 7, gridProperties: { rowCount: 1000, columnCount: 220 }
+  } }] } });
   let formats;
   sheet.sheets.spreadsheets.batchUpdate = async ({ requestBody }) => { formats = requestBody.requests; };
   t.mock.method(google.auth.GoogleAuth.prototype, 'getClient', async () => ({}));
