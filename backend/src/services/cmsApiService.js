@@ -116,7 +116,10 @@ const createClient = () => {
       }
     },
     getPoints: () => list('/admin/cp', 'chargePoints', 'pointId', { isTestChargePoint: 0 },
-      row => ({ id: String(row.pointId), createdAt: row.createdAt, connected: row.connected, power: row.power })),
+      row => ({
+        id: String(row.pointId), createdAt: row.createdAt, connected: row.connected, power: row.power,
+        status: row.status, reason: row.reason
+      })),
     getVehicles: () => list('/admin/vehicle', 'vehicles', 'vehicleId', {},
     row => ({
       vehicleId: row.vehicleId,

@@ -143,6 +143,7 @@ const AdminCmsReportsPage = () => {
             <p>Trụ mới: ngày tạo cách ngày báo cáo không quá 1 tháng lịch. Thống kê chỉ tính phiên FINISHED có chi phí lớn hơn 0; thời lượng và doanh thu tính theo ngày bắt đầu.</p>
             <p>Phiên FINISHED thiếu thời gian kết thúc bị loại khỏi tất cả chỉ số phiên sạc; số phiên bị loại được ghi tại cột Cảnh báo dữ liệu.</p>
             <p>Online/offline là trạng thái lúc lấy dữ liệu, không phải lịch sử. Ngày đã có trên Sheet sẽ được cập nhật, không thêm dòng trùng.</p>
+            <p>Cột AA — Số trụ lỗi do khách quan: trụ FAULT có lý do “Trụ sạc mất điện do điện lực” hoặc “Mất mạng internet do nhà cung cấp”, không tính trụ 3kW. Chỉ cập nhật hôm nay theo lịch tự động; giữ nguyên AA của ngày cũ.</p>
             {data?.raw && <p>
               Tab <strong>{data.raw.tabName}</strong>: {data.raw.enabled
                 ? 'đồng bộ từng phiên không phải phiên test theo mã phiên; chạy lại sẽ cập nhật dòng cũ.'
@@ -222,7 +223,7 @@ const AdminCmsReportsPage = () => {
             <caption className="text-left p-2">Các ngày đã ghi thành công lên Google Sheet</caption>
             <thead><tr>{data.headers.map(header => <th key={header} className="whitespace-nowrap">{header}</th>)}</tr></thead>
             <tbody>{run.rows.map(row => <tr key={row[0]}>{row.map((cell, index) => <td key={index} className="whitespace-nowrap">
-              {[1, 22].includes(index) ? formatTime(cell) : typeof cell === 'number' ? cell.toLocaleString('vi-VN', { maximumFractionDigits: 4 }) : cell}
+              {[1, 22].includes(index) ? formatTime(cell) : cell == null ? '—' : typeof cell === 'number' ? cell.toLocaleString('vi-VN', { maximumFractionDigits: 4 }) : cell}
             </td>)}</tr>)}</tbody>
           </table>
         </div>}
