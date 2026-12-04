@@ -109,6 +109,25 @@ exports.getById = async (req, res) => {
   }
 };
 
+exports.getChargingStation = async (req, res) => {
+  try {
+    const proposal = await proposalAccessService.loadAccessRow(req.params.id);
+    if (!proposal) return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
+    if (!await proposalAccessService.canViewProposal(req.user, proposal)) {
+      return res.status(403).json({ success: false, message: 'Không có quyền xem đề xuất này' });
+    }
+    const [rows] = await require('../utils/db').query(
+      'SELECT id FROM charging_stations WHERE proposal_id = ?', [req.params.id]
+    );
+    if (!rows.length) return res.json({ success: true, data: null });
+    const data = await require('../services/chargingStationService').getChargingStationDetail(rows[0].id, req.user);
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Get proposal ON station error:', error);
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Không tải được thông tin ON trạm' });
+  }
+};
+
 exports.completeness = async (req, res) => {
   try {
     const light = await adminProposalService.getProposalById(req.params.id);

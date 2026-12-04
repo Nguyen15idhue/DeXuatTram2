@@ -20,14 +20,13 @@ const resolveLabel = (value) => {
 
 const USERS_VIEW_ID = 7;
 
-const UserChip = ({ value, linkClassName = "link link-primary" }) => {
+const UserChip = ({ value, linkClassName = "link link-primary", allowView }) => {
   const { user } = useAuth();
   const [show, setShow] = useState(false);
   const uid = resolveUserId(value);
   const label = resolveLabel(value) || (uid ? `User #${uid}` : "");
   if (!uid) return <span className="field-empty">-</span>;
-  const canView =
-    !!user && ["SUPER_ADMIN", "ADMIN", "SALES"].includes(user.role);
+  const canView = allowView ?? (!!user && ["SUPER_ADMIN", "ADMIN", "SALES"].includes(user.role));
   if (!canView) return <span>{label}</span>;
   return (
     <>

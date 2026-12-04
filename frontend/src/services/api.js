@@ -459,6 +459,9 @@ export const adminProposalService = {
   getById(id, token) {
     return api.getWithAuth(`/admin/proposals/${id}`, token);
   },
+  getChargingStation(id, token) {
+    return api.getWithAuth(`/admin/proposals/${id}/charging-station`, token);
+  },
   updateStatus(id, status, token, reason, force) {
     return runProposalTaskMutation(() => api.putWithAuth(`/admin/proposals/${id}/status`, { status, reason, force: force === true }, token));
   },

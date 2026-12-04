@@ -18,6 +18,8 @@ import ExtendDeadlineDialog from "../../../../components/admin/ExtendDeadlineDia
 import Toast from "../../../../components/Toast";
 import { notifyBellRefresh } from "../../../../components/layout/NotificationBell";
 import PageHeader from "../../../../components/ui/PageHeader";
+import AdminChargingStationDetailPage from "../../on-tram/thong-tin-chung/[id]/AdminChargingStationDetailPage";
+import { formatProposalMoney, isProposalMoneyField } from "../../../../utils/proposalMoney";
 import {
   ProposalModelBadge,
   ProposalStatusBadge,
@@ -27,7 +29,6 @@ import {
   PROPOSAL_PROCESS_FIELD_KEYS,
 } from "../../../../utils/proposalProgress";
 import {
-  formatProposalCost,
   formatProposedScale,
   getFieldValue,
   getProposalFieldLabel,
@@ -38,7 +39,6 @@ import {
   isProposalFieldForModel,
 } from "../../../../utils/proposalGrading";
 import {
-  formatChotTotal,
   formatSignedTime,
   getSignStatusColor,
   getSignStatusLabel,
@@ -176,7 +176,10 @@ const FieldValue = ({ field, value, record, onViewFile }) => {
     );
   }
   if (field.type === "table") {
-    return <ProposalTableFieldValue record={record} field={field} />;
+    return <ProposalTableFieldValue record={record} field={field} formatMoney />;
+  }
+  if (isProposalMoneyField(field)) {
+    return <span>{formatProposalMoney(value, field.unit)}</span>;
   }
   return (
     <span className="whitespace-pre-wrap break-words">
@@ -197,9 +200,7 @@ const parseChotRows = (value) => {
 };
 
 const formatCurrency = (value) => {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return "-";
-  return `${num.toLocaleString("vi-VN")} ₫`;
+  return formatProposalMoney(value, "₫");
 };
 
 const formatDate = (value) => {
@@ -291,6 +292,9 @@ const AdminProposalDetailPage = () => {
   const [extending, setExtending] = useState(false);
   const [extendLimits, setExtendLimits] = useState(null);
   const [toast, setToast] = useState(null);
+  const [onStation, setOnStation] = useState(null);
+  const [onStationLoading, setOnStationLoading] = useState(false);
+  const [onStationError, setOnStationError] = useState("");
 
   const statusOptionMap = useMemo(() => {
     const map = {};
@@ -362,6 +366,22 @@ const AdminProposalDetailPage = () => {
       cancelled = true;
     };
   }, [id, token]);
+
+  useEffect(() => {
+    if (!token || !record?.id) return undefined;
+    let cancelled = false;
+    setOnStation(null);
+    setOnStationError("");
+    setOnStationLoading(true);
+    adminProposalService.getChargingStation(record.id, token)
+      .then((response) => {
+        if (!response?.success) throw new Error(response?.message || "Không tải được hồ sơ ON trạm");
+        if (!cancelled) setOnStation({ proposalId: record.id, data: response.data });
+      })
+      .catch((err) => { if (!cancelled) setOnStationError(err?.message || "Không tải được hồ sơ ON trạm"); })
+      .finally(() => { if (!cancelled) setOnStationLoading(false); });
+    return () => { cancelled = true; };
+  }, [record?.id, token]);
 
   useEffect(() => {
     if (record?.status !== "PENDING" || !record.transition_deadline_at)
@@ -588,6 +608,15 @@ const AdminProposalDetailPage = () => {
         showNotes={false}
       />
 
+      {onStationLoading && <p className="text-sm">Đang tải thông tin ON trạm...</p>}
+      {onStationError && <div role="alert" className="alert alert-error text-sm">ON trạm: {onStationError}</div>}
+      {onStation?.proposalId === record.id && onStation.data && (
+        <section aria-label="Thông tin ON trạm" className="space-y-4 rounded-xl border border-base-300 p-4">
+          <h2 className="font-semibold">Thông tin ON trạm</h2>
+          <AdminChargingStationDetailPage embeddedStation={onStation.data} />
+        </section>
+      )}
+
       <section className="rounded-xl border border-base-300 bg-base-100 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">Tóm tắt đề xuất</h2>
@@ -617,7 +646,10 @@ const AdminProposalDetailPage = () => {
             label="Quy mô trụ đề xuất"
             value={formatProposedScale(record)}
           />
-          <InfoItem label="Tổng chi phí" value={formatProposalCost(record)} />
+          <InfoItem label="Tổng chi phí" value={formatProposalMoney(
+            getFieldValue(record, "tong_chi_phi") ?? getFieldValue(record, "investment_cost"),
+            "VND",
+          )} />
           <InfoItem label="Ngày tạo" value={formatDate(record.created_at)} />
           <InfoItem
             label="Người phụ trách"
@@ -715,16 +747,19 @@ const AdminProposalDetailPage = () => {
                   </thead>
                   <tbody>
                     {chotRows.map((row, index) => {
-                      const quantity = Number(row.so_luong) || 0;
-                      const price = Number(row.gia_chot) || 0;
+                      const quantity = row.so_luong;
+                      const price = row.gia_chot;
                       const amount =
-                        row.thanh_tien !== undefined && row.thanh_tien !== null
-                          ? Number(row.thanh_tien)
-                          : quantity * price;
+                        row.thanh_tien !== undefined && row.thanh_tien !== null && row.thanh_tien !== ""
+                          ? row.thanh_tien
+                          : quantity !== null && quantity !== undefined && quantity !== "" &&
+                            price !== null && price !== undefined && price !== "" &&
+                            Number.isFinite(Number(quantity)) && Number.isFinite(Number(price))
+                            ? Number(quantity) * Number(price) : null;
                       return (
                         <tr key={`chot-${index}`}>
                           <td>{row.mo_hinh || "-"}</td>
-                          <td className="text-right">{quantity}</td>
+                          <td className="text-right">{quantity ?? "—"}</td>
                           <td>{row.loai_tru || "-"}</td>
                           <td className="text-right">
                             {formatCurrency(price)}
@@ -742,7 +777,7 @@ const AdminProposalDetailPage = () => {
                         Tổng giá trị chốt
                       </th>
                       <th className="text-right">
-                        {formatChotTotal(record.tong_gia_tri_chot)}
+                        {formatCurrency(record.tong_gia_tri_chot)}
                       </th>
                     </tr>
                   </tfoot>

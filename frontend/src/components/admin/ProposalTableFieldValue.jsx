@@ -1,7 +1,8 @@
 import FieldRenderer from '../dynamic/FieldRenderer';
 import { getFieldValue, parseProposalTableRows } from '../../utils/proposalGrading';
+import { formatProposalMoney, isProposalMoneyField } from '../../utils/proposalMoney';
 
-const ProposalTableFieldValue = ({ record, field }) => {
+const ProposalTableFieldValue = ({ record, field, formatMoney = false }) => {
   const value = getFieldValue(record, field.key);
   const rows = parseProposalTableRows(value);
   const sourceConfig = (() => {
@@ -33,6 +34,9 @@ const ProposalTableFieldValue = ({ record, field }) => {
         entity="station_proposals"
         entityId={record?.id}
         expandTable
+        formatTableValue={formatMoney ? (column, cell) => (
+          isProposalMoneyField(column) ? formatProposalMoney(cell, column.unit) : undefined
+        ) : undefined}
       />
     );
   }

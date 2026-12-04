@@ -108,18 +108,23 @@ const Card = ({ title, children }) => (
   </section>
 );
 
-const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
+const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong", embeddedStation = null }) => {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = useAuth();
-  const [record, setRecord] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [record, setRecord] = useState(embeddedStation);
+  const [loading, setLoading] = useState(!embeddedStation);
   const [error, setError] = useState("");
   const [viewingFile, setViewingFile] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
+    if (embeddedStation) {
+      setRecord(embeddedStation);
+      setLoading(false);
+      return () => { cancelled = true; };
+    }
     const load = async () => {
       if (!token || !id) return;
       setLoading(true);
@@ -140,7 +145,7 @@ const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
     return () => {
       cancelled = true;
     };
-  }, [id, token]);
+  }, [id, token, embeddedStation]);
 
   if (loading) {
     return (
@@ -242,7 +247,7 @@ const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
           giữ nguyên; hồ sơ chưa đính kèm không được tự tạo.
         </div>
       )}
-      <PageHeader
+      {!embeddedStation && <PageHeader
         title={`Trạm sạc ${record.ma_tram || `#${record.id}`}`}
         subtitle={
           <div className="flex flex-wrap items-center gap-2">
@@ -265,7 +270,15 @@ const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
             <ArrowLeft size={16} /> Quay lại danh sách
           </button>
         }
-      />
+      />}
+      {embeddedStation && (
+        <div className="flex flex-wrap items-center gap-2">
+          <strong>Trạm sạc {record.ma_tram || `#${record.id}`}</strong>
+          <Badge variant={CS_STATUS_VARIANT[record.status]}>{CS_STATUS_LABELS[record.status] || record.status}</Badge>
+          <Link className="link link-primary" to={`/admin/on-tram/thong-tin-chung/${record.id}`}
+            state={{ returnTo: location.pathname + location.search }}>Xem trang ON trạm</Link>
+        </div>
+      )}
 
       <Card title="Thông tin trạm sạc">
         <dl className="grid gap-3 sm:grid-cols-3">
@@ -293,15 +306,16 @@ const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
       <Card title="Trụ chốt, giao hàng và các phần triển khai">
         <ChargingStationFulfillment
           station={record}
+          readOnly={!!embeddedStation}
           onChanged={async () => {
-            const response = await chargingStationService.getDetail(id, token);
+            const response = await chargingStationService.getDetail(record.id, token);
             setRecord(response.data);
           }}
         />
       </Card>
 
       <Card title="Hợp đồng, hạ tầng và tài chính">
-        <div className="flex flex-wrap gap-3 text-xs">
+        {!embeddedStation && <div className="flex flex-wrap gap-3 text-xs">
           <Link
             className="link link-primary"
             to="/admin/on-tram/khoi-tao-hop-dong?tab=all"
@@ -317,7 +331,7 @@ const AdminChargingStationDetailPage = ({ stage = "khoi-tao-hop-dong" }) => {
           <Link className="link link-primary" to="/admin/tai-chinh?tab=all">
             Tài chính / hóa đơn
           </Link>
-        </div>
+        </div>}
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
           <InfoItem label="Mã trạm" value={record.ma_tram} />
           <InfoItem label="Mã trạm trên CMS" value={record.cms_station_code} />
