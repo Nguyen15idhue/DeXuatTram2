@@ -266,6 +266,7 @@ const AdminProposalReportDetailPage = () => {
       <ProposalEnteredFields
         record={proposal}
         fieldDefinitions={detail.fieldDefinitions}
+        userDetailAccess={detail.userDetailAccess}
         onViewFile={setFileViewing}
       />
 

@@ -177,6 +177,7 @@ exports.configureSignature = async (req, res) => {
       fileId: body.file_id,
       signers: body.signers,
       documents: body.documents,
+      backOfficeNote: body.back_office_note,
       ip: req.ip
     });
     res.json({

@@ -353,9 +353,12 @@ const getReviewDetail = async (id, user) => {
     throw err('Đề xuất chưa có lịch sử xem xét hoặc chấm điểm lại', 403);
   }
   const fieldDefinitions = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
-  const proposal = mapReviewRow(dynamicUtils.mergeData(row, fieldDefinitions));
+  const people = await require('./proposalPeopleService').enrichProposalPeople(
+    mapReviewRow(dynamicUtils.mergeData(row, fieldDefinitions)), fieldDefinitions, user
+  );
   return {
-    proposal,
+    proposal: people.proposal,
+    userDetailAccess: people.userDetailAccess,
     fieldDefinitions,
     requests,
     progress,

@@ -22,7 +22,7 @@ test('approval API refuses configuration for pending, failed or non-PDF document
   }]);
   for (state of ['PENDING', 'PROCESSING', 'FAILED', 'READY']) {
     await assert.rejects(approval.configureSignature({
-      user: { id: 1, role: 'SUPER_ADMIN' }, id: 71,
+      user: { id: 1, role: 'SUPER_ADMIN' }, id: 71, backOfficeNote: 'Ghi chú kiểm tra',
       documents: [{ document_id: 91, file_id: 11, signers: [{ user_id: 1 }] }],
     }), { statusCode: 409 });
   }

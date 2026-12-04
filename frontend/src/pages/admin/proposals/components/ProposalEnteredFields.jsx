@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import ProposalTableFieldValue from "../../../../components/admin/ProposalTableFieldValue";
+import ProposalPersonValue from "./ProposalPersonValue";
 import { getFieldValue, getLegalDocFiles, getProposalFieldLabel, isProposalFieldForModel } from "../../../../utils/proposalGrading";
 import { PROPOSAL_PROCESS_FIELD_KEYS } from "../../../../utils/proposalProgress";
 
@@ -9,8 +10,11 @@ const hasValue = (value) => {
   return !Array.isArray(value) || value.length > 0;
 };
 
-const FieldValue = ({ record, field, onViewFile }) => {
+const FieldValue = ({ record, field, onViewFile, userDetailAccess }) => {
   const value = getFieldValue(record, field.key);
+  if (field.type === "user" || field.key === "user_id") {
+    return <ProposalPersonValue value={value} fallbackLabel={field.key === "user_id" ? record.user_name : undefined} access={userDetailAccess} />;
+  }
   if (field.type === "file") {
     const files = getLegalDocFiles(record, field.key);
     if (files.length === 0) return <span className="text-base-content/50">—</span>;
@@ -44,7 +48,7 @@ const FieldValue = ({ record, field, onViewFile }) => {
   );
 };
 
-const ProposalEnteredFields = ({ record, fieldDefinitions, onViewFile }) => {
+const ProposalEnteredFields = ({ record, fieldDefinitions, onViewFile, userDetailAccess }) => {
   const fields = useMemo(
     () => (fieldDefinitions || [])
       .filter(field => field.status !== "inactive" && hasValue(getFieldValue(record, field.key))
@@ -65,7 +69,7 @@ const ProposalEnteredFields = ({ record, fieldDefinitions, onViewFile }) => {
             {fields.map(field => (
               <div key={field.key} className="min-w-0 border-b border-base-200 pb-3">
                 <p className="text-xs font-semibold text-base-content/60 mb-1">{getProposalFieldLabel(field)}</p>
-                <FieldValue record={record} field={field} onViewFile={onViewFile} />
+                <FieldValue record={record} field={field} onViewFile={onViewFile} userDetailAccess={userDetailAccess} />
               </div>
             ))}
           </div>

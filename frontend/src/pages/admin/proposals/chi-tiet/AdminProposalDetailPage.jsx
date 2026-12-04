@@ -20,6 +20,7 @@ import { notifyBellRefresh } from "../../../../components/layout/NotificationBel
 import PageHeader from "../../../../components/ui/PageHeader";
 import AdminChargingStationDetailPage from "../../on-tram/thong-tin-chung/[id]/AdminChargingStationDetailPage";
 import { formatProposalMoney, isProposalMoneyField } from "../../../../utils/proposalMoney";
+import { isBackOfficeDept } from "../../../../utils/proposalAccess";
 import {
   ProposalModelBadge,
   ProposalStatusBadge,
@@ -563,6 +564,13 @@ const AdminProposalDetailPage = () => {
         }
         actions={
           <>
+            {record.signed_file_id && (user?.role === "SUPER_ADMIN" ||
+              (["ADMIN", "SALES"].includes(user?.role) && isBackOfficeDept(user))) && (
+              <button type="button" className="btn btn-outline btn-sm"
+                onClick={() => navigate(`/admin/proposals/trinh-ky/${record.id}`)}>
+                Quản lý file chủ tịch
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-sm btn-square shrink-0"

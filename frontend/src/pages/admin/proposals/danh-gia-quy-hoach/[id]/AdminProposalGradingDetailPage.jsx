@@ -10,7 +10,7 @@ import ProposalLocationMapButton from "../../../../../components/admin/ProposalL
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
-import UserChip from "../../../../../components/dynamic/UserChip";
+import ProposalPersonValue from "../../components/ProposalPersonValue";
 import Toast from "../../../../../components/Toast";
 import { PROPOSAL_PROCESS_FIELD_KEYS } from "../../../../../utils/proposalProgress";
 import {
@@ -72,25 +72,9 @@ const displayValue = (value) => {
   return String(parsed);
 };
 
-const PersonValue = ({ value, access }) => {
-  const parsed = parseValue(value);
-  const rawId = parsed && typeof parsed === "object" ? (parsed.id ?? parsed.user_id ?? parsed.value) : parsed;
-  const id = Number(rawId);
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    const label = parsed && typeof parsed === "object"
-      ? parsed.label || parsed.full_name || parsed.name : parsed;
-    return <span>{typeof label === "string" && label.trim() ? label : "—"}</span>;
-  }
-  const label = parsed && typeof parsed === "object"
-    ? parsed.label || parsed.full_name || parsed.name : "";
-  return <UserChip value={{ id, label: label || `User #${id}` }} allowView={access?.[id] === true} />;
-};
-
 const FieldValue = ({ field, record, value, onViewFile, userDetailAccess }) => {
   if (field.type === "user" || field.key === "user_id") {
-    const person = field.key === "user_id" && value && typeof value !== "object"
-      ? { id: value, label: record.user_name } : value;
-    return <PersonValue value={person} access={userDetailAccess} />;
+    return <ProposalPersonValue value={value} fallbackLabel={field.key === "user_id" ? record.user_name : undefined} access={userDetailAccess} />;
   }
   if (["link_google_map", "link_gg_map"].includes(field.key)) {
     return <ProposalGoogleMapLink proposal={record} value={value} />;

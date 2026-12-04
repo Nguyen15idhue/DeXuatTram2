@@ -33,6 +33,7 @@ test('signature detail returns the proposal creator name without replacing owner
       return [[proposal]];
     }
     if (sql.includes('FROM proposal_initial_signature_configs')
+      || sql.includes('FROM proposal_signature_rounds')
       || sql.includes('FROM proposal_signature_configs')
       || sql.includes('FROM proposal_requests')
       || sql.includes('FROM signatures WHERE user_id')) return [[]];

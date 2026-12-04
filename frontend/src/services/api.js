@@ -1096,6 +1096,12 @@ export const proposalSignatureService = {
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
   },
+  setChairmanPrinted(id, data, token) {
+    return api.putWithAuth(`/admin/proposal-signatures/${id}/chairman-print`, data, token);
+  },
+  updateChairmanFiles(id, data, token) {
+    return api.putWithAuth(`/admin/proposal-signatures/${id}/chairman-files`, data, token);
+  },
   async downloadAllFiles(id, token) {
     const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/download-all-files`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}

@@ -17,6 +17,7 @@ import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalSigningDocument from "../../../../../components/admin/ProposalSigningDocument";
 import SignatureRepairAction from "../../../../../components/admin/SignatureRepairAction";
 import ProposalSignedFileModal from "../../../../../components/admin/ProposalSignedFileModal";
+import ProposalChairmanFilesEditor from "../../../../../components/admin/ProposalChairmanFilesEditor";
 import ProposalDocumentRecoveryModal from "../../../../../components/admin/ProposalDocumentRecoveryModal";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
@@ -116,6 +117,7 @@ const AdminProposalSignDetailPage = () => {
   const [reworkSaving, setReworkSaving] = useState(false);
   const [reworkConfirm, setReworkConfirm] = useState(false);
   const [signedModal, setSignedModal] = useState(false);
+  const [chairmanEditor, setChairmanEditor] = useState(false);
   const [viewing, setViewing] = useState(null);
   const [toast, setToast] = useState({ message: "", type: "success" });
   const [documentId, setDocumentId] = useState(null);
@@ -680,6 +682,11 @@ const AdminProposalSignDetailPage = () => {
       </section>
 
       <section className="border rounded-lg bg-base-100 p-4 space-y-2">
+        <h2 className="font-semibold">Ghi chú của phòng Back Office</h2>
+        <p className="whitespace-pre-wrap break-words">{detail.back_office_note || "Chưa có ghi chú"}</p>
+      </section>
+
+      <section className="border rounded-lg bg-base-100 p-4 space-y-2">
         {documents.length > 0 && (
           <div className="space-y-2">
             <p className="text-sm font-semibold">
@@ -987,6 +994,11 @@ const AdminProposalSignDetailPage = () => {
             >
               Tải tất cả file chủ tịch (ZIP)
             </button>
+            {detail.can_manage_chairman_files && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setChairmanEditor(true)}>
+                Thêm / thay thế / xóa file
+              </button>
+            )}
           </div>
           <p className="text-xs text-base-content/60">
             File nguyên bản, không chuyển PDF hoặc đóng dấu lại.
@@ -1015,6 +1027,9 @@ const AdminProposalSignDetailPage = () => {
           ))}
         </section>
       )}
+      <ProposalChairmanFilesEditor open={chairmanEditor} proposalId={id}
+        files={detail.chairman_files || []} onClose={() => setChairmanEditor(false)}
+        onSaved={async () => { setChairmanEditor(false); await loadDetail(); setToast({ message: "Đã cập nhật file chủ tịch", type: "success" }); }} />
 
       <ConfirmDialog
         isOpen={reworkConfirm}

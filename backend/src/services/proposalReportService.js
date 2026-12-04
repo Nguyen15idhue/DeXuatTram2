@@ -307,13 +307,16 @@ exports.getProposalDetail = async ({ user, id } = {}) => {
     throw err('Đề xuất chưa thuộc quy trình lập tờ trình BCĐX', 404);
   }
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
-  const mapped = mapReportRow(dynamicUtils.mergeData(proposal, fieldDefs));
+  const people = await require('./proposalPeopleService').enrichProposalPeople(
+    mapReportRow(dynamicUtils.mergeData(proposal, fieldDefs)), fieldDefs, user
+  );
   const progress = await require('./proposalProgressService').getProgress(proposalId);
   const requests = progress.requests.filter((request) => (
     [REVISION_REQUEST_TYPE, 'LAYOUT_SUPPLEMENT', 'UPDATE_INFO'].includes(request.request_type)
   ));
   return {
-    proposal: mapped,
+    proposal: people.proposal,
+    userDetailAccess: people.userDetailAccess,
     fieldDefinitions: fieldDefs,
     requests,
     activity: progress.activity,

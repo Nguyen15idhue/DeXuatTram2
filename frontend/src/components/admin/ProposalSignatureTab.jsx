@@ -53,8 +53,9 @@ const signColumns = (tab) => ([
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 150, sortable: true, filterable: false, visible: true },
+  { key: 'back_office_note', field_key: 'back_office_note', label: 'Ghi chú Back Office', width: 220, sortable: false, filterable: false, visible: true },
   ...(tab === 'chairman'
-    ? []
+    ? [{ key: 'chairman_printed', field_key: 'chairman_printed', label: 'Trạng thái trình chủ tịch', width: 200, sortable: false, filterable: false, visible: true }]
     : [{ key: 'sign_status', field_key: 'sign_status', label: 'Trạng thái ký duyệt', width: 150, sortable: false, filterable: false, visible: true }])
 ]);
 
@@ -100,6 +101,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   const [completing, setCompleting] = useState(false);
   const [completionError, setCompletionError] = useState('');
   const [meta, setMeta] = useState({ isAdmin: false, isBackOffice: false, isTgd: false, isManager: false });
+  const [printingId, setPrintingId] = useState(null);
 
   const columns = useMemo(() => signColumns(tab), [tab]);
 
@@ -147,6 +149,26 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   }, [tab, debouncedSearch, filters, pageSize]);
 
   const goDetail = (record) => navigate(`/admin/proposals/trinh-ky/${record.id}`);
+
+  const togglePrinted = async (record) => {
+    setPrintingId(record.id);
+    try {
+      const response = await proposalSignatureService.setChairmanPrinted(record.id, {
+        printed: Number(record.chairman_printed) !== 1,
+        expected_round_id: record.signature_round_id ?? null,
+        expected_version: record.signature_round_version ?? null
+      }, token);
+      if (!response?.success) throw new Error(response?.message || 'Không cập nhật được trạng thái trình chủ tịch');
+      setToastType('success');
+      setToastMessage('Đã cập nhật trạng thái trình chủ tịch');
+    } catch (error) {
+      setToastType('error');
+      setToastMessage(error.message || 'Không cập nhật được trạng thái trình chủ tịch');
+    } finally {
+      setPrintingId(null);
+      await loadItems(page, pageSize);
+    }
+  };
 
   const handleExport = async (record) => {
     try {
@@ -206,7 +228,16 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     scale: (row) => formatProposalScale(row),
     user_name: (row, value) => <ProposalPersonLink id={row.user_id} name={value} />,
     status: (row, value) => <ProposalStatusBadge value={value} optionMap={statusOptionMap} />,
-    sign_status: (row) => <SignStatusBadge code={row.sign_status} />
+    sign_status: (row) => <SignStatusBadge code={row.sign_status} />,
+    back_office_note: (row) => <span className="whitespace-pre-wrap break-words">{row.back_office_note || 'Chưa có ghi chú'}</span>,
+    chairman_printed: (row) => {
+      const label = row.chairman_printed == null ? 'Chưa xác nhận in và trình ký chủ tịch'
+        : Number(row.chairman_printed) === 1 ? 'Đã in và trình ký chủ tịch' : 'Chưa in và trình ký chủ tịch';
+      return meta.isBackOffice || meta.isSuperAdmin
+        ? <button type="button" className="btn btn-xs btn-outline" disabled={printingId === row.id}
+            onClick={() => togglePrinted(row)}>{label}</button>
+        : <span>{label}</span>;
+    }
   };
 
   const renderActions = (row) => {

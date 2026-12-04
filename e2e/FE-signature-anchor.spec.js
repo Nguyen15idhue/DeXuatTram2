@@ -44,6 +44,8 @@ test('dò từng tài liệu và giữ vị trí đã chọn khi dò lại', asy
   await page.addInitScript(() => localStorage.setItem('token', 'anchor-ui-test'));
   await page.goto('/admin/proposals/duyet-bcdx/501/cau-hinh-ky');
   await expect(page.getByRole('button', { name: /Signer One.*trang 1/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Xác nhận trình ký' }).click();
+  await expect(page.getByText('Vui lòng nhập ghi chú của phòng Back Office')).toBeVisible();
   expect([...new Set(calls)].sort()).toEqual([11, 12, 13, 14]);
   redetect = true;
   await page.getByRole('button', { name: 'Cập nhật lại ô ký' }).click();

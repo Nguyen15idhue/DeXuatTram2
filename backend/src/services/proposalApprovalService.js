@@ -23,6 +23,9 @@ const TAB_STATUSES = {
 const REPORT_FIELD = 'file_bc_dx';
 const LAYOUT_FIELD = 'ban_ve_layout';
 const UPDATE_INFO_REQUEST_TYPE = 'UPDATE_INFO';
+const REVISION_REQUEST_SQL = `(r.request_type = 'REVISE_BCDX' OR
+  (r.request_type = 'UPDATE_INFO' AND r.previous_status = 'PROPOSAL_REPORT_REVIEWING'
+    AND r.current_status = 'PROPOSAL_REPORT_UPDATING'))`;
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const signatureLayoutVersion = (snapshot) => crypto.createHash('sha256')
@@ -54,6 +57,8 @@ const mapApprovalRow = (row) => {
     has_layout: layoutFiles.length > 0,
     task_description: row.task_description || null,
     update_request_count: Number(row.update_request_count || 0),
+    revision_request_count: Number(row.revision_request_count || 0),
+    latest_revision_description: row.latest_revision_description || null,
     signer_count: Number(row.signer_count || 0),
     quy_hoach_score: row.quy_hoach_score === null || row.quy_hoach_score === undefined ? null : Number(row.quy_hoach_score),
     phap_ly_score: row.phap_ly_score === null || row.phap_ly_score === undefined ? null : Number(row.phap_ly_score)
@@ -164,6 +169,11 @@ exports.listProposals = async ({ user, tab = 'all', search = '', page = 1, limit
             u.parent_id AS manager_user_id, manager.full_name AS manager_name,
             (SELECT COUNT(*) FROM proposal_requests r
               WHERE r.proposal_id = p.id AND r.request_type = ?) AS update_request_count,
+            (SELECT COUNT(*) FROM proposal_requests r
+              WHERE r.proposal_id = p.id AND ${REVISION_REQUEST_SQL}) AS revision_request_count,
+            (SELECT r.description FROM proposal_requests r
+              WHERE r.proposal_id = p.id AND ${REVISION_REQUEST_SQL}
+              ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_revision_description,
             (SELECT r.description FROM proposal_requests r
               WHERE r.proposal_id = p.id AND r.request_type IN (?, ?) AND r.status = 'OPEN'
               ORDER BY r.id DESC LIMIT 1) AS task_description,
@@ -219,6 +229,11 @@ exports.getProposal = async ({ user, id } = {}) => {
     `SELECT p.*, p.ma_de_xuat_gen AS ma_de_xuat, u.full_name AS user_name, u.email AS user_email,
             (SELECT COUNT(*) FROM proposal_requests r
               WHERE r.proposal_id = p.id AND r.request_type = ?) AS update_request_count,
+            (SELECT COUNT(*) FROM proposal_requests r
+              WHERE r.proposal_id = p.id AND ${REVISION_REQUEST_SQL}) AS revision_request_count,
+            (SELECT r.description FROM proposal_requests r
+              WHERE r.proposal_id = p.id AND ${REVISION_REQUEST_SQL}
+              ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_revision_description,
             (SELECT r.description FROM proposal_requests r
               WHERE r.proposal_id = p.id AND r.request_type IN (?, ?) AND r.status = 'OPEN'
               ORDER BY r.id DESC LIMIT 1) AS task_description,
@@ -231,10 +246,18 @@ exports.getProposal = async ({ user, id } = {}) => {
   );
   if (rows.length === 0) throw err('Không tìm thấy đề xuất', 404);
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
+  const people = await require('./proposalPeopleService').enrichProposalPeople(
+    mapApprovalRow(dynamicUtils.mergeData(rows[0], fieldDefs)), fieldDefs, user
+  );
   const progress = await require('./proposalProgressService').getProgress(proposal.id);
   return {
-    ...mapApprovalRow(dynamicUtils.mergeData(rows[0], fieldDefs)),
+    ...people.proposal,
+    userDetailAccess: people.userDetailAccess,
     progress,
+    revision_requests: progress.requests.filter((request) =>
+      request.request_type === 'REVISE_BCDX'
+      || (request.request_type === 'UPDATE_INFO'
+        && request.previous_status === REVIEWING_STATUS && request.current_status === UPDATING_STATUS)),
     permissions: {
       canConfigure: scope.role === 'SUPER_ADMIN' || scope.isBackOffice,
       canRequestUpdate: scope.role === 'SUPER_ADMIN' || scope.isBackOffice,
@@ -987,7 +1010,7 @@ exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
   const proposal = await loadProposal(id);
   return buildProposalFilesZip(proposal);
 };
-const configureSignature = async ({ user, id, fileId, signers, documents: requestedDocuments, ip, mutationConnection } = {}) => {
+const configureSignature = async ({ user, id, fileId, signers, documents: requestedDocuments, backOfficeNote, ip } = {}) => {
   const scope = await proposalReportService.resolveScope(user);
   assertApprovalAccess(scope);
   assertApprovalMutation(scope);
@@ -995,6 +1018,8 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
   if (proposal.status !== REVIEWING_STATUS) {
     throw err('Chỉ cấu hình ký cho đề xuất đang duyệt BCĐX', 400);
   }
+  const cleanNote = typeof backOfficeNote === 'string' ? backOfficeNote.trim() : '';
+  if (!cleanNote || cleanNote.length > 4000) throw err('Vui lòng nhập ghi chú Back Office (tối đa 4000 ký tự)', 400);
   const activeDocuments = await proposalReportDocumentService.listDocuments(proposal.id);
   if (activeDocuments.length === 0) {
     throw err('Đề xuất chưa có file tờ trình BCĐX', 400);
@@ -1105,13 +1130,10 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
   );
   if (fileRows.length !== fileIds.length) throw err('Không tìm thấy file tờ trình BCĐX', 400);
 
-  const connection = mutationConnection;
-  let transactionStarted = false;
   let previousConfigs = [];
   let previousInitialConfigs = [];
-  try {
-    await connection.beginTransaction();
-    transactionStarted = true;
+  const proposalLifecycle = require('./proposalLifecycle');
+  const persistConfiguration = async (connection) => {
     const [lockedProposals] = await connection.query(
       'SELECT id, status FROM station_proposals WHERE id = ? FOR UPDATE',
       [proposal.id]
@@ -1209,23 +1231,11 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
         );
       }
     }
-    await connection.commit();
-    transactionStarted = false;
-  } catch (error) {
-    if (transactionStarted) await connection.rollback();
-    throw error;
-  }
-
-  const proposalLifecycle = require('./proposalLifecycle');
-  const transition = await proposalLifecycle.transition(proposal.id, SIGNATURE_STATUS, {
-    reason: 'Đã cấu hình trình ký BCĐX',
-    actorId: user.id,
-    actorRole: user.role,
-    source: 'user',
-    ip
-  });
-
-  await proposalLifecycle.logActivity({
+    await connection.query(
+      'INSERT INTO proposal_signature_rounds (proposal_id, back_office_note, created_by, chairman_printed) VALUES (?, ?, ?, 0)',
+      [proposal.id, cleanNote, user.id]
+    );
+    await proposalLifecycle.logActivity({
     proposalId: proposal.id,
     action: 'signature_configured',
     fromStatus: REVIEWING_STATUS,
@@ -1245,11 +1255,23 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
         label: 'Người ký nháy',
         old: [...new Set(previousInitialConfigs.map((item) => Number(item.user_id)))].join(', '),
         new: normalizedDocuments.flatMap((document) => document.initial_signers.map((item) => Number(item.user_id))).join(', ')
-      }
+      },
+      back_office_note: { label: 'Ghi chú Back Office', old: '', new: cleanNote }
     },
     actorId: user.id,
     actorRole: user.role,
     source: 'user',
+    ip,
+    connection
+    });
+  };
+  const transition = await proposalLifecycle.transition(proposal.id, SIGNATURE_STATUS, {
+    reason: 'Đã cấu hình trình ký BCĐX',
+    actorId: user.id,
+    actorRole: user.role,
+    source: 'user',
+    expectedFromStatus: REVIEWING_STATUS,
+    signatureConfigurationMutation: persistConfiguration,
     ip
   });
 

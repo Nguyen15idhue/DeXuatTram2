@@ -74,6 +74,7 @@ const ProposalSignatureConfigPage = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [backOfficeNote, setBackOfficeNote] = useState("");
   const [signatureConfigWarning, setSignatureConfigWarning] = useState("");
   const [documents, setDocuments] = useState([]);
   const [documentId, setDocumentId] = useState(null);
@@ -417,6 +418,10 @@ const ProposalSignatureConfigPage = () => {
 
   const submit = async () => {
     setError("");
+    if (!backOfficeNote.trim()) {
+      setError("Vui lòng nhập ghi chú của phòng Back Office");
+      return;
+    }
     const allDrafts = { ...drafts, [documentId]: signers };
     if (
       documents.some(
@@ -445,6 +450,7 @@ const ProposalSignatureConfigPage = () => {
         proposal.id,
         documents.length
           ? {
+              back_office_note: backOfficeNote.trim(),
               documents: documents.map((document) => ({
                 document_id: document.id,
                 file_id: documentFile(document)?.id,
@@ -457,6 +463,7 @@ const ProposalSignatureConfigPage = () => {
               })),
             }
           : {
+              back_office_note: backOfficeNote.trim(),
               file_id: fileId,
               signers: signers.map((signer) => {
                 const normalized = normalizeSignerBox(
@@ -480,7 +487,7 @@ const ProposalSignatureConfigPage = () => {
       ensureDocumentResponse(response);
       navigate(`/admin/proposals/duyet-bcdx/${proposal.id}`);
     } catch (submitError) {
-      setError(submitError?.message || "Không cấu hình được trình ký");
+      setError(`${submitError?.message || "Không cấu hình được trình ký"}. Vui lòng tải lại đề xuất để kiểm tra trạng thái trước khi thử lại.`);
     } finally {
       setSaving(false);
     }
@@ -888,6 +895,11 @@ const ProposalSignatureConfigPage = () => {
           </section>
         </div>
       </fieldset>
+      <label className="form-control">
+        <span className="label-text font-semibold">Ghi chú của phòng Back Office *</span>
+        <textarea className="textarea textarea-bordered" value={backOfficeNote} maxLength={4000}
+          onChange={(event) => setBackOfficeNote(event.target.value)} />
+      </label>
       {error && <div className="alert alert-error py-2">{error}</div>}
       <div className="flex justify-end gap-2 border-t pt-4">
         {canWithdraw && (

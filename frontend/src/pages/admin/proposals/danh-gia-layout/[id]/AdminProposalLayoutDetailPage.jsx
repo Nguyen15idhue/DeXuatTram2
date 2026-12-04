@@ -12,6 +12,7 @@ import {
 import { getLayoutFiles } from "../../../../../utils/proposalDesign";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
+import ProposalPersonValue from "../../components/ProposalPersonValue";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
@@ -36,7 +37,7 @@ const displayValue = (value) => {
   return String(value);
 };
 
-const FieldValue = ({ record, field, onViewFile }) => {
+const FieldValue = ({ record, field, onViewFile, userDetailAccess }) => {
   if (field.type === "file") {
     const files = getLegalDocFiles(record, field.key);
     if (files.length === 0)
@@ -59,6 +60,9 @@ const FieldValue = ({ record, field, onViewFile }) => {
   }
 
   const value = getFieldValue(record, field.key);
+  if (field.type === "user" || field.key === "user_id") {
+    return <ProposalPersonValue value={value} fallbackLabel={field.key === "user_id" ? record.user_name : undefined} access={userDetailAccess} />;
+  }
   if (field.type === "table") {
     return <ProposalTableFieldValue record={record} field={field} />;
   }
@@ -270,6 +274,7 @@ const AdminProposalLayoutDetailPage = () => {
                     record={proposal}
                     field={field}
                     onViewFile={setFileViewing}
+                    userDetailAccess={detail.userDetailAccess}
                   />
                 </div>
               ))}

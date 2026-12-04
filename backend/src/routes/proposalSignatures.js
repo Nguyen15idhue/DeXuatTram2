@@ -12,7 +12,7 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *     description: >
  *       tab=all: giữ phạm vi xem, bổ sung hồ sơ đã đủ chữ ký/đã upload chủ tịch cho Tài chính và Kế toán.
  *       tab=pending: còn chữ ký cá nhân; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ đủ chữ ký chờ upload.
- *       tab=chairman: hồ sơ được phân công ký đã đủ chữ ký chờ upload, SUPER_ADMIN xem tất cả; Back Office/Tài chính trả rỗng.
+ *       tab=chairman: SUPER_ADMIN/Back Office xem toàn bộ hồ sơ đủ chữ ký; người ký xem hồ sơ được phân công; Tài chính trả rỗng.
  *       tab=completed: đã ký hết tài liệu cá nhân được giao; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ APPROVED có file chủ tịch.
  *     security:
  *       - bearerAuth: []
@@ -83,6 +83,33 @@ router.get('/', requireAuth, proposalSignatureController.list);
  *         description: Không tìm thấy đề xuất
  */
 router.get('/:id', requireAuth, proposalSignatureController.detail);
+
+/**
+ * @swagger
+ * /api/admin/proposal-signatures/{id}/chairman-print:
+ *   put:
+ *     tags: [Proposal Signatures]
+ *     summary: Xác nhận trạng thái in và trình chủ tịch
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [printed, expected_round_id, expected_version]
+ *             properties:
+ *               printed: { type: boolean }
+ *               expected_round_id: { type: integer, nullable: true }
+ *               expected_version: { type: integer, nullable: true }
+ *     responses:
+ *       200: { description: Đã cập nhật }
+ *       403: { description: Không có quyền }
+ *       409: { description: Hồ sơ hoặc phiên bản đã thay đổi }
+ */
+router.put('/:id/chairman-print', requireAuth, proposalSignatureController.setChairmanPrinted);
 
 /**
  * @swagger
@@ -646,6 +673,47 @@ router.get('/:id/documents/:documentId/recovery/:recoveryId/image/:configId', re
  *         description: Không có file hoặc file không thuộc đề xuất
  */
 router.get('/:id/chairman-files', requireAuth, proposalSignatureController.downloadChairmanFiles);
+
+/**
+ * @swagger
+ * /api/admin/proposal-signatures/{id}/chairman-files:
+ *   put:
+ *     tags: [Proposal Signatures]
+ *     summary: Cập nhật danh sách file chủ tịch đã ký
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [files, expected_files]
+ *             properties:
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 20
+ *                 items: { type: integer }
+ *               expected_files:
+ *                 type: array
+ *                 items: { type: integer }
+ *               replacements:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [old_id, new_id]
+ *                   properties:
+ *                     old_id: { type: integer }
+ *                     new_id: { type: integer }
+ *     responses:
+ *       200: { description: Đã cập nhật }
+ *       400: { description: File không hợp lệ hoặc danh sách rỗng }
+ *       403: { description: Không có quyền }
+ *       409: { description: Danh sách đã thay đổi }
+ */
+router.put('/:id/chairman-files', requireAuth, proposalSignatureController.updateChairmanFiles);
 router.get('/:id/signature-repair/:configId', requireAuth, requireSuperAdmin, proposalSignatureController.signatureRepairStatus);
 router.post('/:id/signature-repair/:configId', requireAuth, requireSuperAdmin, proposalSignatureController.repairSignature);
 router.get('/:id/signature-image/:configId', requireAuth, proposalSignatureController.signatureImage);

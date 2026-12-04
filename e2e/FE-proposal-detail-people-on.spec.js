@@ -36,6 +36,56 @@ test('grading detail shows user names and opens only authorized profiles', async
   expect(errors).toEqual([]);
 });
 
+for (const [pagePath, apiPath] of [
+  ['/admin/proposals/yeu-cau-cham-diem-lai/101', '/proposal-reviews/101'],
+  ['/admin/proposals/danh-gia-layout/101', '/proposal-layouts/101'],
+  ['/admin/proposals/lap-to-trinh/101', '/proposal-reports/101'],
+  ['/admin/proposals/duyet-bcdx/101', '/proposal-approvals/101']
+]) {
+  test(`${pagePath} displays people with account access enforced`, async ({ page }) => {
+    const userRequests = [];
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const fields = [
+      { key: 'nguoi_phu_trach', label: 'Người phụ trách', type: 'user', status: 'active' },
+      { key: 'sales_quan_ly', label: 'Người quản lý', type: 'user', status: 'active' },
+      { key: 'nguoi_de_xuat', label: 'Người đề xuất', type: 'user', status: 'active' }
+    ];
+    const access = { 2: false, 3: true };
+    const proposal = { id: 101, status: 'PROPOSAL_REPORT_REVIEWING', ma_de_xuat: 'DX-101',
+      nguoi_phu_trach: { id: 3, label: 'Nhân viên phụ trách' },
+      sales_quan_ly: { id: 2, label: 'Quản lý cấp trên' },
+      nguoi_de_xuat: '{"id":99}', custom_data: {}, userDetailAccess: access,
+      progress: { requests: [], activity: [] }, permissions: {}, revision_requests: [] };
+    await page.addInitScript(() => localStorage.setItem('token', 'proposal-people-test'));
+    await page.route('**/api/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      let data = [];
+      if (path.endsWith('/auth/me')) data = { user: { id: 3, role: 'ADMIN', custom_data: { department: 'Back Office' } } };
+      else if (path.endsWith('/field-definitions/entity/station_proposals')) data = fields;
+      else if (path.endsWith('/proposal-reports/101/documents')) data = { documents: [] };
+      else if (path.endsWith('/signature-config')) data = { documents: [] };
+      else if (path.endsWith('/admin/users/3')) { userRequests.push(path); data = { id: 3, full_name: 'Nhân viên phụ trách', role: 'SALES' }; }
+      else if (path.endsWith(apiPath)) {
+        data = apiPath.includes('approvals') ? proposal : {
+          proposal, fieldDefinitions: fields, userDetailAccess: access,
+          progress: proposal.progress, requests: [], permissions: {}
+        };
+      }
+      await route.fulfill({ json: { success: true, data } });
+    });
+    await page.goto(pagePath);
+    await expect(page.getByRole('button', { name: 'Nhân viên phụ trách', exact: true })).toBeVisible();
+    await expect(page.getByText('Quản lý cấp trên', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Quản lý cấp trên', exact: true })).toHaveCount(0);
+    await expect(page.getByText('User #99', { exact: true })).toBeVisible();
+    await expect(page.getByText('{"id":', { exact: false })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Nhân viên phụ trách', exact: true }).click();
+    await expect.poll(() => userRequests.length).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const state of ['available', 'missing', 'forbidden']) {
   test(`proposal detail formats money and shows ON state: ${state}`, async ({ page }) => {
     const errors = [];

@@ -37,7 +37,11 @@ const list = async (proposalId, executor = pool) => {
     `SELECT f.id,f.original_name,f.mime_type,f.size,cf.order_index,cf.uploaded_by,cf.created_at
      FROM proposal_chairman_files cf JOIN files f ON f.id=cf.file_id
      WHERE cf.proposal_id=? ORDER BY cf.order_index,cf.id`, [proposalId]);
-  return rows;
+  if (rows.length) return rows;
+  const [legacy] = await executor.query(
+    `SELECT f.id,f.original_name,f.mime_type,f.size,0 AS order_index,f.uploaded_by,f.created_at
+       FROM station_proposals p JOIN files f ON f.id=p.signed_file_id WHERE p.id=?`, [proposalId]);
+  return legacy;
 };
 
 const validate = async (ids, user, ip) => {

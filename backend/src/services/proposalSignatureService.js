@@ -228,9 +228,9 @@ exports.listProposals = async ({
     where.push(`(${MY_PENDING_CONFIG_SQL} > 0${uploadTask})`);
     params.push(scope.userId, scope.userId);
   } else if (safeTab === 'chairman') {
-    if (scope.canHandleChairman && scope.role !== 'SUPER_ADMIN') {
+    if (scope.canHandleChairman && scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) {
       where.push('1=0');
-    } else if (scope.role !== 'SUPER_ADMIN') {
+    } else if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) {
       where.push(`${MY_CONFIG_SQL} > 0`);
       params.push(scope.userId, scope.userId);
     }
@@ -282,7 +282,8 @@ exports.listProposals = async ({
     `SELECT p.*, p.ma_de_xuat_gen AS ma_de_xuat, u.full_name AS user_name, u.email AS user_email,
             JSON_UNQUOTE(JSON_EXTRACT(u.custom_data, '$.department')) AS owner_department,
             u.parent_id AS manager_user_id, manager.full_name AS manager_name,
-            p.signed_file_id,
+            p.signed_file_id, sr.back_office_note, sr.chairman_printed,
+            sr.id AS signature_round_id, sr.version AS signature_round_version,
             ${PRIMARY_SIGNER_TOTAL_SQL} AS primary_signer_total,
             ${SIGNER_TOTAL_SQL} AS signer_total,
             ${SIGNER_SIGNED_SQL} AS signer_signed,
@@ -297,6 +298,9 @@ exports.listProposals = async ({
      FROM station_proposals p
      LEFT JOIN users u ON u.id = p.user_id
      LEFT JOIN users manager ON manager.id = u.parent_id
+     LEFT JOIN proposal_signature_rounds sr ON sr.id = (
+       SELECT id FROM proposal_signature_rounds WHERE proposal_id = p.id ORDER BY id DESC LIMIT 1
+     )
      ${whereClause}
      ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`,
@@ -320,7 +324,7 @@ exports.listProposals = async ({
       isBackOffice: !!scope.isBackOffice,
       isFinance: !!scope.isFinance,
       can_handle_chairman: canHandleChairman,
-      can_view_chairman_tab: scope.role === 'SUPER_ADMIN' || !scope.canHandleChairman,
+      can_view_chairman_tab: scope.role === 'SUPER_ADMIN' || scope.isBackOffice || !scope.canHandleChairman,
       isTgd: !!scope.isTgd,
       isManager: !!scope.isManager,
       department: scope.department
@@ -439,6 +443,10 @@ const loadRevisionRequests = async (proposalId) => {
 };
 
 const buildDetail = async (proposal, scope) => {
+  const [rounds] = await pool.query(
+    'SELECT id, back_office_note, chairman_printed, version FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY id DESC LIMIT 1',
+    [proposal.id]
+  );
   const configs = await loadConfigs(proposal.id);
   const initialConfigs = await loadInitialConfigs(proposal.id);
   const documents = await getSigningDocuments(proposal.id);
@@ -516,6 +524,10 @@ const buildDetail = async (proposal, scope) => {
     chot_so_luong_tru: proposal.chot_so_luong_tru,
     tong_gia_tri_chot: proposal.tong_gia_tri_chot,
     signed_file_id: proposal.signed_file_id,
+    back_office_note: rounds[0]?.back_office_note || null,
+    chairman_printed: rounds[0]?.chairman_printed ?? null,
+    signature_round_id: rounds[0]?.id || null,
+    signature_round_version: rounds[0]?.version || null,
     signature_completed_at: proposal.signature_completed_at || null,
     signature_manually_completed: !!proposal.signature_completed_at,
     report_files: reportFiles,
@@ -551,11 +563,57 @@ const buildDetail = async (proposal, scope) => {
   };
 };
 
+exports.setChairmanPrinted = async ({ user, id, printed, expectedRoundId, expectedVersion, ip } = {}) => {
+    const scope = await resolveScope(user);
+    if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) throw err('Chỉ Back Office hoặc SUPER_ADMIN được xác nhận trình chủ tịch', 403);
+    if (typeof printed !== 'boolean') throw err('Trạng thái trình chủ tịch không hợp lệ', 400);
+    if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw err('Đề xuất không hợp lệ', 400);
+    return withSignatureMutationLock(id, async (connection) => {
+      try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query(
+          `SELECT p.status, p.signed_file_id, ${SIGNING_COMPLETE_SQL} AS signing_complete
+             FROM station_proposals p WHERE p.id=? FOR UPDATE`, [id]);
+        if (!rows.length) throw err('Không tìm thấy đề xuất', 404);
+        if (rows[0].status !== SIGNATURE_PENDING || rows[0].signed_file_id || !Number(rows[0].signing_complete)) {
+          throw err('Hồ sơ chưa đủ chữ ký hoặc không còn chờ trình chủ tịch', 409);
+        }
+        const [rounds] = await connection.query(
+          'SELECT id, version, chairman_printed FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE', [id]);
+        const round = rounds[0];
+        if ((round ? Number(round.id) : null) !== (expectedRoundId == null ? null : Number(expectedRoundId))
+          || (round ? Number(round.version) : null) !== (expectedVersion == null ? null : Number(expectedVersion))) {
+          throw err('Trạng thái trình chủ tịch đã thay đổi; vui lòng tải lại', 409);
+        }
+        if (round) {
+          await connection.query('UPDATE proposal_signature_rounds SET chairman_printed=?, printed_by=?, printed_at=NOW(), version=version+1 WHERE id=?',
+            [printed ? 1 : 0, user.id, round.id]);
+        } else {
+          await connection.query('INSERT INTO proposal_signature_rounds (proposal_id, chairman_printed, printed_by, printed_at) VALUES (?, ?, ?, NOW())',
+            [id, printed ? 1 : 0, user.id]);
+        }
+        await require('./proposalLifecycle').logActivity({
+          proposalId: Number(id), action: 'chairman_print_status_changed', actorId: user.id, actorRole: user.role,
+          source: 'user', ip, connection,
+          changedFields: { chairman_printed: { label: 'Đã in và trình ký chủ tịch',
+            old: round?.chairman_printed == null ? 'Chưa xác nhận' : String(Number(round.chairman_printed)),
+            new: printed ? '1' : '0' } }
+        });
+        await connection.commit();
+        return { printed };
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      }
+    });
+};
+
 exports.getDetail = async ({ user, id } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
   if (proposal.status !== SIGNATURE_PENDING
-    && !(proposal.status === APPROVED && proposal.signed_file_id)) {
+    && !(proposal.status === APPROVED && proposal.signed_file_id)
+    && !(proposal.signed_file_id && (scope.role === 'SUPER_ADMIN' || scope.isBackOffice))) {
     throw err('Đề xuất không ở trạng thái trình ký', 400);
   }
   const detail = await buildDetail(proposal, scope);
@@ -617,6 +675,7 @@ exports.getDetail = async ({ user, id } = {}) => {
     can_reject: scope.role === 'SUPER_ADMIN' || !!scope.isTgd,
     can_upload_signed: proposal.status === SIGNATURE_PENDING && detail.sign_status === SIGN_STATUS.DONE
       && scope.canHandleChairman,
+    can_manage_chairman_files: !!proposal.signed_file_id && (scope.role === 'SUPER_ADMIN' || scope.isBackOffice),
     can_request_rework: (scope.role === 'SUPER_ADMIN' || !!scope.isTgd || !!scope.isBackOffice) && !visibleDetail.is_my_signed
       && proposal.status === SIGNATURE_PENDING,
     can_withdraw: (user.role === 'SUPER_ADMIN' || scope.isBackOffice)
@@ -625,6 +684,69 @@ exports.getDetail = async ({ user, id } = {}) => {
       && visibleDetail.signers.every((config) => config.status !== 'SIGNED'),
     can_view: canView
   };
+};
+
+exports.updateChairmanFiles = async ({ user, id, files, expectedFiles, replacements = [], ip } = {}) => {
+    const scope = await resolveScope(user);
+    if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) throw err('Chỉ Back Office hoặc SUPER_ADMIN được quản lý file chủ tịch', 403);
+    if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw err('Đề xuất không hợp lệ', 400);
+    const chairman = require('./proposalChairmanFileService');
+    const ids = chairman.normalizeFiles(files);
+    if (!Array.isArray(expectedFiles)) throw err('Thiếu phiên bản danh sách file', 400);
+    const expected = chairman.normalizeFiles(expectedFiles);
+    if (!Array.isArray(replacements)) throw err('Danh sách thay thế không hợp lệ', 400);
+    const pairs = replacements.map(pair => ({ oldId: Number(pair?.old_id), newId: Number(pair?.new_id) }));
+    if (pairs.some(pair => !Number.isSafeInteger(pair.oldId) || !Number.isSafeInteger(pair.newId)
+        || !expected.includes(pair.oldId) || ids.includes(pair.oldId)
+        || !ids.includes(pair.newId) || expected.includes(pair.newId))
+      || new Set(pairs.map(pair => pair.oldId)).size !== pairs.length
+      || new Set(pairs.map(pair => pair.newId)).size !== pairs.length) {
+      throw err('Danh sách thay thế file không hợp lệ', 400);
+    }
+    await chairman.validate(ids, user, ip);
+    return withSignatureMutationLock(id, async connection => {
+      try {
+        await connection.beginTransaction();
+        const [proposals] = await connection.query('SELECT id, status, signed_file_id FROM station_proposals WHERE id=? FOR UPDATE', [id]);
+        if (!proposals.length) throw err('Không tìm thấy đề xuất', 404);
+        if (!proposals[0].signed_file_id) throw err('Đề xuất chưa có file chủ tịch đã ký', 409);
+        const [locked] = await connection.query(
+          'SELECT file_id FROM proposal_chairman_files WHERE proposal_id=? ORDER BY order_index,id FOR UPDATE', [id]);
+        const current = locked.length ? locked.map(row => Number(row.file_id)) : [Number(proposals[0].signed_file_id)];
+        if (current.length !== expected.length || current.some((value, index) => value !== expected[index])) {
+          throw err('Danh sách file đã thay đổi; vui lòng tải lại', 409);
+        }
+        const [validFiles] = await connection.query(
+          `SELECT id FROM files WHERE id IN (${ids.map(() => '?').join(',')}) AND status<>'deleted' FOR UPDATE`, ids);
+        if (validFiles.length !== ids.length) throw err('Một hoặc nhiều file không còn tồn tại', 409);
+        const removed = current.filter(fileId => !ids.includes(fileId));
+        for (const oldId of removed) {
+          const replacement = pairs.find(pair => pair.oldId === oldId);
+          await connection.query(
+            'UPDATE proposal_report_documents SET signed_file_id=? WHERE proposal_id=? AND signed_file_id=?',
+            [replacement?.newId || null, id, oldId]);
+          await connection.query('DELETE FROM proposal_chairman_files WHERE proposal_id=? AND file_id=?', [id, oldId]);
+        }
+        for (const [index, fileId] of ids.entries()) {
+          await connection.query(
+            `INSERT INTO proposal_chairman_files (proposal_id,file_id,order_index,uploaded_by) VALUES (?,?,?,?)
+             ON DUPLICATE KEY UPDATE order_index=VALUES(order_index)`,
+            [id, fileId, index, user.id]);
+        }
+        await connection.query('UPDATE station_proposals SET signed_file_id=?, updated_at=NOW() WHERE id=?', [ids[0], id]);
+        await require('./proposalLifecycle').logActivity({
+          proposalId: Number(id), action: 'chairman_files_updated', fromStatus: proposals[0].status,
+          toStatus: proposals[0].status, actorId: user.id, actorRole: user.role, source: 'user', ip, connection,
+          changedFields: { signed_files: { label: 'File BCĐX chủ tịch đã ký', old: current.join(', '), new: ids.join(', ') } }
+        });
+        const result = await chairman.list(id, connection);
+        await connection.commit();
+        return { chairman_files: result };
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      }
+    });
 };
 
 exports.downloadAllProposalFiles = async ({ user, id } = {}) => {
