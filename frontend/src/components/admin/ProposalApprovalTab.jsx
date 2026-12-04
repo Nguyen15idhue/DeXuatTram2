@@ -204,6 +204,7 @@ const ProposalApprovalTab = ({ tab }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.approval"
             entity="station_proposals"
             density="compact"
             columns={APPROVAL_COLUMNS}

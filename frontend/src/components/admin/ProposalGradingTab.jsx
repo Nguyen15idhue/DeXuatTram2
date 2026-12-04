@@ -418,6 +418,7 @@ const ProposalGradingTab = ({ tab, canGradeQH, canGradePL }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.grading"
             entity="station_proposals"
             density="compact"
             columns={GRADING_COLUMNS}

@@ -476,6 +476,7 @@ const ProposalReportTab = ({ tab }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.report"
             entity="station_proposals"
             density="compact"
             columns={columns}

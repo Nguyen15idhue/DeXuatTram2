@@ -367,6 +367,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.signature"
             entity="station_proposals"
             density="compact"
             columns={columns}

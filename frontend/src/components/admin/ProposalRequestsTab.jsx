@@ -360,6 +360,8 @@ const ProposalRequestsTab = ({ token }) => {
         <div className="flex justify-center py-8"><span className="loading loading-spinner" /></div>
       ) : (
         <DynamicTable
+          personalTableKey="proposals.general"
+          personalColumnKeys={{ owner_name: 'request.owner_name', created_at: 'request.created_at' }}
           entity="station_proposals"
           density="compact"
           columns={REQUEST_COLUMNS}

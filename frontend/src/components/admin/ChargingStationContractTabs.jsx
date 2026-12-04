@@ -359,6 +359,7 @@ const ChargingStationContractTabs = () => {
       </FilterBar>
 
       <ChargingStationTable
+        personalTableKey="on.contract"
         showProposalColumns
         columns={columns}
         data={items}

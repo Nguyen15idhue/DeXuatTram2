@@ -6,6 +6,8 @@ import useDataListMap from '../../hooks/useDataListMap';
 import { useNumberedProposalStatuses } from '../../contexts/ProposalStatusContext';
 import { getNumberedProposalStatusOptions } from '../../utils/proposalStatus';
 import SearchableMultiSelect from '../ui/SearchableMultiSelect';
+import { useAuth } from '../../contexts/AuthContext';
+import usePersonalTablePreferences from '../../hooks/usePersonalTablePreferences';
 
 const SERVER_FILTER_DEBOUNCE_MS = 500;
 
@@ -15,8 +17,10 @@ const colWidthStyle = (col) => {
   return { width: w, minWidth: w };
 };
 
-const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, columnLabelOverrides = null, columnStyleOverrides = null, additionalColumns = [], columnsAfter = null, hiddenColumnKeys = [], hiddenColumnLabels = [], density = 'normal', data, onRowClick, actions, showActions = true, actionAfterKey = null, leadingAction = null, leadingActionTitle = 'Cập nhật thông tin', frozenColumns = null, startIndex = 0, rowDepth = null, selectedIds, onSelectionChange, onColumnFiltersChange, onStatusFilterChange, multiStatusFilter = false, cellFooter = null, cellRenderers = null, getCellStyle = null, getRowStyle = null, columnWidths = null, onColumnWidthsChange = null }, ref) => {
+const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, columnLabelOverrides = null, columnStyleOverrides = null, additionalColumns = [], columnsAfter = null, hiddenColumnKeys = [], hiddenColumnLabels = [], density = 'normal', data, onRowClick, actions, showActions = true, actionAfterKey = null, leadingAction = null, leadingActionTitle = 'Cập nhật thông tin', frozenColumns = null, startIndex = 0, rowDepth = null, selectedIds, onSelectionChange, onColumnFiltersChange, onStatusFilterChange, multiStatusFilter = false, cellFooter = null, cellRenderers = null, getCellStyle = null, getRowStyle = null, columnWidths = null, onColumnWidthsChange = null, personalTableKey = null, personalToggleKeys = [], personalColumnKeys = {}, emptyMessage = 'Không có dữ liệu' }, ref) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const personal = usePersonalTablePreferences(user?.id, personalTableKey);
   const numberedStatuses = useNumberedProposalStatuses();
   const [loading, setLoading] = useState(true);
   const [columns, setColumns] = useState([]);
@@ -27,8 +31,10 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
   const [frozenN, setFrozenN] = useState(typeof frozenColumns === 'number' ? frozenColumns : 2);
   const [frozenMap, setFrozenMap] = useState(null);
   const [frozenBgs, setFrozenBgs] = useState(null);
+  const [freezeLimited, setFreezeLimited] = useState(false);
   const [userWidths, setUserWidths] = useState({});
   const dragRef = useRef(null);
+  const dragCleanupRef = useRef(null);
   const [cellStyleNow, setCellStyleNow] = useState(Date.now());
   const frozenSigRef = useRef(null);
   const tableWrapRef = useRef(null);
@@ -159,11 +165,13 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
         }
         return prepared;
       })
-      .filter((column) => (
-        !hiddenColumns.has(column.key)
-        && !hiddenColumns.has(column.field_key)
-        && !hiddenLabels.has(String(column.label || '').trim().toLowerCase())
-      ));
+      .map((column) => {
+        const hidden = hiddenColumns.has(column.key) || hiddenColumns.has(column.field_key)
+          || hiddenLabels.has(String(column.label || '').trim().toLowerCase());
+        return { ...column, personalDefaultHidden: hidden };
+      })
+      .filter((column) => !column.personalDefaultHidden ||
+        (personalTableKey && personalToggleKeys.includes(column.field_key || column.key)));
   };
 
   useEffect(() => {
@@ -178,11 +186,11 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
       setColumns([]);
       setLoading(false);
     }
-  }, [entity, viewId, configVersion, columnsPropSig, hiddenColumnKeysSig, hiddenColumns, hiddenColumnLabelsSig, hiddenLabels, columnLabelOverridesSig, additionalColumnsSig, columnsAfterSig, numberedStatuses]);
+  }, [entity, viewId, configVersion, columnsPropSig, hiddenColumnKeysSig, hiddenColumns, hiddenColumnLabelsSig, hiddenLabels, columnLabelOverridesSig, additionalColumnsSig, columnsAfterSig, numberedStatuses, personalTableKey, JSON.stringify(personalToggleKeys)]);
 
   useEffect(() => {
-    setUserWidths(columnWidths || {});
-  }, [columnWidths]);
+    setUserWidths(personalTableKey ? personal.prefs.widths : (columnWidths || {}));
+  }, [columnWidths, personalTableKey, personal.prefs.widths]);
 
   useEffect(() => {
     if (frozenColumns !== null && frozenColumns !== undefined) {
@@ -298,7 +306,13 @@ const toDisplayValue = (val) => {
     navigate(`/admin/${entityPath}/edit=${row.id}`);
   };
 
-  const visibleColumns = columns.filter(c => c.visible);
+  const configurableColumns = columns.filter(c => c.visible);
+  const preferenceKey = key => personalColumnKeys[key] || key;
+  const visibleColumns = configurableColumns.filter(c => {
+    if (!personalTableKey) return true;
+    const key = preferenceKey(c.field_key || c.key);
+    return personal.prefs.visibility[key] ?? !c.personalDefaultHidden;
+  });
   const hasFilters = visibleColumns.some(c => c.filterable);
   const pinAfterIdx = actionAfterKey
     ? visibleColumns.findIndex(c => (c.field_key || c.key) === actionAfterKey)
@@ -307,7 +321,7 @@ const toDisplayValue = (val) => {
   const hasLeading = typeof leadingAction === 'function';
   const hasSelection = Array.isArray(selectedIds) && onSelectionChange;
   const emptyColSpan = visibleColumns.length + 1 + (showActions ? 1 : 0) + (hasSelection ? 1 : 0) + (hasLeading ? 1 : 0);
-  const frozenEff = Math.max(0, Math.floor(Number(frozenN) || 0));
+  const frozenEff = Math.max(0, Math.floor(Number(personalTableKey ? (personal.prefs.frozen ?? frozenN) : frozenN) || 0));
 
   const frozenKeys = useMemo(() => {
     if (frozenEff <= 0) return [];
@@ -324,11 +338,12 @@ const toDisplayValue = (val) => {
       budget -= 1;
       if (pinActions && ci === pinAfterIdx && budget > 0) { keys.push('__pin'); budget -= 1; }
     });
+    if (personalTableKey && !pinActions && showActions && budget > 0) keys.push('__end');
     return keys;
-  }, [frozenEff, hasSelection, hasLeading, visibleColumns, pinActions, pinAfterIdx]);
+  }, [frozenEff, hasSelection, hasLeading, visibleColumns, pinActions, pinAfterIdx, personalTableKey, showActions]);
 
   useLayoutEffect(() => {
-    if (frozenKeys.length === 0) { setFrozenMap(null); return; }
+    if (frozenKeys.length === 0) { frozenSigRef.current = null; setFrozenMap(null); setFreezeLimited(false); return; }
     const measure = () => {
       const wrap = tableWrapRef.current;
       if (!wrap) return;
@@ -363,10 +378,15 @@ const toDisplayValue = (val) => {
       const map = new Map();
       let acc = 0;
       let lastFrozen = null;
+      let limited = false;
       order.forEach((k, i) => {
-        if (frozenKeys.includes(k)) { map.set(k, { left: acc, last: false }); lastFrozen = k; }
+        if (frozenKeys.includes(k)) {
+          if (personalTableKey && (limited || acc + widths[i] > wrap.clientWidth - 80)) limited = true;
+          else { map.set(k, { left: acc, last: false }); lastFrozen = k; }
+        }
         acc += widths[i] || 0;
       });
+      setFreezeLimited(limited);
       if (lastFrozen && map.has(lastFrozen)) map.get(lastFrozen).last = true;
       const headRow = wrap.querySelector('thead tr:first-child');
       const filtRow = wrap.querySelector('thead tr:nth-child(2)');
@@ -385,15 +405,23 @@ const toDisplayValue = (val) => {
     };
     measure();
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [frozenKeys, hasSelection, hasLeading, visibleColumns, pinActions, pinAfterIdx, showActions, (data || []).length]);
+    const observer = !personalTableKey || typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (observer && tableWrapRef.current) {
+      observer.observe(tableWrapRef.current);
+      tableWrapRef.current.querySelectorAll('thead tr:first-child > th').forEach(cell => observer.observe(cell));
+    }
+    return () => { window.removeEventListener('resize', measure); observer?.disconnect(); };
+  }, [frozenKeys, hasSelection, hasLeading, visibleColumns, pinActions, pinAfterIdx, showActions, (data || []).length, userWidths, personalTableKey]);
 
   const suppressClickRef = useRef(null);
 
   const handleColMouseDown = (e, key) => {
     if (e.button !== 0) return;
     if (key.startsWith('__')) return;
-    const th = e.currentTarget;
+    if (personalTableKey && !personal.ready) return;
+    dragCleanupRef.current?.();
+    if (personalTableKey) { e.preventDefault(); e.stopPropagation(); }
+    const th = personalTableKey ? e.currentTarget.parentElement : e.currentTarget;
     const startWidth = th.getBoundingClientRect().width;
     const startX = e.clientX;
     const state = { key, startX, startWidth, current: startWidth };
@@ -401,24 +429,39 @@ const toDisplayValue = (val) => {
     const onMove = (ev) => {
       const d = dragRef.current;
       if (!d || d.key !== key) return;
-      d.current = Math.max(40, d.startWidth + (ev.clientX - d.startX));
-      setUserWidths((prev) => ({ ...prev, [d.key]: d.current }));
+      d.current = Math.max(personalTableKey ? 120 : 40, d.startWidth + (ev.clientX - d.startX));
+      setUserWidths((prev) => ({ ...prev, [personalTableKey ? preferenceKey(d.key) : d.key]: d.current }));
+    };
+    const cleanup = () => {
+      window.removeEventListener(personalTableKey ? 'pointermove' : 'mousemove', onMove);
+      window.removeEventListener(personalTableKey ? 'pointerup' : 'mouseup', onUp);
+      if (personalTableKey) window.removeEventListener('pointercancel', onCancel);
+      dragCleanupRef.current = null;
     };
     const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      cleanup();
       const d = dragRef.current;
       dragRef.current = null;
-      if (d) {
+      if (d && (!personalTableKey || Math.abs(d.current - d.startWidth) > 3)) {
         onColumnWidthsChangeRef.current?.(d.key, d.current);
+        if (personalTableKey && personal.ready) {
+          personal.update(current => ({ ...current, widths: { ...current.widths, [preferenceKey(d.key)]: d.current } }));
+        }
         if (Math.abs(d.current - d.startWidth) > 3) suppressClickRef.current = { key: d.key, at: Date.now() };
       }
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    const onCancel = () => {
+      cleanup();
+      dragRef.current = null;
+      setUserWidths(personal.prefs.widths);
+    };
+    dragCleanupRef.current = cleanup;
+    window.addEventListener(personalTableKey ? 'pointermove' : 'mousemove', onMove);
+    window.addEventListener(personalTableKey ? 'pointerup' : 'mouseup', onUp);
+    if (personalTableKey) window.addEventListener('pointercancel', onCancel);
   };
 
-  useEffect(() => () => { dragRef.current = null; }, []);
+  useEffect(() => () => { dragCleanupRef.current?.(); dragRef.current = null; }, []);
 
   if (error) return <div className="alert alert-error"><span>{error}</span></div>;
   if (columns.length === 0 && !loading) return <div className="text-center py-8 text-base-content/40">Chưa có cột nào được cấu hình</div>;
@@ -461,19 +504,66 @@ const toDisplayValue = (val) => {
     }
   };
 
+  const widthStyle = (col) => {
+    const key = col.field_key || col.key;
+    if (!personalTableKey) return { ...colWidthStyle(col), ...columnStyleOverrides?.[key], ...(userWidths[key] ? { width: userWidths[key], minWidth: userWidths[key] } : {}) };
+    const width = Math.max(120, Number(userWidths[preferenceKey(key)] || columnStyleOverrides?.[key]?.width || col.width) || 150);
+    return { ...columnStyleOverrides?.[key], width, minWidth: width, maxWidth: width };
+  };
+  const maxFrozen = 1 + Number(hasLeading) + visibleColumns.length + Number(showActions);
+
   return (
     <div className="dynamic-table-container">
+      {personalTableKey && (
+        <div className="mb-2">
+          {personal.error && <div role="alert" className="alert alert-error mb-2">{personal.error}</div>}
+          <details className="personal-table-settings">
+            <summary className="btn btn-outline btn-sm">Cấu hình bảng</summary>
+            <div className="flex flex-wrap items-end gap-3 p-3 border border-base-300 rounded">
+              <label className="text-sm">Cột đóng băng (gồm STT)
+                <select aria-label="Cột đóng băng" className="select select-bordered select-sm block mt-1" disabled={!personal.ready}
+                  value={frozenEff} onChange={event => personal.update(current => ({ ...current, frozen: Number(event.target.value) }))}>
+                  {Array.from({ length: Math.max(maxFrozen, frozenEff) + 1 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <div className="w-72 max-w-full">
+                <span className="text-sm">Cột hiển thị</span>
+                <SearchableMultiSelect
+                  ariaLabel="Chọn cột hiển thị" selectedLabel="cột" showSelectedChips={false} disabled={!personal.ready}
+                  options={configurableColumns.map(col => ({ value: col.field_key || col.key, label: col.label }))}
+                  values={visibleColumns.map(col => col.field_key || col.key)}
+                  onChange={selected => personal.update(current => {
+                    const selectedSet = new Set(selected);
+                    const visibility = { ...current.visibility };
+                    configurableColumns.forEach(col => {
+                      const key = col.field_key || col.key;
+                      const prefKey = preferenceKey(key);
+                      const selectedNow = selectedSet.has(key);
+                      if ((current.visibility[prefKey] ?? !col.personalDefaultHidden) !== selectedNow) visibility[prefKey] = selectedNow;
+                    });
+                    return { ...current, visibility };
+                  })}
+                />
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!user?.id} onClick={personal.reset}>Khôi phục mặc định</button>
+              <span className="text-xs">Kéo mép cột hoặc dùng phím mũi tên để chỉnh độ rộng (tối thiểu 120px).</span>
+              {hasSelection && <span className="text-xs">Cột chọn dòng không tính vào số cột và được đóng băng cùng STT.</span>}
+            </div>
+          </details>
+        </div>
+      )}
+      {personalTableKey && freezeLimited && <p className="text-xs mb-2" role="status">Màn hình hẹp: tạm giảm số cột đóng băng để có thể cuộn bảng.</p>}
       <div className="overflow-x-auto" ref={tableWrapRef}>
         {loading && <div className="px-2 py-1 text-xs text-base-content/50 border-b border-base-300">Đang tải cấu hình...</div>}
-        <table className={`table table-zebra dynamic-table w-full text-sm${density === 'compact' ? ' proposal-table-compact' : ''}${entity === 'charging_stations' ? ' on-station-table' : ''}`} style={{ borderCollapse: 'separate', borderSpacing: 0, overflow: 'visible' }}>
+        <table className={`table table-zebra dynamic-table w-full text-sm${density === 'compact' ? ' proposal-table-compact' : ''}${entity === 'charging_stations' ? ' on-station-table' : ''}${personalTableKey ? ' personal-table' : ''}`} style={{ borderCollapse: 'separate', borderSpacing: 0, overflow: 'visible' }}>
           <thead>
             <tr>
               {hasSelection && (
-                <th {...frozenCell('__sel', 'th', 'w-10')}>
+                <th {...frozenCell('__sel', 'th', personalTableKey ? 'personal-selection' : 'w-10')}>
                   <input type="checkbox" className="checkbox checkbox-sm" checked={allSelected} onChange={handleToggleAll} />
                 </th>
               )}
-              <th {...frozenCell('__stt', 'th', entity === 'charging_stations' ? 'text-center w-10' : 'text-center w-12')}>STT</th>
+              <th {...frozenCell('__stt', 'th', `${entity === 'charging_stations' ? 'text-center w-10' : 'text-center w-12'}${personalTableKey ? ' personal-index' : ''}`)}>STT</th>
               {hasLeading && <th {...frozenCell('__lead', 'th', 'text-center min-w-[110px] whitespace-nowrap')}>{leadingActionTitle}</th>}
               {visibleColumns.map((col, ci) => {
                 const key = col.field_key || col.key;
@@ -483,17 +573,39 @@ const toDisplayValue = (val) => {
                 return (
                   <Fragment key={key}>
                     <th
-                      onMouseDown={(e) => handleColMouseDown(e, key)}
+                      aria-label={personalTableKey ? col.label : undefined}
+                      onMouseDown={personalTableKey ? undefined : (e) => handleColMouseDown(e, key)}
                       onClick={() => {
                         if (suppressClickRef.current?.key === key && Date.now() - suppressClickRef.current.at < 400) { suppressClickRef.current = null; return; }
                         suppressClickRef.current = null;
                         sortable && handleSort(key);
                       }}
                       className={`${sortable ? 'cursor-pointer select-none' : ''} ${fp.className || ''}`}
-                      style={{ ...colWidthStyle(col), ...columnStyleOverrides?.[key], ...fp.style, ...(userWidths[key] ? { width: userWidths[key], minWidth: userWidths[key] } : {}) }}
+                      style={{ ...widthStyle(col), ...(personalTableKey ? { position: 'relative' } : {}), ...fp.style }}
                     >
                       {col.label}
                       {sortable && <span className="ml-1 text-xs">{getSortIcon(key)}</span>}
+                      {personalTableKey && (
+                        <span
+                          className="personal-table-resize"
+                          role="separator"
+                          aria-label={`Chỉnh độ rộng ${col.label}`}
+                          aria-orientation="vertical"
+                          aria-valuemin={120}
+                          aria-valuemax={10000}
+                          aria-valuenow={Math.round(Math.min(10000, Math.max(120, Number(userWidths[preferenceKey(key)] || columnStyleOverrides?.[key]?.width || col.width) || 150)))}
+                          tabIndex={0}
+                          onPointerDown={e => handleColMouseDown(e, key)}
+                          onClick={e => e.stopPropagation()}
+                          onKeyDown={e => {
+                            if (!personal.ready || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const width = Math.min(10000, Math.max(120, e.currentTarget.parentElement.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 10 : -10)));
+                            personal.update(current => ({ ...current, widths: { ...current.widths, [preferenceKey(key)]: width } }));
+                          }}
+                        />
+                      )}
                     </th>
                     {pinActions && ci === pinAfterIdx && (
                       <th className={`text-center min-w-[120px] whitespace-nowrap ${fpPin.className || ''}`} style={fpPin.style}>Hành động</th>
@@ -501,12 +613,12 @@ const toDisplayValue = (val) => {
                   </Fragment>
                 );
               })}
-              {!pinActions && showActions && <th className="text-center min-w-[230px] whitespace-nowrap">Hành động</th>}
+              {!pinActions && showActions && <th {...frozenCell('__end', 'th', 'text-center min-w-[230px] whitespace-nowrap')}>Hành động</th>}
             </tr>
             {hasFilters && (
               <tr className="bg-base-200">
                 {hasSelection && <th {...frozenCell('__sel', 'filter')}></th>}
-                <th {...frozenCell('__stt', 'filter')}></th>
+                <th {...frozenCell('__stt', 'filter', personalTableKey ? 'personal-index' : '')}></th>
                 {hasLeading && <th {...frozenCell('__lead', 'filter')}></th>}
                 {visibleColumns.map((col, ci) => {
                   const key = col.field_key || col.key;
@@ -514,7 +626,7 @@ const toDisplayValue = (val) => {
                   const fpPin = (pinActions && ci === pinAfterIdx) ? frozenCell('__pin', 'filter') : null;
                   return (
                     <Fragment key={key}>
-                      <th style={{ ...colWidthStyle(col), ...columnStyleOverrides?.[key], ...fp.style }} className={fp.className}>
+                      <th style={{ ...widthStyle(col), ...fp.style }} className={fp.className}>
                         {col.filterable && numberedStatuses && entity === 'station_proposals' && key === 'status' && multiStatusFilter ? (
                           <SearchableMultiSelect
                             ariaLabel="Lọc trạng thái quy trình"
@@ -551,7 +663,7 @@ const toDisplayValue = (val) => {
                     </Fragment>
                   );
                 })}
-                {!pinActions && showActions && <th></th>}
+                {!pinActions && showActions && <th {...frozenCell('__end', 'filter')}></th>}
               </tr>
             )}
           </thead>
@@ -559,14 +671,15 @@ const toDisplayValue = (val) => {
             {!sortedData || sortedData.length === 0 ? (
               <tr>
                 <td colSpan={emptyColSpan} className="text-center py-10 text-base-content/40">
-                  Không có dữ liệu
+                  {emptyMessage}
                 </td>
               </tr>
             ) : sortedData.map((row, idx) => {
               const rowStyle = typeof getRowStyle === 'function' ? getRowStyle(row, cellStyleNow) || {} : {};
               const selectionCell = hasSelection ? frozenCell('__sel', 'td') : null;
-              const indexCell = frozenCell('__stt', 'td', 'text-center');
+              const indexCell = frozenCell('__stt', 'td', `text-center${personalTableKey ? ' personal-index' : ''}`);
               const leadingCell = hasLeading ? frozenCell('__lead', 'td', 'text-center whitespace-nowrap') : null;
+              const endCell = !pinActions && showActions ? frozenCell('__end', 'td') : null;
               return (
               <tr key={row.id || idx} className="hover" style={rowStyle}>
                 {hasSelection && (
@@ -594,12 +707,13 @@ const toDisplayValue = (val) => {
                           entity={entity}
                           entityId={row.id}
                           dataListOptions={dataListOptions}
+                          showFullText={!!personalTableKey}
                         />
                       )
                   );
                   return (
                     <Fragment key={key}>
-                      <td style={{ ...colWidthStyle(col), ...columnStyleOverrides?.[key], ...fp.style, ...(userWidths[key] ? { width: userWidths[key], minWidth: userWidths[key] } : {}), ...rowStyle, ...extraCellStyle }} className={fp.className}>
+                      <td style={{ ...widthStyle(col), ...fp.style, ...rowStyle, ...extraCellStyle }} className={fp.className}>
                         {colIdx === 0 && depth > 0 ? <div style={{ paddingLeft: depth * 24 }}>{cell}</div> : cell}
                         {typeof cellFooter === 'function' ? cellFooter(row, key) : null}
                       </td>
@@ -612,7 +726,7 @@ const toDisplayValue = (val) => {
                   );
                 })}
                 {!pinActions && showActions && (
-                <td style={rowStyle}>
+                <td {...endCell} style={{ ...endCell.style, ...rowStyle }}>
                   {actions ? (
                     <div className="dynamic-table-actions">{actions(row)}</div>
                   ) : (

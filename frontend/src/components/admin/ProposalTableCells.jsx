@@ -49,6 +49,12 @@ export const PROPOSAL_MONEY_COLUMN_KEYS = [
   'tong_gia_tri_chot'
 ];
 
+export const PERSONAL_PROPOSAL_TOGGLE_KEYS = [
+  'ma_de_xuat', 'owner_name', 'owner_department', 'vung_mien', 'manager_name',
+  'province', 'address', 'created_at', 'updated_at', 'nguoi_de_xuat', 'status',
+  ...PROPOSAL_MONEY_COLUMN_KEYS, 'scale'
+];
+
 export const PROPOSAL_LEGAL_NAME_COLUMN_STYLES = {
   owner_name: { width: 180, minWidth: 180, maxWidth: 180, whiteSpace: 'normal', overflowWrap: 'anywhere' }
 };
