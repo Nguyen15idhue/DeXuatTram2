@@ -26,7 +26,7 @@ test('contract expected ON date follows the editable day count and is restored a
   });
   const station = {
     id: 501, ma_tram: 'ON-501', status: 'ONBOARDING', contract_status: 'DOING',
-    contract_files: [{ id: 12 }], permissions: { back_office: true }
+    contract_files: [{ id: 12 }], contract_number: 'HD-01', permissions: { back_office: true }
   };
   const submissions = [];
   const errors = [];
@@ -55,7 +55,7 @@ test('contract expected ON date follows the editable day count and is restored a
   await page.goto('http://localhost:5173/admin/on-tram/khoi-tao-hop-dong?tab=all');
   await page.getByRole('button', { name: 'Hợp đồng: Đang ký' }).click();
   await page.getByLabel('Trạng thái hợp đồng').selectOption('DONE');
-  await page.getByLabel('Ngày hiệu lực hợp đồng').fill('2024-02-28');
+  await page.getByLabel('Ngày hiệu lực hợp đồng', { exact: true }).fill('28/02/2024');
   await page.getByLabel('Thời hạn hợp đồng (năm)').fill('1');
   const days = page.getByLabel('Số ngày dự kiến ON trạm');
   await expect(days).toHaveValue('90');

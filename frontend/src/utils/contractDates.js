@@ -9,6 +9,18 @@ const parseDate = (value) => {
   return day >= 1 && day <= lastDay ? { year, month, day } : null;
 };
 
+export const parseContractDateInput = (value) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value || '');
+  if (!match) return '';
+  const iso = `${match[3]}-${match[2]}-${match[1]}`;
+  return parseDate(iso) ? iso : '';
+};
+
+export const formatContractDateInput = (value) => {
+  if (!value) return '';
+  return parseDate(value) ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}` : String(value);
+};
+
 export const calculateContractExpiry = (effectiveDate, years) => {
   const date = parseDate(effectiveDate);
   if (!date || !/^[1-9]\d*$/.test(String(years))) return '';

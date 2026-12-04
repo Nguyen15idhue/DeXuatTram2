@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateContractExpiry, getContractTermYears } from './contractDates.js';
+import { calculateContractExpiry, getContractTermYears, parseContractDateInput, formatContractDateInput } from './contractDates.js';
+
+test('parses and formats contract dates without changing calendar day', () => {
+  assert.equal(parseContractDateInput('29/02/2024'), '2024-02-29');
+  assert.equal(formatContractDateInput('2024-02-29'), '29/02/2024');
+  for (const value of ['29/02/2025', '31/04/2024', '1/02/2024', '29/02/', '2024-02-29', '']) {
+    assert.equal(parseContractDateInput(value), '');
+  }
+});
 
 test('calculates whole calendar years and clamps leap day', () => {
   assert.equal(calculateContractExpiry('2024-02-29', '1'), '2025-02-28');
