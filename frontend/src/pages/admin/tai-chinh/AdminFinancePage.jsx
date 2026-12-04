@@ -172,8 +172,8 @@ const AdminFinancePage = () => {
       setToast({ message: 'Bằng chứng phải là ảnh hoặc PDF', type: 'error' });
       return;
     }
-    if (evidenceFile && evidenceFile.size > 10 * 1024 * 1024) {
-      setToast({ message: 'Ảnh bằng chứng không được vượt quá 10 MB', type: 'error' });
+    if (evidenceFile && evidenceFile.size > 20 * 1024 * 1024) {
+      setToast({ message: 'Ảnh bằng chứng không được vượt quá 20 MB', type: 'error' });
       return;
     }
 
@@ -471,7 +471,7 @@ const AdminFinancePage = () => {
                   />
                 </label>
                 <label className="form-control md:col-span-2">
-                  <span className="label-text font-medium mb-2">Ảnh bằng chứng (ảnh hoặc PDF, tối đa 10 MB) <span className="text-error">*</span></span>
+                  <span className="label-text font-medium mb-2">Ảnh bằng chứng (ảnh hoặc PDF, tối đa 20 MB) <span className="text-error">*</span></span>
                   <input type="file" required accept="image/*,application/pdf"
                     className="file-input file-input-bordered w-full"
                     onChange={event => setEvidenceFile(event.target.files?.[0] || null)} />

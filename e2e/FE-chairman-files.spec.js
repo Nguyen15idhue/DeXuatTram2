@@ -100,21 +100,22 @@ for (const mobile of [false, true]) {
   });
 }
 
-test('enforces max 20 files and exact 10MB; rejects unsupported types before API upload', async ({ page }) => {
+test('enforces max 20 files and exact 20MB; rejects unsupported types before API upload', async ({ page }) => {
+  test.setTimeout(120000);
   const fixture = await setup(page);
   const input = page.locator('input[type=file]');
   await input.setInputFiles(Array.from({ length: 21 }, (_, index) => file(`${index}.pdf`, 'application/pdf')));
   await expect(page.getByText('Chỉ được tải tối đa 20 file', { exact: true })).toBeVisible();
   expect(fixture.uploads).toEqual([]);
-  await input.setInputFiles(file('too-big.pdf', 'application/pdf', Buffer.alloc(10 * 1024 * 1024 + 1)));
-  await expect(page.getByText('File "too-big.pdf" vượt quá 10MB', { exact: true })).toBeVisible();
+  await input.setInputFiles(file('too-big.pdf', 'application/pdf', Buffer.alloc(20 * 1024 * 1024 + 1)));
+  await expect(page.getByText('File "too-big.pdf" vượt quá 20MB', { exact: true })).toBeVisible();
   await input.setInputFiles(file('script.svg', 'image/svg+xml'));
   await expect(page.getByText('File "script.svg" không đúng định dạng được chấp nhận', { exact: true })).toBeVisible();
   expect(fixture.uploads).toEqual([]);
-  await input.setInputFiles(file('boundary.pdf', 'application/pdf', Buffer.alloc(10 * 1024 * 1024)));
+  await input.setInputFiles(file('boundary.pdf', 'application/pdf', Buffer.alloc(20 * 1024 * 1024)));
   await expect(page.getByText('Đã chọn 1/20 file.', { exact: false })).toBeVisible();
   await input.setInputFiles(Array.from({ length: 19 }, (_, index) => file(`${index}.pdf`, 'application/pdf')));
-  await expect(page.getByText('Đã chọn 20/20 file.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Đã chọn 20/20 file.', { exact: false })).toBeVisible({ timeout: 45000 });
   await expect(page.getByRole('button', { name: 'Xác nhận upload' })).toBeEnabled();
   await input.setInputFiles(file('over-count.pdf', 'application/pdf'));
   await expect(page.getByText('Chỉ được tải tối đa 20 file', { exact: true })).toBeVisible();

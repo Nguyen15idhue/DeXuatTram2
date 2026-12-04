@@ -318,6 +318,7 @@ const ChargingStationWorklist = ({ stage }) => {
           disabled={query !== search} token={token} />}
       </FilterBar>
       <ChargingStationTable
+        personalTableKey={`on.${stage}`}
         showProposalColumns
         loading={loading}
         data={items}

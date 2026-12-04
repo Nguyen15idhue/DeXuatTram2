@@ -95,6 +95,12 @@ const renderDocument = ({ zip, data, mapping = {}, inputs = {}, numericData = {}
   };
   const resolvedInputs = validateInputs(mapping, inputs);
   const inputNumbers = Object.fromEntries(Object.entries(resolvedInputs).filter(([, value]) => typeof value === 'number'));
+  const displayInputs = Object.fromEntries(getInputFields(mapping).map((field) => {
+    const value = resolvedInputs[field.key];
+    return [field.key, field.type === 'date' && value
+      ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`
+      : value];
+  }));
   const calculated = documentFormula.evaluateScalars(mapping, { ...numericData, ...inputNumbers });
   calculated.warnings.forEach((warning) => warnings.add(warning));
   const doc = compileDocx(zip, {
@@ -123,7 +129,7 @@ const renderDocument = ({ zip, data, mapping = {}, inputs = {}, numericData = {}
     }
   });
   try {
-    doc.render({ ...data, ...resolvedInputs, ...calculated.display });
+    doc.render({ ...data, ...displayInputs, ...calculated.display });
   } catch (cause) {
     throw documentError(cause);
   }

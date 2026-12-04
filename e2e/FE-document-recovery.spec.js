@@ -231,17 +231,18 @@ test('confirm conflict remains visible and never replaces the signing PDF', asyn
   await expect(page.getByText('Đang dùng bản phục hồi', { exact: false })).toHaveCount(0);
 });
 
-test('PDF source upload enforces type and exact 10MB limit before calling API', async ({ page }) => {
+test('PDF source upload enforces type and exact 20MB limit before calling API', async ({ page }) => {
+  test.setTimeout(120000);
   const fixture = await setup(page);
   await page.getByRole('button',{ name:'Phục hồi BCĐX đã ký',exact:true }).click();
   const dialog = page.getByRole('dialog',{ name:'Phục hồi BCĐX đã ký' });
   await dialog.getByLabel('Nguồn PDF phục hồi').selectOption('PDF_UPLOAD');
   await dialog.locator('input[type=file]').setInputFiles({ name:'image.png',mimeType:'image/png',buffer:png });
   await expect(dialog.getByText('File "image.png" không đúng định dạng được chấp nhận')).toBeVisible();
-  await dialog.locator('input[type=file]').setInputFiles({ name:'source.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(10*1024*1024+1) });
-  await expect(dialog.getByText('File "source.pdf" vượt quá 10MB')).toBeVisible();
+  await dialog.locator('input[type=file]').setInputFiles({ name:'source.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(20*1024*1024+1) });
+  await expect(dialog.getByText('File "source.pdf" vượt quá 20MB')).toBeVisible();
   expect(fixture.mutations).toHaveLength(0);
-  const boundary = Buffer.alloc(10*1024*1024,32);
+  const boundary = Buffer.alloc(20*1024*1024,32);
   pdf.copy(boundary);
   await dialog.locator('input[type=file]').setInputFiles({ name:'source.pdf',mimeType:'application/pdf',buffer:boundary });
   await expect(dialog.locator('.file-upload-list')).toContainText('source.pdf');

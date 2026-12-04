@@ -3430,6 +3430,62 @@ fieldset.form-section,
 
 } /* end @layer base */
 
+.personal-table th,
+.personal-table td {
+  overflow-wrap: anywhere;
+}
+.personal-table th {
+  white-space: normal;
+}
+.personal-table td {
+  white-space: pre-wrap;
+}
+.personal-table th:not(.personal-index),
+.personal-table td:not(.personal-index) {
+  min-width: 120px;
+}
+.personal-table td .truncate {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: pre-wrap;
+}
+.personal-table td .whitespace-nowrap {
+  white-space: normal;
+}
+.personal-table td .badge {
+  height: auto;
+  white-space: normal;
+}
+.personal-table td .btn:not(.btn-square) {
+  height: auto;
+  min-height: 1.5rem;
+  max-width: 100%;
+  white-space: normal;
+}
+.personal-table .dynamic-table-actions {
+  flex-wrap: wrap;
+}
+.personal-table-settings > summary {
+  list-style: none;
+}
+.personal-table-settings > summary::-webkit-details-marker {
+  display: none;
+}
+.personal-table-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.personal-table-resize:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
 /* Filter Bar — unlayered to override daisyUI .input width */
 .filter-bar {
   display: flex;

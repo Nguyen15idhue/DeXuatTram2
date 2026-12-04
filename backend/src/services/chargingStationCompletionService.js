@@ -1,5 +1,6 @@
 const pool = require('../utils/db');
 const access = require('./chargingStationAccessService');
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const text = value => String(value ?? '').trim();
@@ -50,7 +51,7 @@ const validateReportFiles = async (connection, report, user, ctx, admin = false)
       ? documentMimes.includes(file.mime_type)
       : ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mime_type);
     if (!valid) throw fail(`Định dạng tệp nghiệm thu không phù hợp: ${file.original_name}`);
-    if (Number(file.size) > 10 * 1024 * 1024) throw fail('Tệp nghiệm thu tối đa 10 MB');
+    if (Number(file.size) > MAX_UPLOAD_BYTES) throw fail('Tệp nghiệm thu tối đa 20 MB');
     if (!admin && !await require('../controllers/fileController').canAccessFile(file, { user, ip: ctx.ip })) {
       throw fail('Không có quyền sử dụng tệp nghiệm thu', 403);
     }

@@ -104,7 +104,7 @@ test('completes with multiple files, dates, trimmed note and audit in the same t
   const result = await service.completeContract(1, body, user, { actorId: 1, actorRole: 'SUPER_ADMIN' });
   assert.equal(result.contract_files.length, 2);
   const update = calls.find(([sql]) => sql.includes('SET contract_status'));
-  assert.deepEqual(update[1], [11, 'HD-01', '2026-11-12', '2027-11-12', 'Signed contract', 1]);
+  assert.deepEqual(update[1], [11, 'HD-01', '2026-11-12', '2027-11-12', 'Signed contract', '2026-11-12', 1]);
   const insert = calls.find(([sql]) => sql.includes('INSERT INTO charging_station_contract_files'));
   assert.deepEqual(insert[1], [[[1, 11, 0], [1, 12, 1]]]);
   const audit = calls.find(([sql]) => sql.includes('INSERT INTO charging_station_activity_logs'));
@@ -114,6 +114,59 @@ test('completes with multiple files, dates, trimmed note and audit in the same t
   assert.equal(changes.contract_expiry_date.new, '2027-11-12');
   assert.ok(calls.indexOf(audit) < calls.findIndex(([sql]) => sql === 'commit'));
   assert.equal(calls.some(([sql]) => sql === 'rollback'), false);
+});
+
+test('checks the contract snapshot under lock, including same-status attachment and field changes', async t => {
+  const { calls, connection } = setup(t, {}, 'DONE');
+  const query = connection.query;
+  const current = {
+    id: 1, proposal_id: 2, status: 'ONBOARDING', contract_status: 'DONE',
+    contract_number: 'HD-OLD', contract_file_id: 11,
+    contract_effective_date: '2024-02-29', contract_expiry_date: '2025-02-28',
+    contract_note: 'note', expected_on_days: 90
+  };
+  let attached = [11, 12];
+  connection.query = async (sql, params) => {
+    if (sql.includes('WHERE id = ? FOR UPDATE')) return [[{ ...current }]];
+    if (sql.includes('SELECT file_id FROM charging_station_contract_files')) return [attached.map(file_id => ({ file_id }))];
+    return query(sql, params);
+  };
+  const expected = {
+    contract_status: 'DONE', contract_number: 'HD-OLD', contract_effective_date: '2024-02-29',
+    contract_expiry_date: '2025-02-28', contract_note: 'note', expected_on_days: '90',
+    contract_file_id: '11', file_ids: [11, 12]
+  };
+  for (const change of [
+    () => { attached = [11]; },
+    () => { attached = [11, 12]; current.contract_note = 'changed'; },
+    () => { current.contract_note = 'note'; current.contract_file_id = 12; }
+  ]) {
+    change();
+    calls.length = 0;
+    await assert.rejects(service.completeContract(1, { ...body, expected_contract: expected }, user), { statusCode: 409 });
+    assert.ok(calls.some(([sql]) => sql === 'rollback'));
+    assert.equal(calls.some(([sql]) => sql.includes('SET contract_status')), false);
+  }
+  current.contract_file_id = 11;
+  calls.length = 0;
+  await service.completeContract(1, { ...body, expected_contract: expected }, user);
+  assert.ok(calls.some(([sql]) => sql === 'commit'));
+});
+
+test('snapshot handles the legacy single attachment and rejects malformed snapshots', async t => {
+  const { calls, connection } = setup(t, {}, 'DONE');
+  const query = connection.query;
+  connection.query = async (sql, params) => {
+    if (sql.includes('WHERE id = ? FOR UPDATE')) return [[{
+      id: 1, proposal_id: 2, status: 'ONBOARDING', contract_status: 'DONE', contract_file_id: 11
+    }]];
+    return query(sql, params);
+  };
+  const snapshot = { contract_status: 'DONE', contract_number: '', contract_effective_date: '',
+    contract_expiry_date: '', contract_note: '', expected_on_days: '', contract_file_id: '11', file_ids: [11] };
+  await service.completeContract(1, { ...body, expected_contract: snapshot }, user);
+  assert.ok(calls.some(([sql]) => sql === 'commit'));
+  await assert.rejects(service.completeContract(1, { ...body, expected_contract: { ...snapshot, file_ids: ['11'] } }, user), { statusCode: 400 });
 });
 
 test('requires a valid contract number, including when saving a legacy signed contract', async t => {

@@ -37,6 +37,7 @@ import {
   PROPOSAL_HIDDEN_COLUMN_KEYS,
   PROPOSAL_HIDDEN_COLUMN_LABELS,
   PROPOSAL_MONEY_COLUMN_KEYS,
+  PERSONAL_PROPOSAL_TOGGLE_KEYS,
   PROPOSAL_SCALE_COLUMN,
   ProposalAddressCell,
   ProposalLegalNameCell,
@@ -57,7 +58,10 @@ import useDebouncedValue from "../../../hooks/useDebouncedValue";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { FilterToggle, FilterBody } from "../../../components/ui/FilterPanel";
 import SearchableMultiSelect from "../../../components/ui/SearchableMultiSelect";
-import { appendMultiFilter, hasFilterValue } from "../../../utils/proposalMultiFilters";
+import {
+  buildProposalListFilters,
+  hasFilterValue,
+} from "../../../utils/proposalMultiFilters";
 import { PRIORITY_OPTIONS } from "../../../utils/mapStatuses";
 import { CS_STATUS_LABELS } from "../../../utils/chargingStation";
 import { getProposalStatusFilterOptions } from "../../../utils/proposalStatus";
@@ -192,8 +196,11 @@ const AdminProposalsPage = () => {
   const [departmentOptions, setDepartmentOptions] = useState([]);
   const [ownerOptions, setOwnerOptions] = useState([]);
   const [columnFilters, setColumnFilters] = useState({});
+  const [columnFiltersPending, setColumnFiltersPending] = useState(false);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 400);
+  const [appliedProposalQuery, setAppliedProposalQuery] = useState(null);
+  const proposalLoadSequence = useRef(0);
   const [error, setError] = useState("");
   const [toast, setToast] = useState({ message: "", type: "success" });
   const [proposalSheetSyncStatus, setProposalSheetSyncStatus] = useState(null);
@@ -244,8 +251,21 @@ const AdminProposalsPage = () => {
   const isSupplementMode = supplementSource !== null;
   const [dupMode, setDupMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [selectionMode, setSelectionMode] = useState(false);
   const [batchLoading, setBatchLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  }, [activeTab, dupMode, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (activeTab !== "all" || dupMode) {
+      setColumnFilters((current) => Object.keys(current).length ? {} : current);
+      setColumnFiltersPending(false);
+    }
+  }, [activeTab, dupMode]);
 
   const handleExportReports = async (ids) => {
     const list = (ids || []).filter((x) => Number.isInteger(Number(x)));
@@ -364,8 +384,12 @@ const AdminProposalsPage = () => {
           token,
         );
         const count = Number(response?.pagination?.total);
-        if (!response?.success || response.pagination?.total == null
-          || !Number.isFinite(count) || count < 0) {
+        if (
+          !response?.success ||
+          response.pagination?.total == null ||
+          !Number.isFinite(count) ||
+          count < 0
+        ) {
           throw new Error(response?.message || "Không tải được số task");
         }
         if (!cancelled && current === sequence) setRequestCount(count);
@@ -504,111 +528,55 @@ const AdminProposalsPage = () => {
     };
   }, [token]);
 
+  const getProposalFilterQuery = useCallback((overrides = {}) => buildProposalListFilters({
+    filter, filterUuTien, search: debouncedSearch, filterProvince, filterRegion,
+    filterDepartment, filterOwner, filterLeadLink, dateFrom, dateTo, dateField,
+    columnFilters, ...overrides,
+  }).toString(), [
+    filter, filterUuTien, debouncedSearch, filterProvince, filterRegion,
+    filterDepartment, filterOwner, filterLeadLink, dateFrom, dateTo, dateField,
+    columnFilters,
+  ]);
+  const currentProposalQuery = getProposalFilterQuery();
+  const canExportProposals = !loading && appliedProposalQuery !== null
+    && appliedProposalQuery === currentProposalQuery
+    && search === debouncedSearch && !columnFiltersPending;
+
   const loadProposals = useCallback(
     async (page = 1, overrides = {}) => {
+      const sequence = ++proposalLoadSequence.current;
+      const query = getProposalFilterQuery(overrides);
       try {
         setLoading(true);
-        const params = new URLSearchParams({
-          page,
-          limit: pageSize,
-          prioritize_workflow: "1",
-        });
-        const f = overrides.filter !== undefined ? overrides.filter : filter;
-        const ut =
-          overrides.filterUuTien !== undefined
-            ? overrides.filterUuTien
-            : filterUuTien;
-        const s =
-          overrides.search !== undefined ? overrides.search : debouncedSearch;
-        const pr =
-          overrides.filterProvince !== undefined
-            ? overrides.filterProvince
-            : filterProvince;
-        const rg =
-          overrides.filterRegion !== undefined
-            ? overrides.filterRegion
-            : filterRegion;
-        const dp =
-          overrides.filterDepartment !== undefined
-            ? overrides.filterDepartment
-            : filterDepartment;
-        const ow =
-          overrides.filterOwner !== undefined
-            ? overrides.filterOwner
-            : filterOwner;
-        const ll =
-          overrides.filterLeadLink !== undefined
-            ? overrides.filterLeadLink
-            : filterLeadLink;
-        const df =
-          overrides.dateFrom !== undefined ? overrides.dateFrom : dateFrom;
-        const dt = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
-        const dfield =
-          overrides.dateField !== undefined ? overrides.dateField : dateField;
-        const cf =
-          overrides.columnFilters !== undefined
-            ? overrides.columnFilters
-            : columnFilters;
-        appendMultiFilter(params, "status", f);
-        if (hasFilterValue(cf?.status)) params.append("statuses", Array.isArray(cf.status) ? cf.status.join(",") : cf.status);
-        appendMultiFilter(params, "uu_tien", ut);
-        if (s) params.append("search", s);
-        appendMultiFilter(params, "province", pr);
-        appendMultiFilter(params, "region", rg);
-        appendMultiFilter(params, "department", dp);
-        appendMultiFilter(params, "owner_user_id", ow);
-        appendMultiFilter(params, "lead_link", ll);
-        if (df || dt) {
-          params.append("date_field", dfield);
-          if (df) params.append("date_from", df);
-          if (dt) params.append("date_to", dt);
-        }
-        if (cf && Object.keys(cf).some((k) => String(cf[k] ?? "").trim())) {
-          const active = Object.fromEntries(
-            Object.entries(cf).filter(
-              ([key, v]) => key !== "status" && String(v ?? "").trim(),
-            ),
-          );
-          if (Object.keys(active).length)
-            params.append("filters", JSON.stringify(active));
-        }
+        const params = new URLSearchParams(query);
+        params.set("page", page);
+        params.set("limit", pageSize);
+        params.set("prioritize_workflow", "1");
         const res = await adminProposalService.getAllWithParams(
           params.toString(),
           token,
         );
-        if (res.success) {
-          setProposals(res.data);
-          setPagination(
-            res.pagination || {
-              page: 1,
-              limit: pageSize,
-              total: 0,
-              totalPages: 1,
-            },
-          );
-        }
-      } catch {
-        setError("Lỗi tải danh sách đề xuất");
+        if (sequence !== proposalLoadSequence.current) return;
+        if (!res?.success) throw new Error(res?.message || "Lỗi tải danh sách đề xuất");
+        setProposals(res.data);
+        setAppliedProposalQuery(query);
+        setPagination(
+          res.pagination || {
+            page: 1,
+            limit: pageSize,
+            total: 0,
+            totalPages: 1,
+          },
+        );
+      } catch (err) {
+        if (sequence !== proposalLoadSequence.current) return;
+        setAppliedProposalQuery(null);
+        setError(err.message || "Lỗi tải danh sách đề xuất");
       } finally {
-        setLoading(false);
+        if (sequence === proposalLoadSequence.current) setLoading(false);
       }
     },
-    [
-      filter,
-      filterUuTien,
-      filterProvince,
-      filterRegion,
-      filterDepartment,
-      filterOwner,
-      filterLeadLink,
-      dateFrom,
-      dateTo,
-      dateField,
-      debouncedSearch,
-      columnFilters,
-      token,
-      pageSize,
-    ],
+    [getProposalFilterQuery, token, pageSize],
   );
 
   const loadProposalSheetSyncStatus = useCallback(async () => {
@@ -722,7 +690,11 @@ const AdminProposalsPage = () => {
         notifyBellRefresh();
         loadProposals(pagination.page);
       } else {
-        setError(res.errors?.length ? res.errors.join(" · ") : (res.message || "Cập nhật thất bại"));
+        setError(
+          res.errors?.length
+            ? res.errors.join(" · ")
+            : res.message || "Cập nhật thất bại",
+        );
       }
     } catch {
       setError("Lỗi kết nối server");
@@ -1047,42 +1019,42 @@ const AdminProposalsPage = () => {
 
   const handleExportProposals = async (viewIds) => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportData("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
         viewIds: viewIds || undefined,
       });
       setToast({ message: "Export proposals thành công", type: "success" });
-    } catch {
-      setError("Lỗi export proposals");
+    } catch (err) {
+      setError(err.message || "Lỗi export proposals");
     }
   };
 
   const handleExportProposalsByForm = async () => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportData("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
         layout: "form",
       });
       setToast({ message: "Export theo form thành công", type: "success" });
-    } catch {
-      setError("Lỗi export theo form");
+    } catch (err) {
+      setError(err.message || "Lỗi export theo form");
     }
   };
 
   const handleExportProposalsByModel = async () => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportDataByModel("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
       });
       setToast({ message: "Export theo mô hình thành công", type: "success" });
-    } catch {
-      setError("Lỗi export theo mô hình");
+    } catch (err) {
+      setError(err.message || "Lỗi export theo mô hình");
     }
   };
 
@@ -1387,7 +1359,12 @@ const AdminProposalsPage = () => {
         );
       }
     }
-    const res = await proposalService.create(submitData, token, createFormId, isSupplementMode);
+    const res = await proposalService.create(
+      submitData,
+      token,
+      createFormId,
+      isSupplementMode,
+    );
     if (res.success) {
       const transitionError = res.infoCompleted?.error;
       const movedToGrading = res.infoCompleted?.movedTo === "GRADING";
@@ -1420,7 +1397,8 @@ const AdminProposalsPage = () => {
   const openSupplementForm = async (row) => {
     try {
       const res = await adminProposalService.getById(row.id, token);
-      if (!res?.success) throw new Error(res?.message || "Không tải được đề xuất");
+      if (!res?.success)
+        throw new Error(res?.message || "Không tải được đề xuất");
       const src = res.data;
       setSupplementSource(src);
       setMapCoords({
@@ -1438,7 +1416,10 @@ const AdminProposalsPage = () => {
       setPreviewSnapshot(null);
       setShowCreateForm(true);
     } catch (e) {
-      setToast({ message: e?.message || "Không tải được đề xuất", type: "error" });
+      setToast({
+        message: e?.message || "Không tải được đề xuất",
+        type: "error",
+      });
     }
   };
 
@@ -2001,6 +1982,8 @@ const AdminProposalsPage = () => {
                 <button
                   ref={exportBtnRef}
                   className="btn btn-ghost btn-sm gap-1"
+                  disabled={!canExportProposals}
+                  title={!canExportProposals ? "Chờ danh sách áp dụng bộ lọc trước khi xuất" : undefined}
                   onClick={() => {
                     if (!exportMenuOpen) placeBelow(exportBtnRef, setExportTop);
                     setExportMenuOpen((v) => !v);
@@ -2025,7 +2008,7 @@ const AdminProposalsPage = () => {
                         Chọn bộ cột để export
                       </li>
                       <li>
-                        <button onClick={handleExportProposalsByForm}>
+                        <button disabled={!canExportProposals} onClick={handleExportProposalsByForm}>
                           <span className="badge badge-xs badge-accent">
                             Form
                           </span>
@@ -2035,6 +2018,7 @@ const AdminProposalsPage = () => {
                       <li>
                         <button
                           onClick={handleExportProposalsByModel}
+                          disabled={!canExportProposals}
                           title="File nhiều sheet: HDSD + 4 sheet NQ/TDT/LK/NQ_LK lọc đúng mô hình + Chưa rõ mô hình"
                           className="items-start text-left"
                         >
@@ -2050,6 +2034,7 @@ const AdminProposalsPage = () => {
                         <li key={v.id}>
                           <button
                             onClick={() => handleExportProposals([v.id])}
+                            disabled={!canExportProposals}
                             title={v.name}
                             className="items-start text-left"
                           >
@@ -2070,6 +2055,7 @@ const AdminProposalsPage = () => {
                             onClick={() =>
                               handleExportProposals(excelViews.map((v) => v.id))
                             }
+                            disabled={!canExportProposals}
                           >
                             <span className="badge badge-xs badge-ghost">
                               {excelViews.length} sheet
@@ -2323,13 +2309,61 @@ const AdminProposalsPage = () => {
             title="Bộ lọc đề xuất"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <SearchableMultiSelect placeholder="Tất cả trạng thái" selectedLabel="mục" options={statusOptions} values={filter} onChange={setFilter} />
-              <SearchableMultiSelect placeholder="Tất cả loại ưu tiên" selectedLabel="mục" options={PRIORITY_OPTIONS} values={filterUuTien} onChange={setFilterUuTien} />
-              <SearchableMultiSelect placeholder="Tất cả tỉnh/thành" selectedLabel="mục" options={provinceOptions} values={filterProvince} onChange={setFilterProvince} />
-              <SearchableMultiSelect placeholder="Tất cả vùng miền" selectedLabel="mục" options={regionOptions} values={filterRegion} onChange={setFilterRegion} />
-              <SearchableMultiSelect placeholder="Tất cả phòng ban" selectedLabel="mục" options={departmentOptions} values={filterDepartment} onChange={setFilterDepartment} />
-              <SearchableMultiSelect placeholder="Tất cả người tạo" selectedLabel="mục" options={ownerOptions.map((u) => ({ value: u.id, label: u.full_name }))} values={filterOwner} onChange={setFilterOwner} />
-              <SearchableMultiSelect placeholder="Tất cả (Lead)" selectedLabel="mục" options={[{ value: "yes", label: "Có gắn Lead" }, { value: "no", label: "Không gắn Lead" }]} values={filterLeadLink} onChange={setFilterLeadLink} />
+              <SearchableMultiSelect
+                placeholder="Tất cả trạng thái"
+                selectedLabel="mục"
+                options={statusOptions}
+                values={filter}
+                onChange={setFilter}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả loại ưu tiên"
+                selectedLabel="mục"
+                options={PRIORITY_OPTIONS}
+                values={filterUuTien}
+                onChange={setFilterUuTien}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả tỉnh/thành"
+                selectedLabel="mục"
+                options={provinceOptions}
+                values={filterProvince}
+                onChange={setFilterProvince}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả vùng miền"
+                selectedLabel="mục"
+                options={regionOptions}
+                values={filterRegion}
+                onChange={setFilterRegion}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả phòng ban"
+                selectedLabel="mục"
+                options={departmentOptions}
+                values={filterDepartment}
+                onChange={setFilterDepartment}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả người tạo"
+                selectedLabel="mục"
+                options={ownerOptions.map((u) => ({
+                  value: u.id,
+                  label: u.full_name,
+                }))}
+                values={filterOwner}
+                onChange={setFilterOwner}
+              />
+              <SearchableMultiSelect
+                placeholder="Tất cả (Lead)"
+                selectedLabel="mục"
+                options={[
+                  { value: "yes", label: "Có gắn Lead" },
+                  { value: "no", label: "Không gắn Lead" },
+                ]}
+                values={filterLeadLink}
+                onChange={setFilterLeadLink}
+              />
               <div className="flex items-center gap-2">
                 <span className="text-xs text-base-content/60 whitespace-nowrap">
                   Thời gian
@@ -2355,20 +2389,22 @@ const AdminProposalsPage = () => {
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
               />
-              {isDesktop && <div className="flex items-end gap-2 col-span-1 sm:col-span-2 lg:col-span-2">
-                <button
-                  className="btn btn-primary btn-sm flex-1 gap-1"
-                  onClick={() => loadProposals(1)}
-                >
-                  <Search size={14} /> Áp dụng
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm flex-1 gap-1"
-                  onClick={handleReset}
-                >
-                  <RotateCcw size={14} /> Xóa lọc
-                </button>
-              </div>}
+              {isDesktop && (
+                <div className="flex items-end gap-2 col-span-1 sm:col-span-2 lg:col-span-2">
+                  <button
+                    className="btn btn-primary btn-sm flex-1 gap-1"
+                    onClick={() => loadProposals(1)}
+                  >
+                    <Search size={14} /> Áp dụng
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-sm flex-1 gap-1"
+                    onClick={handleReset}
+                  >
+                    <RotateCcw size={14} /> Xóa lọc
+                  </button>
+                </div>
+              )}
             </div>
           </FilterBody>
 
@@ -2875,11 +2911,15 @@ const AdminProposalsPage = () => {
               </div>
             </div>
             <div className="popup-body">
-               {isSupplementMode && (
-                 <div className="alert alert-info mb-4">
-                   <span>Đang tạo đề xuất bổ sung từ đề xuất #{supplementSource?.id}. Vị trí và giấy tờ đã được sao chép; vui lòng chọn mô hình và số lượng trụ mới.</span>
-                 </div>
-               )}
+              {isSupplementMode && (
+                <div className="alert alert-info mb-4">
+                  <span>
+                    Đang tạo đề xuất bổ sung từ đề xuất #{supplementSource?.id}.
+                    Vị trí và giấy tờ đã được sao chép; vui lòng chọn mô hình và
+                    số lượng trụ mới.
+                  </span>
+                </div>
+              )}
               <div className="border border-base-300 rounded-lg p-3 mb-4">
                 <label className="text-sm font-medium block mb-2">
                   Lấy tọa độ từ link Google Maps
@@ -3302,7 +3342,23 @@ const AdminProposalsPage = () => {
 
       {activeTab === "all" && !dupMode && (
         <>
-          {user?.role !== "NPP" && selectedIds.length > 0 && (
+          {user?.role !== "NPP" && (
+            <div className="mb-2">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                aria-pressed={selectionMode}
+                disabled={batchLoading || exportLoading}
+                onClick={() => {
+                  if (selectionMode) setSelectedIds([]);
+                  setSelectionMode(!selectionMode);
+                }}
+              >
+                {selectionMode ? "Thoát chọn" : "Chọn đề xuất"}
+              </button>
+            </div>
+          )}
+          {selectionMode && user?.role !== "NPP" && selectedIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 mb-4 px-3 py-2 bg-base-200 rounded-lg">
               <span className="text-sm font-medium">
                 Đã chọn: {selectedIds.length} đề xuất
@@ -3331,6 +3387,8 @@ const AdminProposalsPage = () => {
           )}
           <DynamicTable
             ref={tableRef}
+            personalTableKey="proposals.general"
+            personalToggleKeys={PERSONAL_PROPOSAL_TOGGLE_KEYS}
             entity="station_proposals"
             viewId={proposalsViewId}
             columnStyleOverrides={PROPOSAL_LEGAL_NAME_COLUMN_STYLES}
@@ -3380,7 +3438,9 @@ const AdminProposalsPage = () => {
               ma_de_xuat: (row, value) => (
                 <ProposalCodeLink id={row.id} code={value} />
               ),
-              owner_name: (row, value) => <ProposalLegalNameCell value={value} />,
+              owner_name: (row, value) => (
+                <ProposalLegalNameCell value={value} />
+              ),
               nguoi_de_xuat: (row, value) => (
                 <ProposalProposerCell row={row} value={value} />
               ),
@@ -3402,11 +3462,14 @@ const AdminProposalsPage = () => {
               ),
             }}
             startIndex={(pagination.page - 1) * pagination.limit}
-            selectedIds={user?.role === "NPP" ? undefined : selectedIds}
+            selectedIds={
+              selectionMode && user?.role !== "NPP" ? selectedIds : undefined
+            }
             onSelectionChange={
-              user?.role === "NPP" ? undefined : setSelectedIds
+              selectionMode && user?.role !== "NPP" ? setSelectedIds : undefined
             }
             onColumnFiltersChange={handleColumnFiltersChange}
+            onColumnFiltersPendingChange={setColumnFiltersPending}
             multiStatusFilter
             cellFooter={(row, colKey) =>
               colKey === "status" ? (

@@ -28,6 +28,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [backOfficeNote, setBackOfficeNote] = useState('');
   const [selectedUser, setSelectedUser] = useState('');
   const [drag, setDrag] = useState(null);
   const [revisionText, setRevisionText] = useState('');
@@ -52,6 +53,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
   useEffect(() => {
     if (!open || !record) return;
     setError('');
+    setBackOfficeNote('');
     setSaving(false);
     setLoading(true);
     setSelectedUser('');
@@ -222,6 +224,10 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
 
   const submit = async () => {
     setError('');
+    if (!backOfficeNote.trim()) {
+      setError('Vui lòng nhập ghi chú của phòng Back Office');
+      return;
+    }
     const allDrafts = { ...drafts, [documentId]: signers };
     if (documents.some((document) => isUnsupportedSigningFile(documentFile(document)) || isDocumentAwaitingConversion(document))) {
       setError('Định dạng .doc không hỗ trợ ký. Vui lòng yêu cầu tải lại PDF hoặc DOCX.');
@@ -234,6 +240,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
     setSaving(true);
     try {
       const legacyPayload = {
+        back_office_note: backOfficeNote.trim(),
         file_id: fileId,
         signers: signers.map((signer) => {
           const normalized = normalizeSignerBox(signer, minBoxHeightRatio);
@@ -250,7 +257,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
           };
         })
       };
-      const payload = documents.length ? { documents: documents.map((document) => ({
+      const payload = documents.length ? { back_office_note: backOfficeNote.trim(), documents: documents.map((document) => ({
         document_id: document.id,
         file_id: documentFile(document)?.id,
         signers: allDrafts[document.id].map((signer) => normalizeSignerBox(signer, getSignerBoxMinHeightRatio(documentFile(document))))
@@ -258,7 +265,7 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
       const res = ensureDocumentResponse(await proposalApprovalService.configureSignature(record.id, payload, token));
       onSaved && onSaved(res?.data);
     } catch (err) {
-      setError(err?.message || 'Không cấu hình được trình ký');
+      setError(`${err?.message || 'Không cấu hình được trình ký'}. Vui lòng tải lại đề xuất để kiểm tra trạng thái trước khi thử lại.`);
     } finally {
       setSaving(false);
     }
@@ -544,6 +551,11 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
         </div>
         </fieldset>
 
+        <label className="form-control">
+          <span className="label-text font-semibold">Ghi chú của phòng Back Office *</span>
+          <textarea className="textarea textarea-bordered" value={backOfficeNote} maxLength={4000}
+            onChange={(event) => setBackOfficeNote(event.target.value)} />
+        </label>
         {loading && <p className="text-sm text-base-content/60 mt-2">Đang tải dữ liệu...</p>}
         {error ? <div className="alert alert-error text-sm py-2 mt-2">{error}</div> : null}
 

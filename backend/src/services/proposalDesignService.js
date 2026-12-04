@@ -321,8 +321,9 @@ exports.getProposalDetail = async ({ user, id } = {}) => {
     ...mapLayoutRow(dynamicUtils.mergeData(rows[0], fieldDefinitions)),
     can_manage: scope.roleKey === LAYOUT_ROLE && MANAGEABLE_STATUSES.includes(rows[0].status)
   };
+  const people = await require('./proposalPeopleService').enrichProposalPeople(proposal, fieldDefinitions, user);
   const progress = await require('./proposalProgressService').getProgress(proposalId);
-  return { proposal, fieldDefinitions, progress };
+  return { proposal: people.proposal, fieldDefinitions, userDetailAccess: people.userDetailAccess, progress };
 };
 
 const loadProposal = async (id) => {

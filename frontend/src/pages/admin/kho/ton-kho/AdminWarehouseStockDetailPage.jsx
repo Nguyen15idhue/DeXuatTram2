@@ -13,7 +13,7 @@ import {
 } from "../../../../components/ui";
 import useDebouncedValue from "../../../../hooks/useDebouncedValue";
 import WarehouseFilterBar from "../../../../components/admin/WarehouseFilterBar";
-import { comparePolesByPower } from "../../../../utils/warehouse";
+import { comparePolesByPower, loadStockSuppliers } from "../../../../utils/warehouse";
 
 const AdminWarehouseStockDetailPage = () => {
   const { token, user } = useAuth();
@@ -46,12 +46,7 @@ const AdminWarehouseStockDetailPage = () => {
       setLoading(true);
       setError("");
       try {
-        const supplierRes = await supplierService.getAll("limit=200", token);
-        if (!supplierRes?.success)
-          throw new Error(
-            supplierRes?.message || "Không tải được danh sách nhà cung cấp",
-          );
-        const suppliers = supplierRes?.data || [];
+        const suppliers = await loadStockSuppliers(supplierService.getAll, token);
         if (!cancelled) setSuppliers(suppliers);
         const collected = [];
         await Promise.all(

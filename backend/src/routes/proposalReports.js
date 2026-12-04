@@ -4,11 +4,12 @@ const router = express.Router();
 const { requireAuth, requireProposalReportManager, requireProposalInfoManager } = require('../middlewares/auth');
 const proposalReportController = require('../controllers/proposalReportController');
 const reportDocuments = require('../controllers/proposalReportDocumentController');
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
 const generatedPdfUpload = multer({
-  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 3 }
+  storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 1, fields: 3 }
 }).single('file');
 const generatedPairUpload = multer({
-  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 2, fields: 1 }
+  storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 2, fields: 1 }
 }).fields([{ name: 'file_NQ', maxCount: 1 }, { name: 'file_LK', maxCount: 1 }]);
 let pendingGeneratedUploads = 0;
 

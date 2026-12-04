@@ -133,7 +133,7 @@ export const groupsGuide = {
             'Bấm vào một file để xem ngay trong trình duyệt: ảnh (kéo phóng to được), video/audio (có nút chơi), PDF, Word/Excel hiển thị tại chỗ; cần lưu về thì bấm Tải.',
           ],
           expected: 'Thấy toàn bộ nội dung đã gửi, biết đang ở trạng thái nào, mở được file không cần tải.',
-          errors: ['Không mở/xem được file: file vượt 10MB hoặc định dạng không được hỗ trợ — kiểm tra lại nguồn file.'],
+          errors: ['Không mở/xem được file: file vượt giới hạn hoặc định dạng không được hỗ trợ — kiểm tra lại nguồn file.'],
           image: '/help/user/g13_xem-chitiet.jpg', route: '/my-proposals', tags: ['chi tiết', 'xem', 'file', 'đính kèm'], related: ['G12', 'G14', 'G11'],
         },
         {
@@ -467,7 +467,7 @@ export const groupsGuide = {
             'Trang "Tệp của bản ghi" trong menu quản trị liệt kê mọi file của một bản ghi: tải từng file hoặc tải tất cả cùng lúc.',
           ],
           expected: 'Tìm được API cần dùng; xem/tải được file đính kèm mà không cần mở từng cái một.',
-          errors: ['Tải lên bị chặn: mỗi file tối đa 10MB; định dạng thực thi/HTML/SVG bị từ chối vì bảo mật — đổi sang PDF/ảnh rồi tải lại.'],
+          errors: ['Tải lên bị chặn: mỗi file tối đa 20MB hoặc theo giới hạn riêng của trường; định dạng thực thi/HTML/SVG bị từ chối vì bảo mật — đổi sang PDF/ảnh rồi tải lại.'],
           image: '/help/admin-config/c12_swagger.jpg', route: '/admin/help', tags: ['swagger', 'file'],
         },
       ],
@@ -509,8 +509,8 @@ export const groupsGuide = {
         },
         {
           id: 'Q07', title: 'Tệp đính kèm không tải lên được?',
-          text: 'Mỗi file tối đa 10MB; chỉ nhận tài liệu/ảnh/pdf thông dụng — file thực thi, HTML, SVG bị chặn vì bảo mật. Nén, đổi sang PDF, hoặc tách nhỏ rồi tải lại.',
-          tags: ['file', '10MB', 'upload'], related: ['G13', 'G38'],
+          text: 'Mỗi file tối đa 20MB hoặc theo giới hạn riêng của trường; chỉ nhận tài liệu/ảnh/pdf thông dụng — file thực thi, HTML, SVG bị chặn vì bảo mật. Nén, đổi sang PDF, hoặc tách nhỏ rồi tải lại.',
+          tags: ['file', '20MB', 'upload'], related: ['G13', 'G38'],
         },
         {
           id: 'Q09', title: 'Chọn "Nhượng quyền + Liên kết" sao form lạ hẳn?',

@@ -190,6 +190,27 @@ router.get('/:id', requireAuth, requireProposalInfoManager, adminProposalControl
 
 /**
  * @swagger
+ * /api/admin/proposals/{id}/charging-station:
+ *   get:
+ *     tags: [Admin - Proposals]
+ *     summary: Hồ sơ ON trạm liên kết với đề xuất
+ *     description: Trả null khi chưa có hồ sơ; yêu cầu quyền xem cả đề xuất và ON trạm.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       200: { description: Hồ sơ ON trạm hoặc null }
+ *       403: { description: Không có quyền xem }
+ *       404: { description: Không tìm thấy đề xuất }
+ */
+router.get('/:id/charging-station', requireAuth, requireProposalInfoManager, adminProposalController.getChargingStation);
+
+/**
+ * @swagger
  * /api/admin/proposals/{id}/completeness:
  *   get:
  *     tags: [Admin - Proposals]

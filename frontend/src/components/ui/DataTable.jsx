@@ -11,6 +11,7 @@ const DataTable = ({
   actions,
   onRowClick,
   className = '',
+  footer,
 }) => {
   const getSortIcon = (key) => {
     if (!sortConfig || sortConfig.key !== key) return <ArrowUpDown size={14} className="opacity-30" />;
@@ -78,6 +79,7 @@ const DataTable = ({
             ))
           )}
         </tbody>
+        {footer && <tfoot>{footer}</tfoot>}
       </table>
     </div>
   );

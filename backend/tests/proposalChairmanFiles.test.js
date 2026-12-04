@@ -23,7 +23,7 @@ test('common collection validates exact count, IDs, duplicates and legacy payloa
   }
 });
 
-test('supported originals, exact 10MB boundary, missing/invalid files and ownership', async t => {
+test('supported originals, exact 20MB boundary, missing/invalid files and ownership', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'chairman-validation-'));
   const records = new Map();
   let readable = true;
@@ -50,7 +50,7 @@ test('supported originals, exact 10MB boundary, missing/invalid files and owners
     pdf.file.size = files.MAX_SIZE;
     await files.validate([5], { id: 1 });
     await fs.truncate(pdf.filePath, files.MAX_SIZE + 1);
-    await assert.rejects(files.validate([5], { id: 1 }), /10MB/);
+    await assert.rejects(files.validate([5], { id: 1 }), /20MB/);
     await fs.writeFile(pdf.filePath, Buffer.from('%PDF'));
     pdf.file.size = 4;
     readable = false;

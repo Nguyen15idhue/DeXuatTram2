@@ -34,12 +34,12 @@ test('recovery APIs reject non-SUPER_ADMIN before database/file access', async (
     }
   }
 });
-test('uploaded PDF validates actual format, pages, encryption, signature marker and exact 10MB boundary', async () => {
+test('uploaded PDF validates actual format, pages, encryption, signature marker and exact 20MB boundary', async () => {
   const pdf = await PDFDocument.create();
   pdf.addPage([595,842]); pdf.addPage([842,595]);
   const bytes = Buffer.from(await pdf.save());
   assert.deepEqual(await service.validatePdf(bytes), [{ width:595,height:842 }, { width:842,height:595 }]);
-  const boundary = Buffer.alloc(10 * 1024 * 1024, 32);
+  const boundary = Buffer.alloc(20 * 1024 * 1024, 32);
   bytes.copy(boundary);
   assert.equal((await service.validatePdf(boundary)).length, 2);
   for (const invalid of [Buffer.alloc(0), Buffer.from('not PDF'), Buffer.from('%PDF-1.7 broken'), Buffer.alloc(boundary.length+1)]) {

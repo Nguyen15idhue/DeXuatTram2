@@ -854,6 +854,7 @@ const FieldManager = () => {
                       <div className="form-group">
                         <label>Max Size (MB)</label>
                         <input type="number" min="1" max="100" value={form.file_config.maxSize} onChange={(e) => updateFileConfig('maxSize', parseInt(e.target.value) || 5)} />
+                        <small>Upload thông thường tối đa 20MB; khách tối đa 5MB.</small>
                       </div>
                       <div className="form-group">
                         <label>

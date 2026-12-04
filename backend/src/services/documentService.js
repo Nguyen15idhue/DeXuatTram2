@@ -37,6 +37,12 @@ exports.clearCache = () => { fieldCache = null; fieldCacheTime = 0; };
 const pad2 = (n) => String(n).padStart(2, '0');
 const formatDateVal = (v, withTime) => {
   if (!v) return '';
+  if (!withTime && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const date = new Date(v);
+    if (!isNaN(date.getTime()) && date.toISOString().slice(0, 10) === v) {
+      return `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}`;
+    }
+  }
   const d = v instanceof Date ? v : new Date(v);
   if (isNaN(d.getTime())) return String(v);
   const s = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;

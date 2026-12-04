@@ -211,3 +211,102 @@ test('proposal tabs search and combine multiple filters before pagination', asyn
   await expect.poll(() => latest('/admin/proposals')?.getAll('province')).toEqual(['Hà Nội', 'Đà Nẵng']);
   expect(errors).toEqual([]);
 });
+
+test('proposal exports use the applied filters for all export formats', async ({ page }) => {
+  const lists = [];
+  const exports = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const fields = [
+    { key: 'owner_name', field_key: 'owner_name', label: 'Tên liên hệ', type: 'text', visible: true, filterable: true },
+    { key: 'status', field_key: 'status', label: 'Trạng thái', type: 'select', visible: true, filterable: true,
+      options: [{ value: 'PENDING', label: 'Mới đề xuất' }, { value: 'GRADING', label: 'Đang đánh giá' }] },
+    { key: 'province', type: 'select', options: [{ value: 'Hà Nội', label: 'Hà Nội' }, { value: 'Đà Nẵng', label: 'Đà Nẵng' }] }
+  ];
+  await page.addInitScript(() => localStorage.setItem('token', 'ui-test-token'));
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes('/admin/excel/export/station_proposals')) {
+      exports.push(url);
+      return route.fulfill({ contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: 'test workbook' });
+    }
+    let data = [];
+    if (path.endsWith('/auth/me')) data = { user: { id: 1, role: 'SUPER_ADMIN', full_name: 'UI Test' } };
+    else if (path.includes('/field-definitions/entity/')) data = fields;
+    else if (path.includes('/dynamic/station_proposals/view/')) data = { fields, allFields: fields };
+    else if (path.endsWith('/admin/excel/views')) data = [
+      { id: 8, name: 'Bộ cột A', usage: 'table' }, { id: 9, name: 'Bộ cột B', usage: 'excel_full' }
+    ];
+    else if (path.endsWith('/views')) data = [{ id: 8, entity: 'station_proposals', usage: 'table', status: 'active' }];
+    else if (path.endsWith('/filter-options')) data = { owners: [], managers: [] };
+    else if (path.endsWith('/admin/proposals/duplicates')) data = {
+      duplicate_proposal_ids: [], duplicate_station_ids: [], pairs: []
+    };
+    else if (path.endsWith('/admin/proposals')) {
+      lists.push(url);
+      if (url.searchParams.get('search') === 'FAIL') {
+        return route.fulfill({ status: 500, json: { success: false, message: 'Không thể tải danh sách' } });
+      }
+      data = [{ id: 77, owner_name: 'Khach', status: 'PENDING', user_id: 1, custom_data: {} }];
+    } else if (path.includes('/countdown') || path.endsWith('/assistant/status')) data = {};
+    return route.fulfill({ json: { success: true, data, pagination: { page: 1, limit: 20, total: 45, totalPages: 3 } } });
+  });
+  await page.goto('/admin/proposals');
+  const exportButton = page.getByRole('button', { name: 'Export', exact: true });
+  await expect(exportButton).toBeEnabled();
+  await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+  const province = page.getByRole('button', { name: 'Tất cả tỉnh/thành', exact: true });
+  await province.click();
+  await province.locator('..').getByText('Hà Nội', { exact: true }).click();
+  await province.locator('..').getByText('Đà Nẵng', { exact: true }).click();
+  await province.click();
+  const search = page.getByPlaceholder('Tìm theo tên, địa chỉ, SĐT, mã đề xuất...');
+  await search.fill('DX-77');
+  await expect(exportButton).toBeDisabled();
+  await expect.poll(() => lists.at(-1)?.searchParams.get('search')).toBe('DX-77');
+  const column = page.getByPlaceholder('Lọc toàn bộ...').first();
+  await column.fill('Khach');
+  await expect(exportButton).toBeDisabled();
+  await expect.poll(() => lists.at(-1)?.searchParams.get('filters')).toBe('{"owner_name":"Khach"}');
+  await expect(exportButton).toBeEnabled();
+
+  const expected = new URLSearchParams(lists.at(-1).search);
+  ['page', 'limit', 'prioritize_workflow'].forEach(key => expected.delete(key));
+  const chooseExport = async (label, check) => {
+    await exportButton.click();
+    const count = exports.length;
+    await page.getByRole('button', { name: label }).click();
+    await expect.poll(() => exports.length).toBeGreaterThan(count);
+    const actual = new URLSearchParams(exports[count].search);
+    check(actual, exports[count].pathname);
+    ['layout', 'viewIds', 'token'].forEach(key => actual.delete(key));
+    expect(actual.toString()).toBe(expected.toString());
+  };
+  await chooseExport(/Theo form/, params => expect(params.get('layout')).toBe('form'));
+  await chooseExport(/Theo mô hình đầu tư/, (_, path) => expect(path).toContain('/by-model'));
+  await chooseExport(/Bộ cột A/, params => expect(params.get('viewIds')).toBe('8'));
+  await chooseExport(/Tất cả bộ cột/, params => expect(params.get('viewIds')).toBe('8,9'));
+
+  await column.fill('Chưa áp dụng');
+  await expect(exportButton).toBeDisabled();
+  await page.getByRole('tab', { name: /Các đề xuất cần thực hiện/ }).click();
+  await page.getByRole('tab', { name: /Tất cả đề xuất/ }).click();
+  await expect(exportButton).toBeEnabled();
+  expect(lists.at(-1).searchParams.has('filters')).toBe(false);
+  await column.fill('Chờ kiểm tra trùng');
+  await page.getByRole('button', { name: 'Check trùng' }).click();
+  await expect(page.getByText('Tìm thấy 0 cặp trùng')).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+  expect(lists.at(-1).searchParams.has('filters')).toBe(false);
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  await expect(column).toBeVisible();
+  await search.fill('FAIL');
+  await expect(exportButton).toBeDisabled();
+  await expect(page.getByText('Không thể tải danh sách')).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  await expect(exportButton).toBeEnabled();
+  expect(lists.at(-1).searchParams.has('search')).toBe(false);
+  expect(errors).toEqual([]);
+});

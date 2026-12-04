@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const UPLOAD_DIR = path.join(__dirname, '../../storage/uploads');
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const { MAX_UPLOAD_BYTES: MAX_FILE_SIZE } = require('../utils/uploadLimits');
 const FETCH_TIMEOUT_MS = 30000;
 
 const MIME_TO_EXT = {
@@ -138,7 +138,7 @@ exports.downloadAndStoreFiles = async (contactFiles, userId, assignment) => {
       const mime = String(res.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
       if (!ALLOWED_MIMES.has(mime)) throw new Error(`Định dạng không hỗ trợ (${mime || 'unknown'})`);
       const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length === 0 || buf.length > MAX_FILE_SIZE) throw new Error('File rỗng hoặc quá 10MB');
+      if (buf.length === 0 || buf.length > MAX_FILE_SIZE) throw new Error('File rỗng hoặc quá 20MB');
       if (!verifyMagic(buf, mime)) throw new Error('File không đúng định dạng');
       const base = String(name).split(/[\\/]/).pop() || 'file';
       const lower = base.toLowerCase();

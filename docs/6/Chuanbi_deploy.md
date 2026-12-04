@@ -227,7 +227,7 @@ server {
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
-    client_max_body_size 10m;
+    client_max_body_size 210m;
 
     # React SPA
     location / {
@@ -328,7 +328,7 @@ Bổ sung các biến: `NODE_ENV`, `JWT_EXPIRES_IN`, `CORS_ORIGINS`, `CAPTCHA_EN
 ## 6. Nginx / TLS / Bảo mật
 
 - Frontend SPA: `try_files $uri $uri/ /index.html`.
-- `client_max_body_size 10m` để upload không bị 413 (khớp limit backend).
+- `client_max_body_size 210m` ở mọi lớp nginx để không chặn upload thông thường 20MB và video hướng dẫn 200MB; giới hạn từng loại vẫn do backend kiểm tra.
 - Chặn/tắt `/api-docs` trên production.
 - Không expose `3000` (backend) và `3306` (MySQL) ra ngoài.
 - Cân nhắc tạo MySQL user riêng chỉ có quyền trên `station_management` thay vì dùng `root`.

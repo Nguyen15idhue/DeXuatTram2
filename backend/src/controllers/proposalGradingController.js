@@ -66,8 +66,12 @@ exports.detail = async (req, res) => {
   try {
     const scope = await scopeFor(req.user);
     const data = await proposalGradingService.getProposalDetail(req.params.id, scope);
-    res.json({ success: true, data });
+    const people = await require('../services/proposalPeopleService').enrichProposalPeople(
+      data.proposal, data.fieldDefinitions, req.user
+    );
+    res.json({ success: true, data: { ...data, ...people } });
   } catch (error) {
+    console.error('Proposal grading detail error:', error);
     res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Lỗi server' });
   }
 };

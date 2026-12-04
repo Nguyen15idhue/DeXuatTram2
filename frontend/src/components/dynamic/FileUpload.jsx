@@ -68,10 +68,11 @@ const FileUpload = ({
         return;
       }
     }
-    const max_size = (fileConfig.maxSize || 10) * 1024 * 1024;
+    const maxSize = Math.min(fileConfig.maxSize || 20, uploadUrl === "/files/guest-upload" ? 5 : 20);
+    const max_size = maxSize * 1024 * 1024;
     for (const f of fileList) {
       if (f.size > max_size) {
-        fail(`File "${f.name}" vượt quá ${fileConfig.maxSize || 10}MB`);
+        fail(`File "${f.name}" vượt quá ${maxSize}MB`);
         return;
       }
     }

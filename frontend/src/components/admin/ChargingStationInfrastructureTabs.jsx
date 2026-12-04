@@ -297,6 +297,7 @@ const ChargingStationInfrastructureTabs = () => {
       </FilterBar>
 
       <ChargingStationTable
+        personalTableKey="on.infrastructure"
         showProposalColumns
         columns={columns}
         data={items}

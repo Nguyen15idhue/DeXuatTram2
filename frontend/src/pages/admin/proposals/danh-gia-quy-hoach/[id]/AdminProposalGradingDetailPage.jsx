@@ -10,6 +10,7 @@ import ProposalLocationMapButton from "../../../../../components/admin/ProposalL
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
+import ProposalPersonValue from "../../components/ProposalPersonValue";
 import Toast from "../../../../../components/Toast";
 import { PROPOSAL_PROCESS_FIELD_KEYS } from "../../../../../utils/proposalProgress";
 import {
@@ -71,7 +72,10 @@ const displayValue = (value) => {
   return String(parsed);
 };
 
-const FieldValue = ({ field, record, value, onViewFile }) => {
+const FieldValue = ({ field, record, value, onViewFile, userDetailAccess }) => {
+  if (field.type === "user" || field.key === "user_id") {
+    return <ProposalPersonValue value={value} fallbackLabel={field.key === "user_id" ? record.user_name : undefined} access={userDetailAccess} />;
+  }
   if (["link_google_map", "link_gg_map"].includes(field.key)) {
     return <ProposalGoogleMapLink proposal={record} value={value} />;
   }
@@ -612,6 +616,7 @@ const AdminProposalGradingDetailPage = () => {
                   record={proposal}
                   value={proposal[field.key]}
                   onViewFile={setFileViewing}
+                  userDetailAccess={detail.userDetailAccess}
                 />
               </div>
             ))}

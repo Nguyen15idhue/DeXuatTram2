@@ -25,7 +25,7 @@ import {
   onDeploymentQuantity,
 } from "../../utils/chargingFulfillment";
 
-const ChargingStationFulfillment = ({ station, stage, onChanged }) => {
+const ChargingStationFulfillment = ({ station, stage, onChanged, readOnly = false }) => {
   const { token, user } = useAuth();
   const [record, setRecord] = useState(station);
   const [fulfillment, setFulfillment] = useState(station.fulfillment || {});
@@ -61,7 +61,7 @@ const ChargingStationFulfillment = ({ station, stage, onChanged }) => {
         );
       }
       setRecord(detail.data);
-      if (canOperateStation(user, detail.data, "back_office")) {
+      if (!readOnly && canOperateStation(user, detail.data, "back_office")) {
         const response = await shippingCarrierService.list(token, true);
         if (!response.success)
           throw new Error(
@@ -89,13 +89,13 @@ const ChargingStationFulfillment = ({ station, stage, onChanged }) => {
     } finally {
       setLoading(false);
     }
-  }, [station.id, token, user]);
+  }, [station.id, token, user, readOnly]);
   useEffect(() => {
     load();
   }, [load]);
-  const canShip = canOperateStation(user, record, "back_office");
+  const canShip = !readOnly && canOperateStation(user, record, "back_office");
   const canSetup =
-    canOperateStation(user, record, "setup") &&
+    !readOnly && canOperateStation(user, record, "setup") &&
     (!record.workflow_override?.completed || isOnStationFullManager(user)) &&
     record.status !== "CANCELLED";
   const showShipping = !stage || stage === "giao-tru";
@@ -340,7 +340,7 @@ const ChargingStationFulfillment = ({ station, stage, onChanged }) => {
       )}
       {showPortions && (
         <>
-          {canOperateStation(user, record, "setup") && (
+          {!readOnly && canOperateStation(user, record, "setup") && (
             <div className="flex flex-wrap gap-2">
               {(!stage || stage === "on-tram") && (
                 <Button

@@ -330,7 +330,7 @@ test('saving signature config rejects users excluded by the updated candidate ru
     ? [user(2, 'Ban Tổng giám đốc', 'Phó Tổng giám đốc')]
     : [{ id: 71, user_id: 7, status: 'PROPOSAL_REPORT_REVIEWING', custom_data: {} }]]);
   await assert.rejects(approval.configureSignature({
-    user: { id: 1, role: 'SUPER_ADMIN' }, id: 71,
+    user: { id: 1, role: 'SUPER_ADMIN' }, id: 71, backOfficeNote: 'Ghi chú kiểm tra',
     documents: [{ document_id: 91, file_id: 11, signers: [{ user_id: 2 }] }]
   }), /Chỉ được chọn người ký thuộc các nhóm được phép/);
 });

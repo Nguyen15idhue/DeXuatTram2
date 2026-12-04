@@ -7,6 +7,7 @@ import useFieldOptions from '../../hooks/useFieldOptions';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import DynamicTable from '../dynamic/DynamicTable';
 import Pagination from '../Pagination';
+import ProposalRevisionHistory from './ProposalRevisionHistory';
 import { FilterBody, FilterToggle } from '../ui/FilterPanel';
 import ProposalAdvancedFilters from './ProposalAdvancedFilters';
 import { appendMultiFilter, hasFilterValue } from '../../utils/proposalMultiFilters';
@@ -38,6 +39,8 @@ const APPROVAL_COLUMNS = [
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 150, sortable: true, filterable: false, visible: true },
+  { key: 'revision_request_count', field_key: 'revision_request_count', label: 'Số lần yêu cầu BCĐX', width: 140, sortable: false, filterable: false, visible: true },
+  { key: 'latest_revision_description', field_key: 'latest_revision_description', label: 'Yêu cầu BCĐX gần nhất', width: 220, sortable: false, filterable: false, visible: true },
   { key: 'task_description', field_key: 'task_description', label: 'Mô tả việc cần làm', width: 200, sortable: false, filterable: false, visible: true }
 ];
 
@@ -68,6 +71,20 @@ const ProposalApprovalTab = ({ tab }) => {
   const [filterOptionsError, setFilterOptionsError] = useState('');
   const debouncedSearch = useDebouncedValue(search, 400);
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [history, setHistory] = useState(null);
+
+  const showHistory = async (row) => {
+    setHistory({ id: row.id, loading: true, requests: [], error: '' });
+    try {
+      const response = await proposalApprovalService.getProposal(row.id, token);
+      if (!response?.success || !Array.isArray(response.data?.revision_requests)) {
+        throw new Error(response?.message || 'Không tải được lịch sử yêu cầu BCĐX');
+      }
+      setHistory(current => current?.id === row.id ? { ...current, loading: false, requests: response.data.revision_requests } : current);
+    } catch (error) {
+      setHistory(current => current?.id === row.id ? { ...current, loading: false, error: error.message } : current);
+    }
+  };
 
   const loadItems = useCallback(async (targetPage = 1, targetSize = pageSize, targetSearch = debouncedSearch) => {
     if (!token) return;
@@ -163,6 +180,9 @@ const ProposalApprovalTab = ({ tab }) => {
         <Eye size={14} />
         Xem và duyệt
       </button>
+      <button type="button" className="btn btn-ghost btn-xs" onClick={() => showHistory(row)}>
+        Lịch sử yêu cầu cập nhật BCĐX
+      </button>
     </div>
   );
 
@@ -204,6 +224,7 @@ const ProposalApprovalTab = ({ tab }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.approval"
             entity="station_proposals"
             density="compact"
             columns={APPROVAL_COLUMNS}
@@ -225,7 +246,7 @@ const ProposalApprovalTab = ({ tab }) => {
           />
         </>
       )}
-
+      <ProposalRevisionHistory open={!!history} onClose={() => setHistory(null)} {...history} />
     </div>
   );
 };

@@ -50,6 +50,7 @@ import ProposalEnteredFields from "../../components/ProposalEnteredFields";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
+import ProposalRevisionHistory from "../../../../../components/admin/ProposalRevisionHistory";
 
 const AdminProposalApprovalDetailPage = () => {
   const { id } = useParams();
@@ -79,6 +80,7 @@ const AdminProposalApprovalDetailPage = () => {
   const [manageError, setManageError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [replaceTarget, setReplaceTarget] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const fileInputRef = useRef(null);
   const configSectionRef = useRef(null);
 
@@ -563,7 +565,7 @@ const AdminProposalApprovalDetailPage = () => {
       {fieldsError ? (
         <div role="alert" className="alert alert-error">{fieldsError}</div>
       ) : (
-        <ProposalEnteredFields record={proposal} fieldDefinitions={fields} onViewFile={setFileViewing} />
+        <ProposalEnteredFields record={proposal} fieldDefinitions={fields} onViewFile={setFileViewing} userDetailAccess={proposal.userDetailAccess} />
       )}
       {(documents.length > 0 || canManageDocuments) && (
         <section className="space-y-2 rounded-lg border p-4" ref={configSectionRef}>
@@ -671,6 +673,13 @@ const AdminProposalApprovalDetailPage = () => {
       )}
 
       <section className="space-y-3 rounded-lg border bg-base-100 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="font-semibold">Yêu cầu cập nhật BCĐX: {proposal.revision_request_count || 0} lần</p>
+            <p className="whitespace-pre-wrap break-words text-sm">{proposal.latest_revision_description || "Chưa có nội dung yêu cầu được ghi nhận."}</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryOpen(true)}>Lịch sử yêu cầu cập nhật BCĐX</button>
+        </div>
         <div className="flex items-center gap-2">
           <FileText size={18} />
           <h2 className="font-semibold">Tờ trình BCĐX</h2>
@@ -792,6 +801,7 @@ const AdminProposalApprovalDetailPage = () => {
           </div>
         )}
       </section>
+      <ProposalRevisionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} requests={proposal.revision_requests || []} />
 
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
         {proposal.permissions?.canConfigure && (

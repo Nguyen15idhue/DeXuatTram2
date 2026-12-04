@@ -25,9 +25,7 @@ import ProposalProgressiveDetails from "../../components/ProposalProgressiveDeta
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalEnteredFields from "../../components/ProposalEnteredFields";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
-import {
-  getProposalStatusLabel,
-} from "../../../../../utils/proposalProgress";
+import { getProposalStatusLabel } from "../../../../../utils/proposalProgress";
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -138,7 +136,7 @@ const AdminProposalReportDetailPage = () => {
                 className="btn btn-outline btn-sm gap-1"
                 onClick={() => setPreviewOpen(true)}
               >
-                <FileText size={14} /> Xem thử mẫu
+                <FileText size={14} /> Tạo BCĐX tự động
               </button>
             )}
             {detail.permissions?.canUpload && canUploadReport(proposal) && (
@@ -265,7 +263,12 @@ const AdminProposalReportDetailPage = () => {
         </div>
       </section>
 
-      <ProposalEnteredFields record={proposal} fieldDefinitions={detail.fieldDefinitions} onViewFile={setFileViewing} />
+      <ProposalEnteredFields
+        record={proposal}
+        fieldDefinitions={detail.fieldDefinitions}
+        userDetailAccess={detail.userDetailAccess}
+        onViewFile={setFileViewing}
+      />
 
       {fileViewing && (
         <FileViewer
@@ -280,14 +283,20 @@ const AdminProposalReportDetailPage = () => {
         onClose={() => setUploadOpen(false)}
         onSaved={handleUploaded}
       />
-      {previewOpen && <ProposalReportPreviewModal record={proposal} onClose={(changed) => {
-        setPreviewOpen(false);
-        if (changed) loadDetail();
-      }} onSaved={async () => {
-        setPreviewOpen(false);
-        setToast('Đã gửi BCĐX sang bước duyệt');
-        await loadDetail();
-      }} />}
+      {previewOpen && (
+        <ProposalReportPreviewModal
+          record={proposal}
+          onClose={(changed) => {
+            setPreviewOpen(false);
+            if (changed) loadDetail();
+          }}
+          onSaved={async () => {
+            setPreviewOpen(false);
+            setToast("Đã gửi BCĐX sang bước duyệt");
+            await loadDetail();
+          }}
+        />
+      )}
       <Toast message={toast} onClose={() => setToast("")} />
     </div>
   );

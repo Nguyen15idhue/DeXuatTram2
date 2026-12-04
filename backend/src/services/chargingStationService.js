@@ -18,6 +18,18 @@ const stationWork = require('./chargingStationWorkService');
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 
+const contractSnapshot = (record, files) => ({
+  contract_status: String(record.contract_status || ''),
+  contract_number: String(record.contract_number || ''),
+  contract_effective_date: String(record.contract_effective_date || ''),
+  contract_expiry_date: String(record.contract_expiry_date || ''),
+  contract_note: String(record.contract_note || ''),
+  expected_on_days: record.expected_on_days == null ? '' : String(record.expected_on_days),
+  contract_file_id: record.contract_file_id == null ? '' : String(record.contract_file_id),
+  file_ids: files.length ? files.map(file => Number(file.file_id ?? file.id))
+    : record.contract_file_id ? [Number(record.contract_file_id)] : []
+});
+
 const STATUS_LABELS = {
   ONBOARDING: 'Đang hoàn thiện thủ tục',
   DELIVERING: 'Đang giao hàng',
@@ -1334,7 +1346,9 @@ const completeContract = async (id, body, user, ctx = {}) => {
     transactionStarted = true;
     const [rows] = await connection.query(
       `SELECT id, proposal_id, ma_tram, status, contract_status, contract_file_id, infra_power_status,
-              infra_site_status, payment_status, contract_number, contract_effective_date, contract_expiry_date, contract_note, expected_on_days
+              infra_site_status, payment_status, contract_number,
+              DATE_FORMAT(contract_effective_date, '%Y-%m-%d') AS contract_effective_date,
+              DATE_FORMAT(contract_expiry_date, '%Y-%m-%d') AS contract_expiry_date, contract_note, expected_on_days
          FROM charging_stations
         WHERE id = ? FOR UPDATE`,
       [stationId]
@@ -1365,9 +1379,26 @@ const completeContract = async (id, body, user, ctx = {}) => {
     }
 
     const [existingFiles] = await connection.query(
-      'SELECT file_id FROM charging_station_contract_files WHERE charging_station_id = ?',
+      'SELECT file_id FROM charging_station_contract_files WHERE charging_station_id = ? ORDER BY sort_order, id',
       [stationId]
     );
+    if (body.expected_contract !== undefined) {
+      const expected = body.expected_contract;
+      const keys = ['contract_status', 'contract_number', 'contract_effective_date',
+        'contract_expiry_date', 'contract_note', 'expected_on_days', 'contract_file_id', 'file_ids'];
+      if (!expected || typeof expected !== 'object' || Array.isArray(expected)
+        || keys.some(key => !Object.hasOwn(expected, key))
+        || !Array.isArray(expected.file_ids)
+        || expected.file_ids.some(id => !Number.isSafeInteger(id) || id < 1)
+        || keys.slice(0, -1).some(key => typeof expected[key] !== 'string')) {
+        throw err('Phiên bản hợp đồng không hợp lệ', 400);
+      }
+      const actual = contractSnapshot(current, existingFiles);
+      const normalized = Object.fromEntries(keys.map(key => [key, expected[key]]));
+      if (JSON.stringify(actual) !== JSON.stringify(normalized)) {
+        throw err('Hợp đồng đã thay đổi; hãy tải lại và kiểm tra trước khi lưu', 409);
+      }
+    }
     const attachedIds = new Set(existingFiles.map(file => Number(file.file_id)));
     if (current.contract_file_id) attachedIds.add(Number(current.contract_file_id));
     const [files] = await connection.query(

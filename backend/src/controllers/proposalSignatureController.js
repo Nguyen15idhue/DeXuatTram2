@@ -65,6 +65,16 @@ exports.detail = async (req, res) => {
   }
 };
 
+exports.setChairmanPrinted = async (req, res) => {
+  try {
+    const data = await proposalSignatureService.setChairmanPrinted({
+      user: req.user, id: req.params.id, printed: req.body?.printed,
+      expectedRoundId: req.body?.expected_round_id, expectedVersion: req.body?.expected_version, ip: req.ip
+    });
+    res.json({ success: true, data });
+  } catch (error) { sendError(res, error); }
+};
+
 exports.downloadAllFiles = async (req, res) => {
   try {
     const result = await proposalSignatureService.downloadAllProposalFiles({
@@ -249,6 +259,16 @@ exports.downloadChairmanFiles = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^\x20-\x7E]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
     res.setHeader('Content-Length', result.bytes.length);
     res.send(result.bytes);
+  } catch (error) { sendError(res, error); }
+};
+
+exports.updateChairmanFiles = async (req, res) => {
+  try {
+    const data = await proposalSignatureService.updateChairmanFiles({
+      user: req.user, id: req.params.id, files: req.body?.files, expectedFiles: req.body?.expected_files,
+      replacements: req.body?.replacements, ip: req.ip
+    });
+    res.json({ success: true, data, message: 'Đã cập nhật file chủ tịch đã ký' });
   } catch (error) { sendError(res, error); }
 };
 

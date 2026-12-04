@@ -29,7 +29,8 @@ const ChargingStationTable = ({
   startIndex = 0,
   actions,
   frozenColumns = 3,
-  showProposalColumns = false
+  showProposalColumns = false,
+  personalTableKey = null
 }) => {
   const allColumns = useMemo(() => {
     if (!showProposalColumns) return columns;
@@ -56,11 +57,13 @@ const ChargingStationTable = ({
     );
   }
 
-  if (!data.length) return <div className="rounded-lg border border-base-300 py-10 text-center text-sm text-base-content/50">{emptyMessage}</div>;
+  if (!data.length && !personalTableKey) return <div className="rounded-lg border border-base-300 py-10 text-center text-sm text-base-content/50">{emptyMessage}</div>;
 
   return (
     <DynamicTable
       entity="charging_stations"
+      personalTableKey={personalTableKey}
+      emptyMessage={emptyMessage}
       columns={tableColumns}
       cellRenderers={cellRenderers}
       data={data}

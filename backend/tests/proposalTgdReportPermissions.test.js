@@ -8,6 +8,8 @@ const dynamic = require('../src/services/dynamicUtils');
 const progress = require('../src/services/proposalProgressService');
 const lifecycle = require('../src/services/proposalLifecycle');
 const requests = require('../src/services/proposalRequestService');
+const review = require('../src/services/proposalReviewService');
+const layouts = require('../src/services/proposalDesignService');
 const tgd = { id: 7, role: 'ADMIN' };
 let proposal;
 let queries;
@@ -81,6 +83,44 @@ test('TGĐ keeps approval rejection, but not configuration or update actions', a
   assert.equal(result.status, 'PROPOSAL_REPORT_UPDATING');
   assert.equal(transitions[0].options.actorId, tgd.id);
   await assert.rejects(approvals.requestUpdate({ user: tgd, id: proposal.id, description: 'Fixture' }), { statusCode: 403 });
+});
+
+test('review, layout, report and approval details resolve people without granting account access', async t => {
+  const fields = [
+    { key: 'nguoi_phu_trach', type: 'user' },
+    { key: 'sales_quan_ly', type: 'user' }
+  ];
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
+  const query = pool.query;
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('SELECT id, full_name, role FROM users WHERE id IN')) {
+      return [[{ id: 8, role: 'SALES', full_name: 'Người phụ trách' },
+        { id: 1, role: 'SUPER_ADMIN', full_name: 'Người quản lý' }]];
+    }
+    return query(sql, params);
+  });
+  proposal.custom_data = { nguoi_phu_trach: '{"id":8}', sales_quan_ly: { id: 1 } };
+  proposal.nguoi_phu_trach = '{"id":8}';
+  proposal.sales_quan_ly = { id: 1 };
+  proposal.status = 'GDTTKD_EVALUATING';
+  const reviewDetail = await review.getReviewDetail(101, tgd);
+  proposal.status = 'DESIGNING';
+  const layoutDetail = await layouts.getProposalDetail({ user: tgd, id: 101 });
+  proposal.status = 'PROPOSAL_REPORT_CREATING';
+  const reportDetail = await reports.getProposalDetail({ user: tgd, id: 101 });
+  proposal.status = 'PROPOSAL_REPORT_REVIEWING';
+  const approvalDetail = await approvals.getProposal({ user: tgd, id: 101 });
+  for (const [record, access] of [
+    [reviewDetail.proposal, reviewDetail.userDetailAccess],
+    [layoutDetail.proposal, layoutDetail.userDetailAccess],
+    [reportDetail.proposal, reportDetail.userDetailAccess],
+    [approvalDetail, approvalDetail.userDetailAccess]
+  ]) {
+    assert.equal(record.nguoi_phu_trach.label, 'Người phụ trách');
+    assert.equal(record.sales_quan_ly.label, 'Người quản lý');
+    assert.equal(access[8], true);
+    assert.equal(access[1], false);
+  }
 });
 
 test('SUPER_ADMIN override and Back Office approval tasks remain; other-step TGĐ owner helper unchanged', async t => {

@@ -500,6 +500,7 @@ const ProposalReviewTab = ({ tab, roleKey, isSuperAdmin = false }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.review"
             entity="station_proposals"
             density="compact"
             columns={REVIEW_COLUMNS}

@@ -617,6 +617,7 @@ const ChargingStationTab = ({ stage }) => {
       </FilterBar>
 
       <ChargingStationTable
+        personalTableKey="on.general"
         showProposalColumns
         columns={columns}
         data={items}

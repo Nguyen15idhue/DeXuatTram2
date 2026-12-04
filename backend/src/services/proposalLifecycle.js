@@ -225,7 +225,8 @@ exports.transition = async (id, to, opts = {}) => {
   const {
     reason, actorId, actorRole, source = 'user', manualOverride = false, ip,
     isSuperAdmin = false, force = false, pauseAction = false, resumeAction = false, directOnStation = false,
-    signatureWithdrawal = false, expectedFromStatus, expectedGrading, legacyEntryReadiness = false, legacyPurpose = 'create'
+    signatureWithdrawal = false, expectedFromStatus, expectedGrading, legacyEntryReadiness = false, legacyPurpose = 'create',
+    signatureConfigurationMutation
   } = opts;
   if (!ALL_STATUSES.includes(to)) {
     throw err('Trạng thái không hợp lệ', 400);
@@ -241,6 +242,10 @@ exports.transition = async (id, to, opts = {}) => {
   }
   const proposal = rows[0];
   const from = proposal.status;
+  if (signatureConfigurationMutation && (from !== 'PROPOSAL_REPORT_REVIEWING' || to !== 'SIGNATURE_PENDING'
+    || typeof signatureConfigurationMutation !== 'function')) {
+    throw err('Không thể cấu hình ký ở trạng thái này', 409);
+  }
   if (expectedFromStatus !== undefined && from !== expectedFromStatus) {
     throw err('Trạng thái đề xuất vừa được thay đổi; hãy tải lại danh sách', 409);
   }
@@ -508,9 +513,10 @@ exports.transition = async (id, to, opts = {}) => {
       ? { supplement: null, transition: null, calendarId: null }
       : await exports.getDeadlineDates(to, pool, { pendingSupplementFallback: false });
     const closeEntryTask = from === 'PENDING' || (from === 'PAUSED' && to === 'CANCELLED');
-    const connection = closeEntryTask ? await pool.getConnection() : null;
+    const connection = closeEntryTask || signatureConfigurationMutation ? await pool.getConnection() : null;
     try {
       if (connection) await connection.beginTransaction();
+      if (signatureConfigurationMutation) await signatureConfigurationMutation(connection);
       [updateResult] = await (connection || pool).query(
         `UPDATE station_proposals
        SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = NOW(), updated_at = NOW(),
@@ -532,10 +538,12 @@ exports.transition = async (id, to, opts = {}) => {
         throw err('Trạng thái đề xuất vừa được thay đổi; hãy tải lại danh sách', 409);
       }
       if (connection) {
-        await connection.query(
-          "UPDATE proposal_requests SET status = ?, resolved_by = ?, resolved_at = NOW() WHERE proposal_id = ? AND request_type = 'ENTRY_APPROVAL' AND status = 'OPEN'",
-          [to === 'GRADING' ? 'DONE' : 'CANCELLED', actorId || null, id]
-        );
+        if (closeEntryTask) {
+          await connection.query(
+            "UPDATE proposal_requests SET status = ?, resolved_by = ?, resolved_at = NOW() WHERE proposal_id = ? AND request_type = 'ENTRY_APPROVAL' AND status = 'OPEN'",
+            [to === 'GRADING' ? 'DONE' : 'CANCELLED', actorId || null, id]
+          );
+        }
         await exports.logActivity({
           proposalId: id, action: 'status_change', fromStatus: from, toStatus: to, reason: auditReason,
           actorId, actorRole, source: forceOverride || isEmergencyReopen ? 'admin_override' : source,

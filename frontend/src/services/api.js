@@ -459,6 +459,9 @@ export const adminProposalService = {
   getById(id, token) {
     return api.getWithAuth(`/admin/proposals/${id}`, token);
   },
+  getChargingStation(id, token) {
+    return api.getWithAuth(`/admin/proposals/${id}/charging-station`, token);
+  },
   updateStatus(id, status, token, reason, force) {
     return runProposalTaskMutation(() => api.putWithAuth(`/admin/proposals/${id}/status`, { status, reason, force: force === true }, token));
   },
@@ -1093,6 +1096,12 @@ export const proposalSignatureService = {
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
   },
+  setChairmanPrinted(id, data, token) {
+    return api.putWithAuth(`/admin/proposal-signatures/${id}/chairman-print`, data, token);
+  },
+  updateChairmanFiles(id, data, token) {
+    return api.putWithAuth(`/admin/proposal-signatures/${id}/chairman-files`, data, token);
+  },
   async downloadAllFiles(id, token) {
     const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/download-all-files`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
@@ -1520,7 +1529,7 @@ export const excelService = {
   },
 
   async exportData(entity, token, filters = {}) {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(filters.proposalQuery || '');
     if (filters.search) params.append('search', filters.search);
     if (Array.isArray(filters.status)) filters.status.forEach((value) => params.append('status', value));
     else if (filters.status) params.append('status', filters.status);
@@ -1541,7 +1550,7 @@ export const excelService = {
   },
 
   async exportDataByModel(entity, token, filters = {}) {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(filters.proposalQuery || '');
     if (filters.search) params.append('search', filters.search);
     if (Array.isArray(filters.status)) filters.status.forEach((value) => params.append('status', value));
     else if (filters.status) params.append('status', filters.status);

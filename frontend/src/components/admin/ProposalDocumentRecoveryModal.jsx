@@ -120,10 +120,10 @@ export default function ProposalDocumentRecoveryModal({ proposalId, document, on
           </select>
         </label>
         {inputMethod === 'PDF_UPLOAD' && <div className="border rounded p-3 space-y-2">
-          <p className="text-sm">Hãy xuất PDF từ đúng DOCX của tài liệu này. PDF phải chưa được chèn chữ ký; hệ thống sẽ chèn lại các chữ ký đã lưu. Một file PDF, tối đa 10MB, không có mật khẩu.</p>
+          <p className="text-sm">Hãy xuất PDF từ đúng DOCX của tài liệu này. PDF phải chưa được chèn chữ ký; hệ thống sẽ chèn lại các chữ ký đã lưu. Một file PDF, tối đa 20MB, không có mật khẩu.</p>
           <FileUpload value={uploadedPdf} onChange={value => {
             setUploadedPdf(Array.isArray(value) ? value[0] || null : value); setUnsignedPdf(false); setChecked(false);
-          }} accept="application/pdf" multiple={false} fileConfig={{ maxSize: 10 }} validateFile={validateUploadedPdf}
+          }} accept="application/pdf" multiple={false} fileConfig={{ maxSize: 20 }} validateFile={validateUploadedPdf}
             disabled={busy || ['PENDING','PROCESSING'].includes(row?.status)}
             onUploadingChange={value => setUploads(current => ({ ...current, sourcePdf: value }))} />
           <label className="flex gap-2 text-sm items-center">
@@ -193,7 +193,7 @@ export default function ProposalDocumentRecoveryModal({ proposalId, document, on
                 }}>Đặt lại vị trí gốc</button>
                 {image && ['MISSING','REPLACEMENT'].includes(image.source) && <>
                   <FileUpload value={replacements[signer.id]?.file || null} disabled={!editable} multiple={false} accept="image/png,image/jpeg,image/webp,image/gif"
-                    fileConfig={{ maxSize: 10 }} onUploadingChange={value => setUploads(current => ({ ...current, [signer.id]: value }))} onChange={value => {
+                    fileConfig={{ maxSize: 20 }} onUploadingChange={value => setUploads(current => ({ ...current, [signer.id]: value }))} onChange={value => {
                       setReplacements(current => ({ ...current, [signer.id]: { ...current[signer.id], file: Array.isArray(value) ? value[0] : value } }));
                       setDirty(true); setChecked(false);
                     }} />

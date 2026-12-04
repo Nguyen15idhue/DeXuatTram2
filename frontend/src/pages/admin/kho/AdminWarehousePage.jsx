@@ -25,7 +25,10 @@ import FileUpload from "../../../components/dynamic/FileUpload";
 import WarehouseFilterBar from "../../../components/admin/WarehouseFilterBar";
 import PageHeader from "../../../components/ui/PageHeader";
 import useDebouncedValue from "../../../hooks/useDebouncedValue";
-import { comparePolesByPower } from "../../../utils/warehouse";
+import {
+  comparePolesByPower,
+  loadStockSuppliers,
+} from "../../../utils/warehouse";
 
 const TABS = [
   { key: "stock", label: "Tồn kho" },
@@ -84,7 +87,7 @@ const AdminWarehousePage = () => {
 
   if (!isBackOffice) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 pb-8">
         <PageHeader
           title="Quản lý kho"
           subtitle="Danh mục trụ sạc, nhập kho, xuất kho và tồn kho"
@@ -796,6 +799,7 @@ const StockTab = ({ token, onToast }) => {
   const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [suppliers, setSuppliers] = useState([]);
   const [filters, setFilters] = useState({ search: "", supplier_id: "" });
   const debouncedSearch = useDebouncedValue(filters.search, 400);
@@ -804,13 +808,12 @@ const StockTab = ({ token, onToast }) => {
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setLoadError("");
       try {
-        const supplierRes = await supplierService.getAll("limit=200", token);
-        if (!supplierRes?.success)
-          throw new Error(
-            supplierRes?.message || "Không tải được danh sách nhà cung cấp",
-          );
-        const suppliers = supplierRes?.data || [];
+        const suppliers = await loadStockSuppliers(
+          supplierService.getAll,
+          token,
+        );
         if (!cancelled) setSuppliers(suppliers);
         const rows = [];
         await Promise.all(
@@ -873,6 +876,7 @@ const StockTab = ({ token, onToast }) => {
       } catch (error) {
         if (!cancelled) {
           setGroups([]);
+          setLoadError(error?.message || "Không tải được tồn kho");
           onToast(error?.message || "Không tải được tồn kho", "error");
         }
       } finally {
@@ -907,7 +911,7 @@ const StockTab = ({ token, onToast }) => {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 mb-4">
       <WarehouseFilterBar
         filters={filters}
         onChange={setFilters}
@@ -925,6 +929,15 @@ const StockTab = ({ token, onToast }) => {
         loading={loading}
         emptyMessage="Chưa có tồn kho nào"
         startIndex={0}
+        footer={
+          !loadError && (
+            <tr className="bg-base-200 font-semibold">
+              <th colSpan={3}>Tổng số trụ tồn kho</th>
+              <td>{groups.reduce((total, group) => total + group.total, 0)}</td>
+              <td />
+            </tr>
+          )
+        }
         actions={(row) => (
           <Button
             variant="outline"
@@ -1273,7 +1286,7 @@ const ImportsTab = ({ token, onToast }) => {
               }
               multiple
               accept="image/*,application/pdf"
-              fileConfig={{ maxSize: 10 }}
+              fileConfig={{ maxSize: 20 }}
             />
           </div>
           <div className="flex justify-end gap-2">

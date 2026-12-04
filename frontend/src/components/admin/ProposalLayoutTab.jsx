@@ -352,6 +352,7 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
       ) : (
         <>
           <DynamicTable
+            personalTableKey="proposals.layout"
             entity="station_proposals"
             density="compact"
             columns={LAYOUT_COLUMNS}

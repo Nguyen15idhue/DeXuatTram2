@@ -5,7 +5,7 @@ const pool = require('../utils/db');
 const fileService = require('./fileService');
 
 const MAX_FILES = 20;
-const MAX_SIZE = 10 * 1024 * 1024;
+const { MAX_UPLOAD_BYTES: MAX_SIZE } = require('../utils/uploadLimits');
 const TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf',
@@ -37,7 +37,11 @@ const list = async (proposalId, executor = pool) => {
     `SELECT f.id,f.original_name,f.mime_type,f.size,cf.order_index,cf.uploaded_by,cf.created_at
      FROM proposal_chairman_files cf JOIN files f ON f.id=cf.file_id
      WHERE cf.proposal_id=? ORDER BY cf.order_index,cf.id`, [proposalId]);
-  return rows;
+  if (rows.length) return rows;
+  const [legacy] = await executor.query(
+    `SELECT f.id,f.original_name,f.mime_type,f.size,0 AS order_index,f.uploaded_by,f.created_at
+       FROM station_proposals p JOIN files f ON f.id=p.signed_file_id WHERE p.id=?`, [proposalId]);
+  return legacy;
 };
 
 const validate = async (ids, user, ip) => {
@@ -55,7 +59,7 @@ const validate = async (ids, user, ip) => {
     }
     const stat = await fs.stat(filePath);
     if (stat.size < 1 || stat.size > MAX_SIZE || Number(file.size) > MAX_SIZE) {
-      throw err(`File "${file.original_name}" phải có dung lượng từ 1 byte đến 10MB`);
+      throw err(`File "${file.original_name}" phải có dung lượng từ 1 byte đến 20MB`);
     }
     if (!await access.canAccessFile(file, { user, ip })) {
       throw err(`Không có quyền sử dụng file "${file.original_name}"`, 403);

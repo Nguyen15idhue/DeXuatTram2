@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { CalendarDays, ChevronDown, X } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import ChargingStationStepHistory from './ChargingStationStepHistory';
 import { api, chargingStationService } from '../../services/api';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { canOperateStation, isOnStationFullManager } from '../../utils/chargingFulfillment';
-import { calculateContractExpiry, calculateExpectedOnDate, getContractTermYears } from '../../utils/contractDates';
+import { calculateContractExpiry, calculateExpectedOnDate, getContractTermYears, parseContractDateInput, formatContractDateInput } from '../../utils/contractDates';
 import ChargingStationNeedBadge from './ChargingStationNeedBadge';
 import ChargingStationTable from './ChargingStationTable';
 import ChargingStationExportButton from './ChargingStationExportButton';
@@ -22,7 +22,7 @@ import {
 import { Badge, Button, Dialog, FilterBar, Input, Pagination, Toast } from '../ui';
 
 const PAGE_SIZE = 20;
-const FILE_MAX_SIZE = 10 * 1024 * 1024;
+const FILE_MAX_SIZE = 20 * 1024 * 1024;
 const CONTRACT_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -40,6 +40,19 @@ const formatDateTime = (value) => {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('vi-VN');
 };
 
+const contractSnapshot = (row) => ({
+  contract_status: String(row.contract_status || ''),
+  contract_number: String(row.contract_number || ''),
+  contract_effective_date: String(row.contract_effective_date || ''),
+  contract_expiry_date: String(row.contract_expiry_date || ''),
+  contract_note: String(row.contract_note || ''),
+  expected_on_days: row.expected_on_days == null ? '' : String(row.expected_on_days),
+  contract_file_id: row.contract_file_id == null ? '' : String(row.contract_file_id),
+  file_ids: row.contract_files?.length
+    ? row.contract_files.map(file => Number(file.id || file.file_id))
+    : row.contract_file_id ? [Number(row.contract_file_id)] : []
+});
+
 const ChargingStationContractTabs = () => {
   const { token, user } = useAuth();
   const location = useLocation();
@@ -55,9 +68,11 @@ const ChargingStationContractTabs = () => {
   const [busyId, setBusyId] = useState(null);
   const [uploadStation, setUploadStation] = useState(null);
   const [contractFiles, setContractFiles] = useState([]);
-  const [uploadedContractIds, setUploadedContractIds] = useState([]);
   const [contractNumber, setContractNumber] = useState('');
-  const [contractEffectiveDate, setContractEffectiveDate] = useState('');
+  const [contractDateDraft, setContractDateDraft] = useState('');
+  const [calendarFallback, setCalendarFallback] = useState(false);
+  const calendarRef = useRef(null);
+  const nextFileKey = useRef(0);
   const [contractTermYears, setContractTermYears] = useState('');
   const [expectedOnDays, setExpectedOnDays] = useState('90');
   const [contractNote, setContractNote] = useState('');
@@ -69,6 +84,7 @@ const ChargingStationContractTabs = () => {
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState({ message: '', type: 'success' });
 
+  const contractEffectiveDate = parseContractDateInput(contractDateDraft);
   const preserveLegacyExpiry = !contractTermYears && uploadStation?.contract_effective_date
     && uploadStation.contract_expiry_date > uploadStation.contract_effective_date
     && contractEffectiveDate === uploadStation.contract_effective_date
@@ -112,12 +128,16 @@ const ChargingStationContractTabs = () => {
   }, [load]);
 
   const openContract = row => {
-    setContractFiles([]);
-    setUploadedContractIds((row.contract_files || []).map(file => file.id || file.file_id));
-    if (!row.contract_files?.length && row.contract_file_id) setUploadedContractIds([row.contract_file_id]);
+    const saved = row.contract_files?.length ? row.contract_files : row.contract_file_id
+      ? [{ id: row.contract_file_id, original_name: row.contract_file_name }] : [];
+    setContractFiles(saved.map(file => ({
+      key: ++nextFileKey.current, id: Number(file.id || file.file_id),
+      name: file.original_name || `File #${file.id || file.file_id}`
+    })));
     setContractStatus(row.contract_status || 'NOT');
     setContractNumber(row.contract_number || '');
-    setContractEffectiveDate(row.contract_effective_date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }));
+    setContractDateDraft(formatContractDateInput(row.contract_effective_date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })));
+    setCalendarFallback(false);
     setContractTermYears(getContractTermYears(row.contract_effective_date, row.contract_expiry_date));
     setExpectedOnDays(String(row.expected_on_days ?? 90));
     setContractNote(row.contract_note || '');
@@ -237,7 +257,7 @@ const ChargingStationContractTabs = () => {
       finally { saving.current = false; setUploading(false); }
       return;
     }
-    if (!contractFiles.length && !uploadedContractIds.length) {
+    if (!contractFiles.length) {
       setModalError('Vui lòng chọn file hợp đồng');
       return;
     }
@@ -245,12 +265,16 @@ const ChargingStationContractTabs = () => {
       setModalError('Vui lòng nhập số hợp đồng');
       return;
     }
-    if (contractFiles.some(file => !CONTRACT_MIME_TYPES.includes(file.type))) {
+    if (contractFiles.some(entry => entry.file && !CONTRACT_MIME_TYPES.includes(entry.file.type))) {
       setModalError('File hợp đồng phải có định dạng PDF hoặc DOCX');
       return;
     }
-    if (contractFiles.some(file => file.size > FILE_MAX_SIZE)) {
-      setModalError('File hợp đồng không được vượt quá 10 MB');
+    if (contractFiles.some(entry => entry.file && entry.file.size > FILE_MAX_SIZE)) {
+      setModalError('File hợp đồng không được vượt quá 20 MB');
+      return;
+    }
+    if (!contractEffectiveDate) {
+      setModalError('Ngày hiệu lực hợp đồng không hợp lệ. Vui lòng nhập dd/mm/yyyy.');
       return;
     }
     if (!contractExpiryDate) {
@@ -265,10 +289,10 @@ const ChargingStationContractTabs = () => {
     saving.current = true;
     setUploading(true);
     try {
-      const fileIds = [...uploadedContractIds];
-      const newFiles = contractFiles.length ? contractFiles : [];
-      for (let index = fileIds.length; index < newFiles.length; index++) {
-        const file = contractFiles[index];
+      const entries = contractFiles.map(entry => ({ ...entry }));
+      for (const entry of entries) {
+        if (entry.id) continue;
+        const file = entry.file;
         const data = new FormData();
         data.append('file', file);
         data.append('originalName', file.name);
@@ -276,22 +300,29 @@ const ChargingStationContractTabs = () => {
         if (!uploaded?.success || !uploaded.data?.id) {
           throw new Error(uploaded?.message || `Tải file ${file.name} thất bại`);
         }
-        fileIds.push(uploaded.data.id);
-        setUploadedContractIds([...fileIds]);
+        entry.id = Number(uploaded.data.id);
+        setContractFiles(current => current.map(item => item.key === entry.key ? { ...item, id: entry.id } : item));
       }
-      const completed = await chargingStationService.completeContract(uploadStation.id, {
-        file_ids: fileIds,
-        contract_number: contractNumber.trim(),
-        contract_effective_date: contractEffectiveDate,
-        contract_expiry_date: contractExpiryDate,
-        expected_on_days: Number(expectedOnDays),
-        contract_note: contractNote.trim(),
-        expected_status: uploadStation.contract_status
-      }, token);
-      if (!completed?.success) throw new Error(completed?.message || 'Không thể hoàn tất hợp đồng');
+      let completed;
+      try {
+        completed = await chargingStationService.completeContract(uploadStation.id, {
+          file_ids: entries.map(entry => entry.id),
+          contract_number: contractNumber.trim(),
+          contract_effective_date: contractEffectiveDate,
+          contract_expiry_date: contractExpiryDate,
+          expected_on_days: Number(expectedOnDays),
+          contract_note: contractNote.trim(),
+          expected_status: uploadStation.contract_status,
+          expected_contract: contractSnapshot(uploadStation)
+        }, token);
+      } catch {
+        throw new Error('Không nhận được kết quả lưu hợp đồng. Hãy tải lại trang và kiểm tra trước khi thử lại.');
+      }
+      if (!completed?.success) {
+        throw new Error(`${completed?.message || 'Không thể hoàn tất hợp đồng'}. Hãy tải lại trang và kiểm tra trước khi thử lại.`);
+      }
       setUploadStation(null);
       setContractFiles([]);
-      setUploadedContractIds([]);
       setToast({ message: completed.message || 'Đã tải hợp đồng và hoàn tất thủ tục', type: 'success' });
       await load(page);
     } catch (error) {
@@ -299,6 +330,18 @@ const ChargingStationContractTabs = () => {
     } finally {
       saving.current = false;
       setUploading(false);
+    }
+  };
+
+  const openCalendar = () => {
+    if (typeof calendarRef.current?.showPicker !== 'function') {
+      setCalendarFallback(true);
+      return;
+    }
+    try {
+      calendarRef.current.showPicker();
+    } catch {
+      setCalendarFallback(true);
     }
   };
 
@@ -359,6 +402,7 @@ const ChargingStationContractTabs = () => {
       </FilterBar>
 
       <ChargingStationTable
+        personalTableKey="on.contract"
         showProposalColumns
         columns={columns}
         data={items}
@@ -400,7 +444,7 @@ const ChargingStationContractTabs = () => {
           </label>
           {contractStatus === 'DONE' && <>
           <p className="text-sm text-base-content/70">
-            Chọn một hoặc nhiều file PDF/DOCX (tối đa 10 MB mỗi file). Xác nhận sẽ lưu thông tin và chuyển hợp đồng sang Đã ký.
+            Thêm một hoặc nhiều file PDF/DOCX (tối đa 20 MB mỗi file). File đã lưu được giữ trừ khi bạn xóa khỏi danh sách.
           </p>
           <label htmlFor="contract-files" className="block text-sm font-medium">File hợp đồng <span className="text-error">*</span></label>
           <input
@@ -411,16 +455,44 @@ const ChargingStationContractTabs = () => {
             className="file-input file-input-bordered w-full"
             disabled={uploading}
             onChange={(event) => {
-              setContractFiles(Array.from(event.target.files || []));
-              setUploadedContractIds([]);
+              const added = Array.from(event.target.files || []).map(file => ({
+                key: ++nextFileKey.current, name: file.name, file
+              }));
+              setContractFiles(current => [...current, ...added]);
+              event.target.value = '';
             }}
           />
-          {contractFiles.length > 0 && <ul className="list-disc pl-5 text-sm">{contractFiles.map((file, index) => <li key={index} className="break-all">{file.name}</li>)}</ul>}
-          {!contractFiles.length && uploadedContractIds.length > 0 && <p className="text-sm">Giữ {uploadedContractIds.length} file hợp đồng đã lưu. Có thể chọn file mới để thay thế.</p>}
+          {contractFiles.length > 0 && <ul className="space-y-1 text-sm">{contractFiles.map(entry => (
+            <li key={entry.key} className="flex items-center gap-2">
+              <span className="break-all flex-1">{entry.name}</span>
+              <button type="button" className="btn btn-ghost btn-xs" disabled={uploading}
+                aria-label={`Bỏ file ${entry.name}`} onClick={() => setContractFiles(current => current.filter(item => item.key !== entry.key))}>
+                <X size={14} />
+              </button>
+            </li>
+          ))}</ul>}
           <Input label="Số hợp đồng" aria-label="Số hợp đồng" required maxLength={255}
             value={contractNumber} disabled={uploading} onChange={event => setContractNumber(event.target.value)} />
-          <Input label="Ngày hiệu lực hợp đồng" aria-label="Ngày hiệu lực hợp đồng" type="date" required
-            value={contractEffectiveDate} disabled={uploading} onChange={event => setContractEffectiveDate(event.target.value)} />
+          <div className="form-control w-full">
+            <label htmlFor="contract-effective-date" className="label">
+              <span className="label-text font-medium">Ngày hiệu lực hợp đồng <span className="text-error">*</span></span>
+            </label>
+            <div className="relative flex flex-wrap gap-2">
+              <input id="contract-effective-date" aria-label="Ngày hiệu lực hợp đồng" type="text"
+                placeholder="dd/mm/yyyy" maxLength={10} required
+                aria-invalid={!!contractDateDraft && !contractEffectiveDate}
+                className={`input input-bordered min-w-0 flex-1 ${contractDateDraft && !contractEffectiveDate ? 'input-error' : ''}`}
+                value={contractDateDraft} disabled={uploading} onChange={event => setContractDateDraft(event.target.value)} />
+              {!calendarFallback && <button type="button" className="btn btn-outline" disabled={uploading}
+                aria-label="Chọn ngày hiệu lực hợp đồng" onClick={openCalendar}><CalendarDays size={18} /></button>}
+              <input ref={calendarRef} type="date" aria-label="Lịch chọn ngày hiệu lực hợp đồng"
+                aria-hidden={!calendarFallback} value={contractEffectiveDate} disabled={uploading} tabIndex={calendarFallback ? 0 : -1}
+                className={calendarFallback ? 'input input-bordered' : ''}
+                style={calendarFallback ? undefined : { position: 'absolute', right: 0, top: 0, width: 1, height: 1, opacity: 0 }}
+                onChange={event => setContractDateDraft(formatContractDateInput(event.target.value))} />
+            </div>
+            {contractDateDraft && !contractEffectiveDate && <span className="text-error text-sm">Nhập ngày hợp lệ theo dd/mm/yyyy.</span>}
+          </div>
           <Input label="Thời hạn hợp đồng (năm)" aria-label="Thời hạn hợp đồng (năm)" inputMode="numeric" required={!preserveLegacyExpiry}
             value={contractTermYears} disabled={uploading} onChange={event => setContractTermYears(event.target.value)}
             helperText={preserveLegacyExpiry
@@ -443,7 +515,7 @@ const ChargingStationContractTabs = () => {
             <Button variant="ghost" disabled={uploading} onClick={() => setUploadStation(null)}>
               Hủy
             </Button>
-            <Button variant="primary" loading={uploading} disabled={uploading || (contractStatus === 'DONE' && !contractFiles.length && !uploadedContractIds.length)} onClick={completeContract}>
+            <Button variant="primary" loading={uploading} disabled={uploading || (contractStatus === 'DONE' && !contractFiles.length)} onClick={completeContract}>
               Lưu
             </Button>
           </div>

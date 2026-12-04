@@ -12,23 +12,7 @@ const SPECIALIST_STATUSES = new Set([
   'PROPOSAL_REPORT_REVIEWING', 'PROPOSAL_REPORT_UPDATING', 'SIGNATURE_PENDING'
 ]);
 
-const scopeFor = async (req) => {
-  if (!['SALES', 'CTV', 'NPP'].includes(req.user.role)) return { role: req.user.role };
-  if (req.user.role === 'SALES' || req.user.role === 'NPP') {
-    const branchIds = await adminProposalService.getBranchUserIds(req.user.id);
-    const reviewProfile = req.user.role === 'SALES'
-      ? await proposalReviewService.resolveReviewer(req.user)
-      : null;
-    return {
-      role: req.user.role,
-      branchIds,
-      userId: req.user.id,
-      isTgdOwnerManager: reviewProfile?.roleKey === proposalReviewService.REVIEW_ROLE.TGD
-    };
-  }
-  // CTV: only see their own proposals (where they are the creator)
-  return { role: 'CTV', userId: req.user.id };
-};
+const scopeFor = (req) => adminProposalService.resolveListScope(req.user);
 
 const isAssignee = (proposal, userId) => {
   if (!proposal || !userId) return false;
@@ -89,18 +73,10 @@ exports.duplicates = async (req, res) => {
 
 exports.getAll = async (req, res) => {
   try {
-    const { status, statuses, signed_approval_only, search, page = 1, limit = 10, uu_tien, filters, province, region, department, owner_user_id, manager_user_id, model, date_from, date_to, date_field, lead_link } = req.query;
+    const { page = 1, limit = 10 } = req.query;
     const scope = await scopeFor(req);
-    const statusList = String(statuses || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => proposalLifecycle.ALL_STATUSES.includes(s));
-    const result = await adminProposalService.getAllProposals(status, search, parseInt(page), parseInt(limit), scope, uu_tien, filters, {
-      province, region, department, ownerUserId: owner_user_id, managerUserId: manager_user_id, model, dateFrom: date_from, dateTo: date_to, dateField: date_field, leadLink: lead_link,
-      statuses: statusList,
-      prioritizeWorkflow: req.query.prioritize_workflow === '1',
-      signedApprovalOnly: signed_approval_only === '1'
-    });
+    const { status, search, uuTien, columnFilters, extra } = adminProposalService.parseListQuery(req.query);
+    const result = await adminProposalService.getAllProposals(status, search, parseInt(page), parseInt(limit), scope, uuTien, columnFilters, extra);
     const approvalUsers = result.proposals.some((proposal) => proposal.status === 'PENDING' && ['CTV', 'NPP'].includes(proposal.owner_role))
       ? await require('../services/proposalEntryApproval').loadUsers()
       : [];
@@ -130,6 +106,25 @@ exports.getById = async (req, res) => {
   } catch (error) {
     console.error('Admin get proposal error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
+  }
+};
+
+exports.getChargingStation = async (req, res) => {
+  try {
+    const proposal = await proposalAccessService.loadAccessRow(req.params.id);
+    if (!proposal) return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
+    if (!await proposalAccessService.canViewProposal(req.user, proposal)) {
+      return res.status(403).json({ success: false, message: 'Không có quyền xem đề xuất này' });
+    }
+    const [rows] = await require('../utils/db').query(
+      'SELECT id FROM charging_stations WHERE proposal_id = ?', [req.params.id]
+    );
+    if (!rows.length) return res.json({ success: true, data: null });
+    const data = await require('../services/chargingStationService').getChargingStationDetail(rows[0].id, req.user);
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Get proposal ON station error:', error);
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Không tải được thông tin ON trạm' });
   }
 };
 

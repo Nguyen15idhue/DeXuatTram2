@@ -86,7 +86,7 @@ const normalizeFileEntries = (value) => {
   return [];
 };
 
-const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, expandTable = false, showFullText = false }) => {
+const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, expandTable = false, showFullText = false, formatTableValue }) => {
   const numberedStatuses = useNumberedProposalStatuses();
   const [showFilePopup, setShowFilePopup] = useState(false);
   const [showAvatarPopup, setShowAvatarPopup] = useState(false);
@@ -349,6 +349,8 @@ const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, e
           return <span style={FULL_TEXT_STYLE}>{row[col.key]}</span>;
         }
         const v = computeCell(col, row);
+        const override = formatTableValue?.(col, v);
+        if (override !== undefined) return override;
         return typeof v === 'number'
           ? formatNumber(v, { format: col.display_format || 'plain', decimalPlaces: col.decimal_places, unit: col.unit })
           : v;
@@ -389,7 +391,7 @@ const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, e
                   return (
                     <td key={col.key} style={{ padding: '6px 8px', border: '1px solid #e2e8f0', background: '#f1f5f9', fontWeight: 700, color: '#1e40af' }}>
                       {cfg.label && <span style={{ fontSize: 11, color: '#6b7280', marginRight: 4 }}>{cfg.label}:</span>}
-                      {formatFooterValue(footerVal, col)}
+                      {formatTableValue?.(col, footerVal) ?? formatFooterValue(footerVal, col)}
                     </td>
                   );
                 })}

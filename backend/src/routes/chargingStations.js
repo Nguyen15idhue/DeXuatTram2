@@ -516,6 +516,19 @@ router.post('/:id/contract/start', requireChargingStationViewer, chargingStation
  *             required: [file_ids, contract_effective_date, contract_expiry_date]
  *             properties:
  *               expected_status: { type: string, enum: [NOT, DOING, DONE] }
+ *               expected_contract:
+ *                 type: object
+ *                 description: Snapshot hợp đồng và danh sách file lúc mở; nếu khác dữ liệu hiện tại, trả 409.
+ *                 required: [contract_status, contract_number, contract_effective_date, contract_expiry_date, contract_note, expected_on_days, contract_file_id, file_ids]
+ *                 properties:
+ *                   contract_status: { type: string }
+ *                   contract_number: { type: string }
+ *                   contract_effective_date: { type: string }
+ *                   contract_expiry_date: { type: string }
+ *                   contract_note: { type: string }
+ *                   expected_on_days: { type: string }
+ *                   contract_file_id: { type: string }
+ *                   file_ids: { type: array, items: { type: integer } }
  *               file_ids:
  *                 type: array
  *                 minItems: 1
@@ -545,6 +558,8 @@ router.post('/:id/contract/start', requireChargingStationViewer, chargingStation
  *         description: Trạng thái hoặc file không hợp lệ
  *       403:
  *         description: Không thuộc Back Office
+ *       409:
+ *         description: Hợp đồng đã thay đổi sau khi mở.
  */
 router.post('/:id/contract/complete', requireChargingStationViewer, chargingStationController.completeContract);
 
