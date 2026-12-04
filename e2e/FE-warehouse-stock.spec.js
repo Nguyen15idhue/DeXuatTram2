@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 
-const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false, readError = false } = {}) => {
+const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false, readError = false, supplierPages = false, supplierPageError = false } = {}) => {
   const errors = [];
   const writes = [];
   const suppliers = [{ id: 1, name: 'Supplier A' }, { id: 2, name: 'Supplier B' }];
@@ -17,12 +17,20 @@ const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false
   page.on('pageerror', cause => errors.push(cause.message));
   await page.addInitScript(() => localStorage.setItem('token', 'warehouse-ui-fixture'));
   await page.route('**/api/**', async route => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     let data = [];
     if (path === '/api/auth/me') {
       data = { user: { id: 1, role, full_name: 'Warehouse Tester', department: 'Back Office', custom_data: { department: 'Back Office' } } };
     } else if (path === '/api/admin/suppliers') {
-      data = suppliers;
+      const currentPage = Number(url.searchParams.get('page') || 1);
+      if (supplierPageError && currentPage === 2) {
+        return route.fulfill({ status: 500, json: { success: false, message: 'Không tải được trang nhà cung cấp' } });
+      }
+      data = supplierPages ? [suppliers[currentPage - 1]] : suppliers;
+      return route.fulfill({ json: { success: true, data, pagination: {
+        page: currentPage, limit: 200, total: suppliers.length, totalPages: supplierPages ? 2 : 1
+      } } });
     } else if (/\/suppliers\/\d+\/poles$/.test(path)) {
       const id = Number(path.split('/').at(-2));
       if (readError && id === 2) {
@@ -83,6 +91,32 @@ test('stock groups sort by numeric power and a detail link handles decimal power
   await expect(page.getByRole('heading', { name: 'Chi tiết tồn kho: AC 7kW' })).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText('Model 7');
+  expect(errors).toEqual([]);
+});
+
+test('stock total sums all filtered groups and loads every supplier page', async ({ page }) => {
+  const { errors } = await setup(page, { supplierPages: true });
+  await page.goto('/admin/kho?tab=stock');
+  const total = page.locator('tfoot tr').filter({ hasText: 'Tổng số trụ tồn kho' });
+  await expect(total).toContainText('20');
+  await page.getByPlaceholder('Tìm kiếm và lọc tồn kho').fill('22');
+  await expect(total).toContainText('12');
+  await page.getByPlaceholder('Tìm kiếm và lọc tồn kho').fill('không tìm thấy');
+  await expect(total.locator('td').first()).toHaveText('0');
+  await page.getByPlaceholder('Tìm kiếm và lọc tồn kho').fill('');
+  await page.getByRole('button', { name: 'Bộ lọc' }).click();
+  await page.getByRole('combobox').selectOption('2');
+  await expect(total.locator('td').first()).toHaveText('4');
+  await page.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await expect(page.getByText('Tổng tồn:', { exact: false })).toHaveText('Tổng tồn: 4');
+  expect(errors).toEqual([]);
+});
+
+test('stock total is hidden when a supplier page cannot be loaded', async ({ page }) => {
+  const { errors } = await setup(page, { supplierPages: true, supplierPageError: true });
+  await page.goto('/admin/kho?tab=stock');
+  await expect(page.getByText('Không tải được trang nhà cung cấp')).toBeVisible();
+  await expect(page.locator('tfoot')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
