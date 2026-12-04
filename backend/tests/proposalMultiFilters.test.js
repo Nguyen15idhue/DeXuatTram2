@@ -76,6 +76,82 @@ test('multi-value filters preserve punctuation and parameterize values', () => {
   assert.deepEqual(values([]), []);
 });
 
+test('proposal export formats consume filtered rows and preserve workbook shapes', async t => {
+  const express = require('express');
+  const ExcelJS = require('exceljs');
+  const excel = require('../src/services/excelService');
+  const owner = { key: 'owner_name', label: 'Tên liên hệ', type: 'text', source_type: 'fixed' };
+  const rows = [
+    { id: 1, owner_name: 'Khách A', custom_data: '{"mo_hinh_dau_tu":"NQ"}' },
+    { id: 2, owner_name: 'Khách B', custom_data: '{"mo_hinh_dau_tu":"LK"}' }
+  ];
+  const queries = [];
+  let personalScope;
+  t.mock.method(proposals, 'getAllForExport', async (query, user) => {
+    queries.push({ query: { ...query }, user });
+    return [rows];
+  });
+  t.mock.method(pool, 'query', async (sql, params = []) => {
+    if (sql.includes('FROM views WHERE')) return [[{ id: params[0] || 8, name: `View ${params[0] || 8}`, usage: 'excel_basic', include_rest: 0 }]];
+    if (sql.includes('FROM view_fields vf')) return [[owner]];
+    if (sql.includes('SELECT id, entity, name, purpose, status FROM forms')) return [[{ id: 1, entity: 'station_proposals' }]];
+    if (sql.includes('SELECT layout_config FROM forms')) return [[{ layout_config: '{}' }]];
+    if (sql.includes('FROM form_fields ff')) return [[{ fkey: owner.key, label: owner.label, type: owner.type, source_type: owner.source_type, config: null }]];
+    if (sql.includes("FROM field_definitions WHERE entity = 'station_proposals'")) return [[owner]];
+    if (sql.startsWith('SELECT p.* FROM station_proposals p')) {
+      personalScope = { sql, params };
+      return [[rows[0]]];
+    }
+    throw new Error(`Unexpected SQL in export test: ${sql}`);
+  });
+  const app = express();
+  app.use((req, res, next) => { req.user = { id: 10, role: 'SALES' }; next(); });
+  app.get('/export', excel.exportProposals);
+  app.get('/model', excel.exportProposalsByModel);
+  app.get('/my', (req, res) => {
+    req.query.entity = 'station_proposals';
+    req.query.scopeUserId = req.user.id;
+    return excel.exportDynamic(req, res);
+  });
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const readWorkbook = async path => {
+      const response = await fetch(`${base}${path}`);
+      assert.equal(response.status, 200);
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+      return workbook;
+    };
+    const view = await readWorkbook('/export?status=PENDING&province=H%C3%A0+N%E1%BB%99i&viewIds=8');
+    assert.deepEqual(view.worksheets.map(sheet => sheet.name), ['station_proposals']);
+    assert.equal(view.worksheets[0].getCell('B2').value, 'Khách A');
+    assert.equal(view.worksheets[0].getCell('B3').value, 'Khách B');
+    const multi = await readWorkbook('/export?status=PENDING&viewIds=8,9');
+    assert.deepEqual(multi.worksheets.map(sheet => sheet.name), ['View 8', 'View 9']);
+    assert.equal(multi.worksheets[1].getCell('B3').value, 'Khách B');
+    const form = await readWorkbook('/export?status=PENDING&layout=form');
+    assert.equal(form.worksheets[0].getCell('B4').value, 'Khách A');
+    const model = await readWorkbook('/model?status=PENDING');
+    assert.deepEqual(model.worksheets.map(sheet => sheet.name), [
+      'HDSD', 'Mô hình NQ', 'Mô hình TDT', 'Mô hình LK', 'Mô hình NQ_LK', 'Chưa rõ mô hình'
+    ]);
+    assert.equal(model.getWorksheet('Mô hình NQ').getCell('B2').value, 'Khách A');
+    assert.equal(model.getWorksheet('Mô hình LK').getCell('B2').value, 'Khách B');
+    assert.ok(queries.every(({ query, user }) => query.status === 'PENDING' && user.id === 10));
+    assert.equal(queries[0].query.province, 'Hà Nội');
+    const my = await readWorkbook('/my?scopeUserId=12&viewIds=8');
+    assert.equal(my.worksheets[0].getCell('B2').value, 'Khách A');
+    assert.match(personalScope.sql, /p\.user_id = \?/);
+    assert.equal(personalScope.params[0], 10);
+    assert.equal(queries.length, 4);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test('proposal filters apply unions within each field and preserve scope before pagination', {
   skip: process.env.RUN_PROPOSAL_FILTER_INTEGRATION_TESTS !== '1', timeout: 90000
 }, async t => {
@@ -147,6 +223,13 @@ test('proposal filters apply unions within each field and preserve scope before 
         const idsQuery = sql.replace('SELECT p.*', 'SELECT p.id');
         return [run(`USE \`${database}\`; ${mysql.format(idsQuery, params)};`).map(row => ({ id: row.total }))];
       }
+      if (sql.startsWith('SELECT p.id, p.latitude')) {
+        const from = sql.indexOf('FROM station_proposals p');
+        const idsQuery = `SELECT p.id ${sql.slice(from)}`
+          .replace('LEFT JOIN users manager ON manager.id = u.parent_id', '')
+          .replace('LEFT JOIN leads l ON l.journey_id = p.journey_id', '');
+        return [run(`USE \`${database}\`; ${mysql.format(idsQuery, params)};`).map(row => ({ id: row.total }))];
+      }
       return [[]];
     });
     const filterOptions = await requests.getFilterOptions({ all: true });
@@ -195,10 +278,52 @@ test('proposal filters apply unions within each field and preserve scope before 
 
     run(`USE \`${database}\`;
       INSERT INTO station_proposals VALUES
-        (5,12,'PENDING','{"vung_mien":"Nam","nguoi_phu_trach":{"id":11}}',NULL,NULL,'2026-01-05','2026-01-05'),
+        (5,12,'PENDING','{"vung_mien":"Nam","nguoi_phu_trach":{"id":10}}',NULL,NULL,'2026-01-05','2026-01-05'),
         (6,NULL,'PENDING','{"vung_mien":"Nam","sales_quan_ly":{"id":10}}',NULL,NULL,'2026-01-06','2026-01-06'),
         (7,NULL,'PENDING','{"vung_mien":"Bac"}',NULL,NULL,'2026-01-07','2026-01-07');
+      ALTER TABLE station_proposals
+        ADD owner_name VARCHAR(80), ADD owner_phone VARCHAR(20), ADD address VARCHAR(80),
+        ADD tracking_code VARCHAR(80), ADD ma_de_xuat_gen VARCHAR(80);
+      UPDATE station_proposals SET owner_name = 'Khach', address = 'Ha Noi',
+        owner_phone = CONCAT('090000000', id), ma_de_xuat_gen = CONCAT('DX-', id),
+        tracking_code = CONCAT('TRACK-', id);
     `);
+    t.mock.method(proposals, 'getBranchUserIds', async () => [10, 11]);
+    const review = require('../src/services/proposalReviewService');
+    t.mock.method(review, 'resolveReviewer', async user => ({ roleKey: user.isTgd ? review.REVIEW_ROLE.TGD : 'GDTTKD' }));
+    const admin = { id: 99, role: 'SUPER_ADMIN' };
+    const sales = { id: 10, role: 'SALES' };
+    const assertListMatchesExport = async (query, user, expected) => {
+      const scopeForUser = await proposals.resolveListScope(user);
+      const parsed = proposals.parseListQuery(query);
+      const ids = [];
+      for (let page = 1; ; page++) {
+        const result = await proposals.getAllProposals(parsed.status, parsed.search, page, 1, scopeForUser,
+          parsed.uuTien, parsed.columnFilters, parsed.extra);
+        ids.push(...result.proposals.map(row => row.id));
+        if (page >= result.pagination.totalPages) break;
+      }
+      const [rows] = await proposals.getAllForExport(query, user);
+      assert.deepEqual(rows.map(row => row.id).sort((a, b) => a - b), expected);
+      assert.deepEqual(ids.sort((a, b) => a - b), expected);
+    };
+    await assertListMatchesExport({
+      status: ['PENDING', 'GRADING'], statuses: 'PENDING,GRADING',
+      uu_tien: ['1', '2'], province: ['Hà Nội', 'Đà Nẵng'],
+      department: ['Phòng A, B', 'Phòng C'], region: ['Bac', 'Nam'],
+      owner_user_id: ['10', '11'], lead_link: ['yes', 'no'],
+      date_field: 'updated_at', date_from: '2026-01-01', date_to: '2026-01-02',
+      filters: JSON.stringify({ owner_name: 'Khach' })
+    }, sales, [1, 2]);
+    await assertListMatchesExport({ status: ['PENDING', 'GRADING'], statuses: 'GRADING' }, sales, [2]);
+    await assertListMatchesExport({ search: 'DX-6' }, sales, [6]);
+    await assertListMatchesExport({ search: '0900000005' }, sales, [5]);
+    await assertListMatchesExport({ status: 'PENDING', scopeUserId: '12', scopeBranchUserIds: '12' }, sales, [1, 5, 6]);
+    await assertListMatchesExport({ search: 'TRACK-7' }, admin, [7]);
+    await assertListMatchesExport({ status: 'PENDING' }, { ...sales, isTgd: true }, [1, 3, 5, 6, 7]);
+    await assertListMatchesExport({ lead_link: 'yes' }, admin, [1, 3, 4]);
+    await assertListMatchesExport({ lead_link: 'no', date_from: '2026-01-05' }, sales, [5, 6]);
+
     const organizational = await require('../src/services/proposalReviewScope').build(
       { id: 10, department: 'Phòng A, B', region: null },
       [

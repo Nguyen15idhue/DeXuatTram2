@@ -1520,7 +1520,7 @@ export const excelService = {
   },
 
   async exportData(entity, token, filters = {}) {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(filters.proposalQuery || '');
     if (filters.search) params.append('search', filters.search);
     if (Array.isArray(filters.status)) filters.status.forEach((value) => params.append('status', value));
     else if (filters.status) params.append('status', filters.status);
@@ -1541,7 +1541,7 @@ export const excelService = {
   },
 
   async exportDataByModel(entity, token, filters = {}) {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(filters.proposalQuery || '');
     if (filters.search) params.append('search', filters.search);
     if (Array.isArray(filters.status)) filters.status.forEach((value) => params.append('status', value));
     else if (filters.status) params.append('status', filters.status);

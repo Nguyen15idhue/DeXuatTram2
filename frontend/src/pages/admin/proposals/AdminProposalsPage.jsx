@@ -59,7 +59,7 @@ import useMediaQuery from "../../../hooks/useMediaQuery";
 import { FilterToggle, FilterBody } from "../../../components/ui/FilterPanel";
 import SearchableMultiSelect from "../../../components/ui/SearchableMultiSelect";
 import {
-  appendMultiFilter,
+  buildProposalListFilters,
   hasFilterValue,
 } from "../../../utils/proposalMultiFilters";
 import { PRIORITY_OPTIONS } from "../../../utils/mapStatuses";
@@ -196,8 +196,11 @@ const AdminProposalsPage = () => {
   const [departmentOptions, setDepartmentOptions] = useState([]);
   const [ownerOptions, setOwnerOptions] = useState([]);
   const [columnFilters, setColumnFilters] = useState({});
+  const [columnFiltersPending, setColumnFiltersPending] = useState(false);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 400);
+  const [appliedProposalQuery, setAppliedProposalQuery] = useState(null);
+  const proposalLoadSequence = useRef(0);
   const [error, setError] = useState("");
   const [toast, setToast] = useState({ message: "", type: "success" });
   const [proposalSheetSyncStatus, setProposalSheetSyncStatus] = useState(null);
@@ -256,6 +259,13 @@ const AdminProposalsPage = () => {
     setSelectionMode(false);
     setSelectedIds([]);
   }, [activeTab, dupMode, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (activeTab !== "all" || dupMode) {
+      setColumnFilters((current) => Object.keys(current).length ? {} : current);
+      setColumnFiltersPending(false);
+    }
+  }, [activeTab, dupMode]);
 
   const handleExportReports = async (ids) => {
     const list = (ids || []).filter((x) => Number.isInteger(Number(x)));
@@ -518,115 +528,55 @@ const AdminProposalsPage = () => {
     };
   }, [token]);
 
+  const getProposalFilterQuery = useCallback((overrides = {}) => buildProposalListFilters({
+    filter, filterUuTien, search: debouncedSearch, filterProvince, filterRegion,
+    filterDepartment, filterOwner, filterLeadLink, dateFrom, dateTo, dateField,
+    columnFilters, ...overrides,
+  }).toString(), [
+    filter, filterUuTien, debouncedSearch, filterProvince, filterRegion,
+    filterDepartment, filterOwner, filterLeadLink, dateFrom, dateTo, dateField,
+    columnFilters,
+  ]);
+  const currentProposalQuery = getProposalFilterQuery();
+  const canExportProposals = !loading && appliedProposalQuery !== null
+    && appliedProposalQuery === currentProposalQuery
+    && search === debouncedSearch && !columnFiltersPending;
+
   const loadProposals = useCallback(
     async (page = 1, overrides = {}) => {
+      const sequence = ++proposalLoadSequence.current;
+      const query = getProposalFilterQuery(overrides);
       try {
         setLoading(true);
-        const params = new URLSearchParams({
-          page,
-          limit: pageSize,
-          prioritize_workflow: "1",
-        });
-        const f = overrides.filter !== undefined ? overrides.filter : filter;
-        const ut =
-          overrides.filterUuTien !== undefined
-            ? overrides.filterUuTien
-            : filterUuTien;
-        const s =
-          overrides.search !== undefined ? overrides.search : debouncedSearch;
-        const pr =
-          overrides.filterProvince !== undefined
-            ? overrides.filterProvince
-            : filterProvince;
-        const rg =
-          overrides.filterRegion !== undefined
-            ? overrides.filterRegion
-            : filterRegion;
-        const dp =
-          overrides.filterDepartment !== undefined
-            ? overrides.filterDepartment
-            : filterDepartment;
-        const ow =
-          overrides.filterOwner !== undefined
-            ? overrides.filterOwner
-            : filterOwner;
-        const ll =
-          overrides.filterLeadLink !== undefined
-            ? overrides.filterLeadLink
-            : filterLeadLink;
-        const df =
-          overrides.dateFrom !== undefined ? overrides.dateFrom : dateFrom;
-        const dt = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
-        const dfield =
-          overrides.dateField !== undefined ? overrides.dateField : dateField;
-        const cf =
-          overrides.columnFilters !== undefined
-            ? overrides.columnFilters
-            : columnFilters;
-        appendMultiFilter(params, "status", f);
-        if (hasFilterValue(cf?.status))
-          params.append(
-            "statuses",
-            Array.isArray(cf.status) ? cf.status.join(",") : cf.status,
-          );
-        appendMultiFilter(params, "uu_tien", ut);
-        if (s) params.append("search", s);
-        appendMultiFilter(params, "province", pr);
-        appendMultiFilter(params, "region", rg);
-        appendMultiFilter(params, "department", dp);
-        appendMultiFilter(params, "owner_user_id", ow);
-        appendMultiFilter(params, "lead_link", ll);
-        if (df || dt) {
-          params.append("date_field", dfield);
-          if (df) params.append("date_from", df);
-          if (dt) params.append("date_to", dt);
-        }
-        if (cf && Object.keys(cf).some((k) => String(cf[k] ?? "").trim())) {
-          const active = Object.fromEntries(
-            Object.entries(cf).filter(
-              ([key, v]) => key !== "status" && String(v ?? "").trim(),
-            ),
-          );
-          if (Object.keys(active).length)
-            params.append("filters", JSON.stringify(active));
-        }
+        const params = new URLSearchParams(query);
+        params.set("page", page);
+        params.set("limit", pageSize);
+        params.set("prioritize_workflow", "1");
         const res = await adminProposalService.getAllWithParams(
           params.toString(),
           token,
         );
-        if (res.success) {
-          setProposals(res.data);
-          setPagination(
-            res.pagination || {
-              page: 1,
-              limit: pageSize,
-              total: 0,
-              totalPages: 1,
-            },
-          );
-        }
-      } catch {
-        setError("Lỗi tải danh sách đề xuất");
+        if (sequence !== proposalLoadSequence.current) return;
+        if (!res?.success) throw new Error(res?.message || "Lỗi tải danh sách đề xuất");
+        setProposals(res.data);
+        setAppliedProposalQuery(query);
+        setPagination(
+          res.pagination || {
+            page: 1,
+            limit: pageSize,
+            total: 0,
+            totalPages: 1,
+          },
+        );
+      } catch (err) {
+        if (sequence !== proposalLoadSequence.current) return;
+        setAppliedProposalQuery(null);
+        setError(err.message || "Lỗi tải danh sách đề xuất");
       } finally {
-        setLoading(false);
+        if (sequence === proposalLoadSequence.current) setLoading(false);
       }
     },
-    [
-      filter,
-      filterUuTien,
-      filterProvince,
-      filterRegion,
-      filterDepartment,
-      filterOwner,
-      filterLeadLink,
-      dateFrom,
-      dateTo,
-      dateField,
-      debouncedSearch,
-      columnFilters,
-      token,
-      pageSize,
-    ],
+    [getProposalFilterQuery, token, pageSize],
   );
 
   const loadProposalSheetSyncStatus = useCallback(async () => {
@@ -1069,42 +1019,42 @@ const AdminProposalsPage = () => {
 
   const handleExportProposals = async (viewIds) => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportData("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
         viewIds: viewIds || undefined,
       });
       setToast({ message: "Export proposals thành công", type: "success" });
-    } catch {
-      setError("Lỗi export proposals");
+    } catch (err) {
+      setError(err.message || "Lỗi export proposals");
     }
   };
 
   const handleExportProposalsByForm = async () => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportData("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
         layout: "form",
       });
       setToast({ message: "Export theo form thành công", type: "success" });
-    } catch {
-      setError("Lỗi export theo form");
+    } catch (err) {
+      setError(err.message || "Lỗi export theo form");
     }
   };
 
   const handleExportProposalsByModel = async () => {
     setExportMenuOpen(false);
+    if (!canExportProposals) return;
     try {
       await excelService.exportDataByModel("station_proposals", token, {
-        search,
-        status: filter,
+        proposalQuery: appliedProposalQuery,
       });
       setToast({ message: "Export theo mô hình thành công", type: "success" });
-    } catch {
-      setError("Lỗi export theo mô hình");
+    } catch (err) {
+      setError(err.message || "Lỗi export theo mô hình");
     }
   };
 
@@ -2032,6 +1982,8 @@ const AdminProposalsPage = () => {
                 <button
                   ref={exportBtnRef}
                   className="btn btn-ghost btn-sm gap-1"
+                  disabled={!canExportProposals}
+                  title={!canExportProposals ? "Chờ danh sách áp dụng bộ lọc trước khi xuất" : undefined}
                   onClick={() => {
                     if (!exportMenuOpen) placeBelow(exportBtnRef, setExportTop);
                     setExportMenuOpen((v) => !v);
@@ -2056,7 +2008,7 @@ const AdminProposalsPage = () => {
                         Chọn bộ cột để export
                       </li>
                       <li>
-                        <button onClick={handleExportProposalsByForm}>
+                        <button disabled={!canExportProposals} onClick={handleExportProposalsByForm}>
                           <span className="badge badge-xs badge-accent">
                             Form
                           </span>
@@ -2066,6 +2018,7 @@ const AdminProposalsPage = () => {
                       <li>
                         <button
                           onClick={handleExportProposalsByModel}
+                          disabled={!canExportProposals}
                           title="File nhiều sheet: HDSD + 4 sheet NQ/TDT/LK/NQ_LK lọc đúng mô hình + Chưa rõ mô hình"
                           className="items-start text-left"
                         >
@@ -2081,6 +2034,7 @@ const AdminProposalsPage = () => {
                         <li key={v.id}>
                           <button
                             onClick={() => handleExportProposals([v.id])}
+                            disabled={!canExportProposals}
                             title={v.name}
                             className="items-start text-left"
                           >
@@ -2101,6 +2055,7 @@ const AdminProposalsPage = () => {
                             onClick={() =>
                               handleExportProposals(excelViews.map((v) => v.id))
                             }
+                            disabled={!canExportProposals}
                           >
                             <span className="badge badge-xs badge-ghost">
                               {excelViews.length} sheet
@@ -3514,6 +3469,7 @@ const AdminProposalsPage = () => {
               selectionMode && user?.role !== "NPP" ? setSelectedIds : undefined
             }
             onColumnFiltersChange={handleColumnFiltersChange}
+            onColumnFiltersPendingChange={setColumnFiltersPending}
             multiStatusFilter
             cellFooter={(row, colKey) =>
               colKey === "status" ? (

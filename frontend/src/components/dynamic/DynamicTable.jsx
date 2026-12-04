@@ -17,7 +17,7 @@ const colWidthStyle = (col) => {
   return { width: w, minWidth: w };
 };
 
-const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, columnLabelOverrides = null, columnStyleOverrides = null, additionalColumns = [], columnsAfter = null, hiddenColumnKeys = [], hiddenColumnLabels = [], density = 'normal', data, onRowClick, actions, showActions = true, actionAfterKey = null, leadingAction = null, leadingActionTitle = 'Cập nhật thông tin', frozenColumns = null, startIndex = 0, rowDepth = null, selectedIds, onSelectionChange, onColumnFiltersChange, onStatusFilterChange, multiStatusFilter = false, cellFooter = null, cellRenderers = null, getCellStyle = null, getRowStyle = null, columnWidths = null, onColumnWidthsChange = null, personalTableKey = null, personalToggleKeys = [], personalColumnKeys = {}, emptyMessage = 'Không có dữ liệu' }, ref) => {
+const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, columnLabelOverrides = null, columnStyleOverrides = null, additionalColumns = [], columnsAfter = null, hiddenColumnKeys = [], hiddenColumnLabels = [], density = 'normal', data, onRowClick, actions, showActions = true, actionAfterKey = null, leadingAction = null, leadingActionTitle = 'Cập nhật thông tin', frozenColumns = null, startIndex = 0, rowDepth = null, selectedIds, onSelectionChange, onColumnFiltersChange, onColumnFiltersPendingChange, onStatusFilterChange, multiStatusFilter = false, cellFooter = null, cellRenderers = null, getCellStyle = null, getRowStyle = null, columnWidths = null, onColumnWidthsChange = null, personalTableKey = null, personalToggleKeys = [], personalColumnKeys = {}, emptyMessage = 'Không có dữ liệu' }, ref) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const personal = usePersonalTablePreferences(user?.id, personalTableKey);
@@ -52,6 +52,8 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
   const serverMode = typeof onColumnFiltersChange === 'function';
   const onColumnFiltersChangeRef = useRef(onColumnFiltersChange);
   onColumnFiltersChangeRef.current = onColumnFiltersChange;
+  const onColumnFiltersPendingRef = useRef(onColumnFiltersPendingChange);
+  onColumnFiltersPendingRef.current = onColumnFiltersPendingChange;
   const lastPushedRef = useRef('{}');
   const statusFilterRef = useRef(onStatusFilterChange);
   statusFilterRef.current = onStatusFilterChange;
@@ -63,6 +65,7 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
       setFilters({});
       setSortConfig({ key: null, direction: null });
       lastPushedRef.current = '{}';
+      onColumnFiltersPendingRef.current?.(false);
       if (onColumnFiltersChangeRef.current) onColumnFiltersChangeRef.current({});
       if (statusFilterRef.current) statusFilterRef.current([]);
     }
@@ -72,9 +75,11 @@ const DynamicTable = forwardRef(({ entity, viewId, columns: columnsProp = null, 
     if (!serverMode) return undefined;
     const t = setTimeout(() => {
       const sig = JSON.stringify(filters);
-      if (sig === lastPushedRef.current) return;
-      lastPushedRef.current = sig;
-      if (onColumnFiltersChangeRef.current) onColumnFiltersChangeRef.current(filters);
+      if (sig !== lastPushedRef.current) {
+        lastPushedRef.current = sig;
+        if (onColumnFiltersChangeRef.current) onColumnFiltersChangeRef.current(filters);
+      }
+      onColumnFiltersPendingRef.current?.(false);
     }, SERVER_FILTER_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [filters, serverMode]);
@@ -293,6 +298,7 @@ const toDisplayValue = (val) => {
   };
 
   const handleFilterChange = (fieldKey, value) => {
+    if (serverMode) onColumnFiltersPendingRef.current?.(true);
     setFilters(prev => ({ ...prev, [fieldKey]: value }));
   };
 

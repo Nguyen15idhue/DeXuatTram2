@@ -75,7 +75,7 @@ router.get('/export/stations', requireAuth, requireAdmin, adminLimiter, excelLim
  *   get:
  *     tags: [Admin - Excel]
  *     summary: Xuất danh sách đề xuất ra file Excel (dynamic columns)
- *     description: Admin/Super xuất tất cả; Sales xuất nhánh mình (scope role tự động).
+ *     description: Xuất mọi trang theo bộ lọc danh sách đề xuất và phạm vi xem hiện tại của Admin/Super/Sales. Tham số nhiều giá trị được lặp lại; bộ lọc cột status dùng statuses phân tách bằng dấu phẩy và filters là JSON các bộ lọc cột còn lại. Hỗ trợ uu_tien, province, region, department, owner_user_id, lead_link, date_field, date_from, date_to.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -83,7 +83,7 @@ router.get('/export/stations', requireAuth, requireAdmin, adminLimiter, excelLim
  *         name: search
  *         schema:
  *           type: string
- *         description: Lọc theo tên, địa chỉ, người tạo (bỏ trống = tất cả)
+ *         description: Lọc theo tên, địa chỉ, người tạo, mã đề xuất, mã tra cứu hoặc SĐT như danh sách.
   *       - in: query
   *         name: status
   *         schema:
@@ -185,7 +185,7 @@ router.get('/export/leads', requireAuth, requireLeadManager, adminLimiter, excel
  *   get:
  *     tags: [Admin - Excel]
  *     summary: Xuất đề xuất theo mô hình đầu tư (dynamic columns)
- *     description: Admin/Super xuất tất cả; Sales xuất nhánh mình (scope role tự động). File gồm sheet HDSD + 4 sheet NQ/TDT/LK/NQ_LK (chỉ đề xuất đúng mô hình, cột theo sheet template) + sheet Chưa rõ mô hình.
+ *     description: Áp dụng cùng bộ lọc và phạm vi như danh sách đề xuất, xuất mọi trang. File gồm sheet HDSD + 4 sheet NQ/TDT/LK/NQ_LK (chỉ đề xuất đúng mô hình, cột theo sheet template) + sheet Chưa rõ mô hình. Hỗ trợ các tham số lọc giống endpoint export station_proposals.
  *     security:
  *       - bearerAuth: []
  *     parameters:

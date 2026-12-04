@@ -14,25 +14,55 @@ exports.getBranchUserIds = async (salesId) => {
   return adminUserService.getBranchIds(salesId);
 };
 
-exports.getAllProposals = async (status, search, page, limit, scope = {}, uuTien, columnFilters, extra = {}) => {
-  const offset = (page - 1) * limit;
+exports.resolveListScope = async (user) => {
+  if (!['SALES', 'CTV', 'NPP'].includes(user.role)) return { role: user.role };
+  if (user.role === 'CTV') return { role: 'CTV', userId: user.id };
+  const branchIds = await exports.getBranchUserIds(user.id);
+  const review = user.role === 'SALES' ? require('./proposalReviewService') : null;
+  const profile = review ? await review.resolveReviewer(user) : null;
+  return {
+    role: user.role,
+    branchIds,
+    userId: user.id,
+    isTgdOwnerManager: Boolean(review && profile?.roleKey === review.REVIEW_ROLE.TGD)
+  };
+};
+
+exports.parseListQuery = (query) => {
+  const { status, statuses, signed_approval_only, search, uu_tien, filters, province, region,
+    department, owner_user_id, manager_user_id, model, date_from, date_to, date_field, lead_link } = query;
+  const allowedStatuses = require('./proposalLifecycle').ALL_STATUSES;
+  const statusList = String(statuses || '').split(',').map(s => s.trim()).filter(s => allowedStatuses.includes(s));
+  return {
+    status, search, uuTien: uu_tien, columnFilters: filters,
+    extra: {
+      province, region, department, ownerUserId: owner_user_id, managerUserId: manager_user_id,
+      model, dateFrom: date_from, dateTo: date_to, dateField: date_field, leadLink: lead_link,
+      statuses: statusList, prioritizeWorkflow: query.prioritize_workflow === '1',
+      signedApprovalOnly: signed_approval_only === '1'
+    }
+  };
+};
+
+exports.buildListWhere = async (status, search, scope = {}, uuTien, columnFilters, extra = {}) => {
   const where = [];
   const params = [];
 
   if (scope.role === 'SALES' && scope.branchIds && !scope.isTgdOwnerManager) {
     if (scope.branchIds.length === 0 && !scope.userId) {
-      return { proposals: [], pagination: { page, limit, total: 0, totalPages: 0 } };
+      where.push('1 = 0');
+    } else {
+      const ors = [];
+      if (scope.branchIds.length > 0) {
+        ors.push(`p.user_id IN (${scope.branchIds.map(() => '?').join(',')})`);
+        params.push(...scope.branchIds);
+      }
+      if (scope.userId) {
+        ors.push(`(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.id')) AS UNSIGNED) = ? OR CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED) = ?)`);
+        params.push(Number(scope.userId), Number(scope.userId));
+      }
+      where.push('(' + ors.join(' OR ') + ')');
     }
-    const ors = [];
-    if (scope.branchIds.length > 0) {
-      ors.push(`p.user_id IN (${scope.branchIds.map(() => '?').join(',')})`);
-      params.push(...scope.branchIds);
-    }
-    if (scope.userId) {
-      ors.push(`(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.id')) AS UNSIGNED) = ? OR CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED) = ?)`);
-      params.push(Number(scope.userId), Number(scope.userId));
-    }
-    where.push('(' + ors.join(' OR ') + ')');
   }
 
   if (scope.role === 'NPP' && scope.branchIds) {
@@ -108,7 +138,19 @@ exports.getAllProposals = async (status, search, page, limit, scope = {}, uuTien
   if (extra.dateFrom) { where.push(`${dateField} >= ?`); params.push(`${String(extra.dateFrom).slice(0, 10)} 00:00:00`); }
   if (extra.dateTo) { where.push(`${dateField} <= ?`); params.push(`${String(extra.dateTo).slice(0, 10)} 23:59:59`); }
 
-  const whereClause = where.length > 0 ? 'WHERE ' + where.join(' AND ') : '';
+  return { whereClause: where.length > 0 ? 'WHERE ' + where.join(' AND ') : '', params };
+};
+
+exports.getAllForExport = async (query, user) => {
+  const scope = await exports.resolveListScope(user);
+  const { status, search, uuTien, columnFilters, extra } = exports.parseListQuery(query);
+  const { whereClause, params } = await exports.buildListWhere(status, search, scope, uuTien, columnFilters, extra);
+  return pool.query(`SELECT p.* FROM station_proposals p LEFT JOIN users u ON p.user_id = u.id ${whereClause} ORDER BY p.id DESC`, params);
+};
+
+exports.getAllProposals = async (status, search, page, limit, scope = {}, uuTien, columnFilters, extra = {}) => {
+  const offset = (page - 1) * limit;
+  const { whereClause, params } = await exports.buildListWhere(status, search, scope, uuTien, columnFilters, extra);
 
   const [countResult] = await pool.query(
     `SELECT COUNT(*) as total FROM station_proposals p LEFT JOIN users u ON p.user_id = u.id ${whereClause}`,

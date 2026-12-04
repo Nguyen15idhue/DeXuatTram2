@@ -1062,7 +1062,7 @@ function pairLabel(p) {
   return p.kind === 'station' ? `Trạm #${p.id}` : `Đề xuất #${p.id}`;
 }
 
-exports.exportDynamic = async (req, res) => {
+exports.exportDynamic = async (req, res, options = {}) => {
   try {
     const { entity, search = '', status = '', scopeUserId, scopeBranchUserIds } = req.query;
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.query.token || '';
@@ -1091,7 +1091,9 @@ exports.exportDynamic = async (req, res) => {
           userMap = m.byId;
         } catch { /* silent */ }
       }
-      const [rows] = await getAllData(entity, { search, status, scopeUserId, scopeBranchUserIds, scope: leadScope, tabCondition, query: req.query });
+      const [rows] = options.proposalListScope
+        ? await require('./adminProposalService').getAllForExport(req.query, req.user)
+        : await getAllData(entity, { search, status, scopeUserId, scopeBranchUserIds, scope: leadScope, tabCondition, query: req.query });
       const workbook = new ExcelJS.Workbook();
       const sheet = workbook.addWorksheet(entity);
       sheet.addRow(columns.map(() => null));
@@ -1115,7 +1117,9 @@ exports.exportDynamic = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Chưa có view bảng cho entity này' });
     }
 
-    const [rows] = await getAllData(entity, { search, status, scopeUserId, scopeBranchUserIds, scope: leadScope, tabCondition, query: req.query });
+    const [rows] = options.proposalListScope
+      ? await require('./adminProposalService').getAllForExport(req.query, req.user)
+      : await getAllData(entity, { search, status, scopeUserId, scopeBranchUserIds, scope: leadScope, tabCondition, query: req.query });
 
     const workbook = new ExcelJS.Workbook();
     const multi = views.length > 1;
@@ -1713,11 +1717,7 @@ exports.exportStations = async (req, res) => {
 
 exports.exportProposals = async (req, res) => {
   req.query.entity = 'station_proposals';
-  if (req.user.role === 'SALES') {
-    const [rows] = await pool.query('SELECT id FROM users WHERE id = ? OR parent_id = ?', [req.user.id, req.user.id]);
-    req.query.scopeBranchUserIds = rows.map(r => r.id).join(',');
-  }
-  return exports.exportDynamic(req, res);
+  return exports.exportDynamic(req, res, { proposalListScope: true });
 };
 
 exports.exportUsers = async (req, res) => {
@@ -1734,15 +1734,8 @@ exports.exportLeads = async (req, res) => {
 // Export de xuat theo mo hinh dau tu: 5 sheet = HDSD + 4 sheet mo hinh (loc du lieu theo mo hinh) + sheet 'Chua ro mo hinh'.
 exports.exportProposalsByModel = async (req, res) => {
   try {
-    const { search = '', status = '' } = req.query;
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.query.token || '';
     if (denyEntityByRole(req, res, 'station_proposals')) return;
-
-    let scopeBranchUserIds = req.query.scopeBranchUserIds;
-    if (req.user.role === 'SALES') {
-      const [rows] = await pool.query('SELECT id FROM users WHERE id = ? OR parent_id = ?', [req.user.id, req.user.id]);
-      scopeBranchUserIds = rows.map(r => r.id).join(',');
-    }
 
     const [defs] = await pool.query(
       "SELECT `key`, label, type, source_type, required, formula_config, `options`, data_list_id, data_list_column, data_list_label_column, source_config, placeholder, help_text FROM field_definitions WHERE entity = 'station_proposals' AND status = 'active' ORDER BY id"
@@ -1760,7 +1753,7 @@ exports.exportProposalsByModel = async (req, res) => {
       } catch { /* silent */ }
     }
 
-    const [rows] = await getAllData('station_proposals', { search, status, scopeBranchUserIds });
+    const [rows] = await require('./adminProposalService').getAllForExport(req.query, req.user);
     const groups = { NQ: [], TDT: [], LK: [], NQ_LK: [], UNKNOWN: [] };
     rows.forEach((r) => {
       let m = '';
