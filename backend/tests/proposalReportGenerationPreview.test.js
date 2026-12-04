@@ -832,6 +832,43 @@ test('input bindings validate defaults, dates, types and request allowlist', () 
   } }), /cấu hình hợp lệ/);
 });
 
+test('date inputs render as dd/mm/yyyy in Word while keeping ISO input values', () => {
+  const mapping = { tokens: {
+    day: { source: 'input', label: 'Ngày', type: 'date', defaultValue: '2024-02-29' },
+    blank: { source: 'input', label: 'Ngày trống', type: 'date' },
+    text: { source: 'input', label: 'Văn bản', type: 'text' }
+  } };
+  const render = (inputs) => {
+    const result = rendering.renderDocument({
+      zip: createDocx('{day}|{blank}|{text}'), data: {}, mapping, inputs
+    });
+    return new PizZip(result.buffer).file('word/document.xml').asText();
+  };
+  assert.match(render({ text: '2026-12-03' }), /29\/02\/2024\|\[Chưa có dữ liệu: blank\]\|2026-12-03/);
+  assert.match(render({ day: '2026-12-03', blank: '2027-01-05' }), /03\/12\/2026\|05\/01\/2027/);
+  assert.deepEqual(rendering.validateInputs(mapping, { day: '2026-12-03' }).day, '2026-12-03');
+  assert.throws(() => render({ day: '2025-02-29' }), /ngày không hợp lệ/);
+});
+
+test('proposal date fields render as calendar dates independently of server timezone', async (t) => {
+  const originalTimezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  documents.clearCache();
+  t.after(() => {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+    documents.clearCache();
+  });
+  t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => [
+    { key: 'ngay_du_kien', type: 'date' }
+  ]);
+  t.mock.method(pool, 'query', async () => [[]]);
+  const { data } = await documents.buildData({ ngay_du_kien: '2026-12-03' }, {
+    tokens: { proposal_date: { source: 'field', key: 'ngay_du_kien' } }
+  });
+  assert.equal(data.proposal_date, '03/12/2026');
+});
+
 test('invalid Word syntax is returned as a readable 400 by validation and export', async (t) => {
   const malformed = () => createDocx('{/danh_sach_tru)0');
   t.mock.method(templates, 'getTemplate', async () => ({ id: 10, file_id: 7 }));
@@ -855,7 +892,8 @@ test('invalid Word syntax is returned as a readable 400 by validation and export
 test('BCĐX-only inputs render in PDF preview without writing the proposal', async (t) => {
   const configured = { ...template, mapping: { ...template.mapping, tokens: {
     ...template.mapping.tokens,
-    report_note: { source: 'input', label: 'Nội dung BCĐX', type: 'textarea', required: true }
+    report_note: { source: 'input', label: 'Nội dung BCĐX', type: 'textarea', required: true },
+    report_date: { source: 'input', label: 'Ngày BCĐX', type: 'date', defaultValue: '2026-12-03' }
   } } };
   const queries = [];
   documents.clearCache();
@@ -871,17 +909,19 @@ test('BCĐX-only inputs render in PDF preview without writing the proposal', asy
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
   t.mock.method(templates, 'listTemplates', async () => [configured]);
   t.mock.method(templates, 'listTokens', async () => []);
-  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{name}: {quantity}; {report_note}') }));
+  t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{name}: {quantity}; {report_note}; {report_date}') }));
   let note = 'Nội dung mới';
   t.mock.method(converter, 'convertToPdf', async (buffer) => {
     const xml = new PizZip(buffer).file('word/document.xml').asText();
     assert.ok(xml.includes(note));
     assert.match(xml, /Tên cũ: 0/);
+    assert.match(xml, /03\/12\/2026/);
     return { pdfBuffer: Buffer.from('%PDF-test') };
   });
   const options = await generation.listPreviewOptions({ proposalId: 4, user });
   assert.equal(options.templates[0].input_fields[0].key, 'report_note');
-  await generation.preview({ proposalId: 4, templateId: 10, values: {}, inputs: { report_note: note }, user });
+  const preview = await generation.preview({ proposalId: 4, templateId: 10, values: {}, inputs: { report_note: note, report_date: '2026-12-03' }, user });
+  assert.match(new PizZip(preview.docxBuffer).file('word/document.xml').asText(), /03\/12\/2026/);
   note = '[Chưa có dữ liệu: report_note]';
   const incomplete = await generation.preview({ proposalId: 4, templateId: 10, values: {}, user });
   assert.ok(incomplete.warnings.includes('Chưa có dữ liệu: report_note'));

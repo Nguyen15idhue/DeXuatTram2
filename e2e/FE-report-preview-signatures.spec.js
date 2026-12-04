@@ -110,7 +110,7 @@ test('NQ_LK shares typed keys both ways and invalidates only affected previews',
   });
   await page.addInitScript(() => localStorage.setItem('token', 'shared-data-test'));
   await page.goto('/admin/proposals/lap-to-trinh?tab=all');
-  await page.getByRole('button', { name: 'Xem thử mẫu' }).click();
+  await page.getByRole('button', { name: 'Tạo BCĐX tự động' }).click();
   const dialog = page.getByRole('dialog');
   const previewButton = dialog.getByRole('button', { name: 'Lưu và xem thử', exact: true });
   const sendButton = dialog.getByRole('button', { name: 'Xác nhận gửi duyệt' });
@@ -122,6 +122,7 @@ test('NQ_LK shares typed keys both ways and invalidates only affected previews',
   await dialog.getByLabel('Quantity').fill('0');
   await previewButton.click();
   await expect.poll(() => previews.length).toBe(1);
+  expect(previews[0].inputs.delivery).toBe('2026-12-20');
   expect(saves[0].proposal_revision).toBe('p');
   expect(saves[0].field_edits).toEqual([{ template_id: 21, values: { investor: 'Shared investor' } }]);
   const downloadNq = page.waitForEvent('download');
