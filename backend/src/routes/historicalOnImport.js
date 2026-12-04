@@ -9,7 +9,8 @@ const { executeConfirmation } = require('../services/historicalOnImportTransacti
 const { writeRow } = require('../services/historicalOnImportWriter');
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 1 } });
 router.use(requireAuth, requireSuperAdmin, excelLimiter);
 
 const handleError = (res, error) => {
@@ -18,7 +19,7 @@ const handleError = (res, error) => {
 };
 const receiveFile = (req, res, next) => {
   upload.single('file')(req, res, error => {
-    if (error) return res.status(400).json({ success: false, message: error.code === 'LIMIT_FILE_SIZE' ? 'File vượt quá 10MB' : 'Không thể nhận file Excel' });
+    if (error) return res.status(400).json({ success: false, message: error.code === 'LIMIT_FILE_SIZE' ? 'File vượt quá 20MB' : 'Không thể nhận file Excel' });
     if (!req.file || !/\.xlsx$/i.test(req.file.originalname)) {
       return res.status(400).json({ success: false, message: 'Vui lòng chọn file .xlsx' });
     }

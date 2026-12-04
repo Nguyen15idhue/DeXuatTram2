@@ -188,7 +188,7 @@ Swagger UI:  http://localhost:3000/api-docs
 - Cổng khách hàng `/leads`: đặt `LEAD_PORTAL_USER_ID` trong môi trường backend bằng `users.id` của một tài khoản `MKT` chuyên dùng, rồi khởi động lại backend. Trống thì không bật. Tài khoản giữ role `MKT`, có quyền quản lý toàn bộ Lead và nhập/xuất Excel Lead, chỉ đọc bản đồ theo quyền bản đồ hiện hữu; không mở các module khác, tạo đề xuất hay truy cập kho file chung. Hành trình chỉ trả nhật ký Lead. Khóa tài khoản để thu hồi quyền; không bỏ cấu hình ID khi tài khoản vẫn hoạt động nếu muốn duy trì giới hạn này.
 - Mật khẩu bcrypt; JWT 12h (`JWT_EXPIRES_IN`) + `token_version` revoke; FE `api.js` interceptor 401 → xóa token + về `/login`
 - Đăng nhập bằng **email hoặc SĐT** (`authService.findByEmailOrPhone`, chuẩn hóa `0`/`84`/`+84`); tick "Ghi nhớ đăng nhập 30 ngày" → token `30d` (FE lưu `remember_until` = mốc hết hạn), không tick → `12h`. `AuthContext` lưu lựa chọn tick vào `remember_login` (LoginPage tự tick sẵn lần sau) và định kỳ 30s kiểm tra `remember_until` để **tự logout client-side đúng hạn**; `fetchUser` bỏ qua kết quả trả về nếu token đã bị xóa (chống race hồi sinh phiên)
-- `helmet`, CORS theo `CORS_ORIGINS`, body limit 10MB, `compression`, `trust proxy 1`
+- `helmet`, CORS theo `CORS_ORIGINS`, JSON/urlencoded body limit 50MB, `compression`, `trust proxy 1`
 - **Upload**: allowlist MIME/ext, chặn svg/html/js/exe/php (kể cả double-ext), tên random + ext ép từ MIME, verify chữ ký thật. KHÔNG serve static `/uploads`; tải qua `/files/:id/download|image` có auth + ownership (admin bypass, owner, guest cùng IP). `optionalAuth`/`requireAuth` hỗ trợ `?token=` cho `<img>`
 - **Public proposals rút gọn**: `GET /api/proposals` / `:id` trả dữ liệu marker; khách và vai trò ngoài ADMIN/SUPER không nhận địa chỉ, mô hình hoặc bảng trụ theo mô hình. Nếu gửi token, API kiểm tra lại tài khoản và phiên trước khi trả dữ liệu.
 - Rate limit (`middlewares/rateLimits.js`): auth 10–30/ph, admin 60–120/ph, excel 10–30/ph, guest submit 5/h, guest upload 10/h, guest track 30/h, public data 120/ph, geocode 30–60/ph, assistant 30/h, assistant file 10/h (chỉ khi có tệp đính kèm)
@@ -349,7 +349,7 @@ backend/src/
 - Auth: JWT Bearer token (hỗ trợ `?token=` cho file/img)
 - Response: `{ success, data, message, pagination? }`
 - Validation trên backend (`middlewares/validators.js`)
-- Body size limit 10MB
+- JSON/urlencoded body size limit 50MB; upload thông thường tối đa 20MB/file (các luồng có giới hạn riêng giữ nguyên).
 - Env chính (`.env.example`): `TZ=Asia/Ho_Chi_Minh`, `JWT_SECRET`/`JWT_EXPIRES_IN=12h`, `CORS_ORIGINS`, `BASE_URL`, `FRONTEND_URL`, `CAPTCHA_ENABLED`/`TURNSTILE_SECRET_KEY`, `ORPHAN_FILE_TTL_HOURS`, `ENABLE_SWAGGER`, ``VITE_API_URL=/api` (relative, không URL tuyệt đối), `GEMINI_API_KEY`/`GEMINI_MODEL`/`OPENROUTER_API_KEY`/`OPENROUTER_MODEL`/`OPENROUTER_VISION_MODEL`/`ASSISTANT_ENABLED`/`ASSISTANT_MAX_FILE_MB`/`ASSISTANT_MAX_FILES`/`ASSISTANT_CODE_KNOWLEDGE` (chatbot hướng dẫn — key để trong `.env` gitignored, compose truyền qua `${...}`)
 ## 8. Database Rules
 - Không lưu mật khẩu plaintext (bcrypt)
@@ -471,7 +471,7 @@ Migration `194-warehouse-export-header-and-charging-invoices.sql` stores carrier
 - 4 formats: `plain` (1000), `comma` (1,000), `dot` (1.000), `space` (1 000)
 - Áp dụng: FieldRenderer, FormulaEditor output, DynamicForm computeFormula, DataListEditor
 ### File Management
-- Upload `POST /api/files/upload` (multer disk, 10MB); download `/files/:id/download` (auth-aware, Content-Disposition UTF-8, hỗ trợ `Range` → 206 để tua video)
+- Upload `POST /api/files/upload` (multer disk, 20MB/file); download `/files/:id/download` (auth-aware, Content-Disposition UTF-8, hỗ trợ `Range` → 206 để tua video). Migration `263` đổi `file_config.maxSize` từ 10 sang 20; các cấu hình khác và upload khách 5MB giữ nguyên.
 - Video hướng dẫn nội bộ: `POST /api/admin/help/videos` (multer riêng **200MB**, mp4/webm/mov, subdir `help-videos/`, SUPER_ADMIN). Quyền tải video theo `roles` của bài viết chứa `file_id` (mở rộng `fileController.canAccessFile`)
 - Types: image, video, audio, pdf, word (.docx → HTML via mammoth), excel (.xlsx → table via xlsx), text
 - Viewer: ảnh hỗ trợ zoom bằng nút/con lăn, xoay 90° hai chiều, kéo để pan và đặt lại góc nhìn; DOCX ưu tiên `docx-preview`, fallback Mammoth; play video/audio, render PDF/Word/Excel inline

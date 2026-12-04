@@ -13,6 +13,40 @@ const wordBuffer = (text) => {
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5187' });
 
+test('upload BCĐX nhận file 20MB và từ chối file lớn hơn', async ({ page }) => {
+  test.setTimeout(120000);
+  let uploads = 0;
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path.endsWith('/auth/me')) data = { user: { id: 1, role: 'SUPER_ADMIN', full_name: 'UI Test' } };
+    else if (path.endsWith('/admin/proposal-reports')) data = [{
+      id: 4, ma_de_xuat: 'DX-4', status: 'PROPOSAL_REPORT_CREATING', can_upload: true,
+      custom_data: {}, chot_so_luong_tru: []
+    }];
+    else if (path.endsWith('/files/upload')) {
+      uploads++;
+      data = { id: 1, original_name: 'bcdx.pdf', mime_type: 'application/pdf', size: 20 * 1024 * 1024 };
+    } else if (path.endsWith('/filter-options')) data = { owners: [], managers: [], provinces: [], models: [], regions: [] };
+    else if (path.endsWith('/views')) data = [{ id: 8, entity: 'station_proposals', usage: 'table', status: 'active' }];
+    await route.fulfill({ json: { success: true, data, pagination: { page: 1, total: 1, totalPages: 1, limit: 20 } } });
+  });
+  await page.addInitScript(() => localStorage.setItem('token', 'ui-test-token'));
+  await page.goto('/admin/proposals/lap-to-trinh?tab=all');
+  await page.getByTitle('Tải lên tờ trình BCĐX').click();
+  const dialog = page.getByRole('dialog');
+  const input = dialog.locator('input[type=file]');
+  await input.setInputFiles({ name: 'large.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) });
+  await expect(dialog.getByText('File "large.pdf" vượt quá 20MB')).toBeVisible();
+  expect(uploads).toBe(0);
+  await input.setInputFiles({ name: 'bcdx.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(20 * 1024 * 1024) });
+  await expect(dialog.locator('.file-upload-list')).toContainText('bcdx.pdf');
+  expect(uploads).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test('xem thử mẫu không gửi duyệt và bỏ bản xem thử khi sửa dữ liệu', async ({ page }) => {
   const mutations = [];
   const errors = [];

@@ -37,14 +37,14 @@ const ChargingStationAcceptanceFields = ({ value = {}, onChange, disabled, readO
             {!report.file && <p className="text-sm text-base-content/60">Chưa có hồ sơ theo mẫu mới.</p>}
             <p className="whitespace-pre-wrap text-sm">Ghi chú: {report.note || '—'}</p>
           </> : <>
-            <div><p className="mb-1 text-sm">File nghiệm thu <span className="text-error">*</span> (PDF/Word, tối đa 10 MB)</p>
+            <div><p className="mb-1 text-sm">File nghiệm thu <span className="text-error">*</span> (PDF/Word, tối đa 20 MB)</p>
               <FileUpload value={report.file || null} disabled={disabled} accept=".pdf,.doc,.docx"
                 validateFile={file => DOCUMENT_MIMES.includes(file.type)}
                 onChange={file => patch(key, { file })} onPreviewFile={setViewing}
                 onUploadingChange={uploading => onUploadingChange?.(`${key}_file`, uploading)} /></div>
             <div><p className="mb-1 text-sm">Ảnh nghiệm thu <span className="text-error">*</span> (ít nhất 2 ảnh)</p>
               <FileUpload multiple value={report.images || []} disabled={disabled} accept="image/jpeg,image/png,image/webp,image/gif"
-                fileConfig={{ maxFiles: 100, maxSize: 10 }} validateFile={file => IMAGE_MIMES.includes(file.type)}
+                fileConfig={{ maxFiles: 100, maxSize: 20 }} validateFile={file => IMAGE_MIMES.includes(file.type)}
                 onChange={images => patch(key, { images })} onPreviewFile={setViewing}
                 onUploadingChange={uploading => onUploadingChange?.(`${key}_images`, uploading)} /></div>
             <label className="block text-sm">Ghi chú<textarea className="textarea textarea-bordered mt-1 w-full"

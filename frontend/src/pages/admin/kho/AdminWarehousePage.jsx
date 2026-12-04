@@ -1286,7 +1286,7 @@ const ImportsTab = ({ token, onToast }) => {
               }
               multiple
               accept="image/*,application/pdf"
-              fileConfig={{ maxSize: 10 }}
+              fileConfig={{ maxSize: 20 }}
             />
           </div>
           <div className="flex justify-end gap-2">

@@ -22,7 +22,7 @@ import {
 import { Badge, Button, Dialog, FilterBar, Input, Pagination, Toast } from '../ui';
 
 const PAGE_SIZE = 20;
-const FILE_MAX_SIZE = 10 * 1024 * 1024;
+const FILE_MAX_SIZE = 20 * 1024 * 1024;
 const CONTRACT_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -250,7 +250,7 @@ const ChargingStationContractTabs = () => {
       return;
     }
     if (contractFiles.some(file => file.size > FILE_MAX_SIZE)) {
-      setModalError('File hợp đồng không được vượt quá 10 MB');
+      setModalError('File hợp đồng không được vượt quá 20 MB');
       return;
     }
     if (!contractExpiryDate) {
@@ -401,7 +401,7 @@ const ChargingStationContractTabs = () => {
           </label>
           {contractStatus === 'DONE' && <>
           <p className="text-sm text-base-content/70">
-            Chọn một hoặc nhiều file PDF/DOCX (tối đa 10 MB mỗi file). Xác nhận sẽ lưu thông tin và chuyển hợp đồng sang Đã ký.
+            Chọn một hoặc nhiều file PDF/DOCX (tối đa 20 MB mỗi file). Xác nhận sẽ lưu thông tin và chuyển hợp đồng sang Đã ký.
           </p>
           <label htmlFor="contract-files" className="block text-sm font-medium">File hợp đồng <span className="text-error">*</span></label>
           <input

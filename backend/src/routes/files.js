@@ -94,9 +94,11 @@ const storage = multer.diskStorage({
   }
 });
 
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
+
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: MAX_UPLOAD_BYTES + 1 },
   fileFilter: (req, file, cb) => {
     if (checkUploadFile(file, AUTH_MIME_TYPES)) return cb(null, true);
     cb(new Error('Chỉ chấp nhận ảnh (jpg/png/gif/webp), PDF, Word, Excel, text'));
@@ -125,7 +127,7 @@ const guestUpload = multer({
  *   post:
  *     tags: [Files]
  *     summary: Upload file
- *     description: Chỉ ảnh (jpg/png/gif/webp), PDF, Word, Excel, text. Chặn svg/html/js/exe/php. Tối đa 10MB.
+ *     description: Chỉ ảnh (jpg/png/gif/webp), PDF, Word, Excel, text. Chặn svg/html/js/exe/php. Tối đa 20MB.
  *     security:
  *       - bearerAuth: []
  *     requestBody:

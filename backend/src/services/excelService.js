@@ -9,9 +9,13 @@ const addressEnrichment = require('./addressEnrichment');
 const proximityService = require('./proximityService');
 const { validateLatitude, validateLongitude, validatePhone, validateRequired, validateEmail } = require('../middlewares/validators');
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES + 1 } });
 
-exports.uploadMiddleware = upload.single('file');
+exports.uploadMiddleware = (req, res, next) => upload.single('file')(req, res, error => {
+  if (error?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ success: false, message: 'File vượt quá 20MB' });
+  return error ? next(error) : next();
+});
 
 const importJobService = require('./importJobService');
 

@@ -116,7 +116,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 ### Yêu cầu cần đạt
 - SPA fallback đúng, proxy `/api/` và `/tiles/` về backend.
-- Upload 10MB không bị 413.
+- Upload thông thường 20MB và video hướng dẫn 200MB không bị nginx trả 413.
 - Chuyển tiếp IP thật (`X-Forwarded-For`) để backend phân quyền/rate limit đúng.
 
 ### Các bước chi tiết
@@ -127,7 +127,7 @@ server {
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
-    client_max_body_size 10m;
+    client_max_body_size 210m;
 
     location / {
         try_files $uri $uri/ /index.html;

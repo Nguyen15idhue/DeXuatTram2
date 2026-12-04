@@ -300,7 +300,7 @@ const DataListManager = () => {
                     <>
                       <div className="import-dropzone-icon">📁</div>
                       <p className="import-dropzone-text">Kéo thả hoặc click để chọn file</p>
-                      <p className="import-dropzone-hint">Hỗ trợ file .xlsx, .xls (tối đa 10MB)</p>
+                      <p className="import-dropzone-hint">Hỗ trợ file .xlsx, .xls (tối đa 20MB)</p>
                     </>
                   )}
                 </div>

@@ -303,7 +303,7 @@ router.post('/:id/request-rework', requireAuth, proposalSignatureController.requ
  *     summary: Back Office, Tài chính và Kế toán hoặc SUPER_ADMIN tải lên file BCĐX chủ tịch đã ký
  *     description: >
  *       Chỉ Back Office/Tài chính và Kế toán/SUPER_ADMIN, khi đủ chữ ký. Danh sách chung 1-20 file,
- *       tối đa 10MB/file: JPEG/PNG/GIF/WEBP/DOC/DOCX/PDF. Giữ file đầu tiên tương thích,
+ *       tối đa 20MB/file: JPEG/PNG/GIF/WEBP/DOC/DOCX/PDF. Giữ file đầu tiên tương thích,
  *       không ánh xạ file chung theo BCĐX gốc; lưu danh sách, trạng thái và nhật ký cùng transaction.
  *     security:
  *       - bearerAuth: []
@@ -457,10 +457,10 @@ const recoveryController = require('../controllers/proposalDocumentRecoveryContr
  *             properties:
  *               reason: { type: string, maxLength: 2000 }
  *               input_method: { type: string, enum: [DOCX_CONVERT, PDF_UPLOAD], default: DOCX_CONVERT }
- *               uploaded_pdf_file_id: { type: integer, description: Bắt buộc với PDF_UPLOAD; PDF không mật khẩu ≤10MB chưa chèn chữ ký }
+ *               uploaded_pdf_file_id: { type: integer, description: Bắt buộc với PDF_UPLOAD; PDF không mật khẩu ≤20MB chưa chèn chữ ký }
  *     responses:
  *       200: { description: DOCX tạo lượt PENDING; PDF hợp lệ tạo DRAFT có PDF nền riêng, giữ cấu hình ký và file gốc }
- *       400: { description: PDF hỏng, mã hóa, quá 10MB hoặc đã đóng dấu chữ ký }
+ *       400: { description: PDF hỏng, mã hóa, quá 20MB hoặc đã đóng dấu chữ ký }
  *       403: { description: Chỉ SUPER_ADMIN }
  * /api/admin/proposal-signatures/{id}/documents/{documentId}/recovery/{recoveryId}:
  *   get:

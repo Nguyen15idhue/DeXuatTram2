@@ -6,6 +6,7 @@ const pool = require('../utils/db');
 const fileService = require('./fileService');
 const signedDocuments = require('./signedDocumentService');
 const office = require('./libreOfficeService');
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
 
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -21,9 +22,9 @@ const reason = value => {
 const admin = user => { if (user?.role !== 'SUPER_ADMIN') throw err('Chỉ SUPER_ADMIN được phục hồi BCĐX', 403); };
 const summary = row => ({ ...row, signers: parse(row.signers), page_sizes: parse(row.page_sizes) || [],
   warnings: parse(row.warnings) || [] });
-const MAX_UPLOADED_PDF_SIZE = 10 * 1024 * 1024;
+const MAX_UPLOADED_PDF_SIZE = MAX_UPLOAD_BYTES;
 const validatePdf = async bytes => {
-  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_UPLOADED_PDF_SIZE) throw err('PDF tải lên phải có nội dung và không vượt quá 10MB');
+  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_UPLOADED_PDF_SIZE) throw err('PDF tải lên phải có nội dung và không vượt quá 20MB');
   if (!bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw err('Nội dung file không phải PDF hợp lệ');
   let pdf, pages;
   try {
@@ -44,7 +45,7 @@ const uploadedPdf = async (fileId, user, ip) => {
     throw err('Vui lòng chọn file PDF hợp lệ còn hoạt động');
   }
   if (!await require('../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng PDF này', 403);
-  if (stored.file.size > MAX_UPLOADED_PDF_SIZE || (await fs.stat(stored.filePath)).size > MAX_UPLOADED_PDF_SIZE) throw err('PDF tải lên vượt quá 10MB');
+  if (stored.file.size > MAX_UPLOADED_PDF_SIZE || (await fs.stat(stored.filePath)).size > MAX_UPLOADED_PDF_SIZE) throw err('PDF tải lên vượt quá 20MB');
   const bytes = await fs.readFile(stored.filePath);
   const pages = await validatePdf(bytes);
   return { stored, bytes, pages };
@@ -272,10 +273,11 @@ const update = async ({ user, id, documentId, recoveryId, signers, replacements 
         const cleanReason = reason(replacement.reason);
         const stored = await fileService.getFilePath(fileId);
         if (!stored || !['image/png','image/jpeg','image/webp','image/gif'].includes(stored.file.mime_type)
-          || stored.file.size > 10 * 1024 * 1024 || (await fs.stat(stored.filePath)).size > 10 * 1024 * 1024
-          || !require('../controllers/fileController').verifyFileSignature(stored.filePath, stored.file.mime_type)) throw err('Ảnh thay thế không hợp lệ hoặc vượt quá 10MB');
+          || stored.file.size > MAX_UPLOAD_BYTES || (await fs.stat(stored.filePath)).size > MAX_UPLOAD_BYTES
+          || !require('../controllers/fileController').verifyFileSignature(stored.filePath, stored.file.mime_type)) throw err('Ảnh thay thế không hợp lệ hoặc vượt quá 20MB');
         if (!await require('../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng ảnh thay thế', 403);
         const bytes = (await signedDocuments.readRecoveryImage(stored.filePath)).bytes;
+        if (bytes.length > 16 * 1024 * 1024 - 1) throw err('Ảnh chữ ký sau xử lý vượt quá giới hạn lưu trữ; vui lòng giảm kích thước ảnh');
         map.set(configId, bytes);
         image.source = 'REPLACEMENT';
         await connection.query(`UPDATE proposal_recovery_images SET image_data=?,image_sha256=?,source='REPLACEMENT',

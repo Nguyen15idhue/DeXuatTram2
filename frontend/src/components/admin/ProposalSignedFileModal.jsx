@@ -74,7 +74,7 @@ const ProposalSignedFileModal = ({ open, record, onClose, onSaved }) => {
             </p>
             <p className="text-xs text-base-content/60">
               Danh sách chung cho cả đề xuất: ảnh JPG/PNG/GIF/WEBP, Word DOC/DOCX và PDF.
-              Tối đa 20 file, 10MB/file. Giữ nguyên file gốc, không chuyển PDF.
+              Tối đa 20 file, 20MB/file. Giữ nguyên file gốc, không chuyển PDF.
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm btn-circle" onClick={onClose} title="Đóng" disabled={saving || uploading}>
@@ -97,7 +97,7 @@ const ProposalSignedFileModal = ({ open, record, onClose, onSaved }) => {
             onUploadError={setUploadError}
             onPreviewFile={setViewing}
             retryFailedUploads
-            fileConfig={{ maxSize: 10, maxFiles: 20 }}
+            fileConfig={{ maxSize: 20, maxFiles: 20 }}
           />}
           <p className="text-xs text-base-content/60">Đã chọn {files.length}/20 file. Tải nguyên bản hoặc ZIP sau khi xác nhận.</p>
           {error ? <div className="alert alert-error text-sm py-2">{error}</div> : null}

@@ -47,6 +47,19 @@ test('all invoice types require evidence before opening a transaction', async t 
   assert.equal(calls.length, 0);
 });
 
+test('invoice evidence accepts 20MB and rejects a larger file', async t => {
+  const { connection, calls } = setup(t);
+  const query = connection.query;
+  let size = 20 * 1024 * 1024 + 1;
+  connection.query = async (sql, params) => sql.includes('FROM files')
+    ? [[{ id: 11, uploaded_by: 1, mime_type: 'application/pdf', size }]] : query(sql, params);
+  await assert.rejects(finance.createInvoice(1, body, user), /20 MB/);
+  assert.equal(calls.some(([sql]) => sql.includes('INSERT INTO charging_station_invoices')), false);
+  size--;
+  await finance.createInvoice(1, body, user);
+  assert.equal(calls.some(([sql]) => sql.includes('INSERT INTO charging_station_invoices')), true);
+});
+
 test('PAYMENT and REFUND require an actual deposit invoice, not a RECEIVED status', async t => {
   const { calls } = setup(t, {}, { deposit_total: 0 });
   for (const invoice_type of ['PAYMENT', 'REFUND']) {

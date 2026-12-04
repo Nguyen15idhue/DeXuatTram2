@@ -1,6 +1,7 @@
 const pool = require('../utils/db');
 const chargingStationService = require('./chargingStationService');
 const readiness = require('./chargingStationReadiness');
+const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const INVOICE_TYPES = new Set(['DEPOSIT', 'REFUND', 'PAYMENT']);
@@ -183,7 +184,7 @@ const createInvoice = async (stationId, data = {}, user, ctx = {}) => {
       if (!mimeType.startsWith('image/') && mimeType !== 'application/pdf') {
         throw err('Bằng chứng phải là ảnh hoặc PDF', 400);
       }
-      if (Number(files[0].size) > 10 * 1024 * 1024) throw err('Ảnh bằng chứng không được vượt quá 10 MB', 400);
+      if (Number(files[0].size) > MAX_UPLOAD_BYTES) throw err('Ảnh bằng chứng không được vượt quá 20 MB', 400);
     }
 
     const proposalId = station.proposal_id;
