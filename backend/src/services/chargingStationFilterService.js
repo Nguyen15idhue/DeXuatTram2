@@ -10,6 +10,7 @@ const dateColumns = {
   station_created: 'cs.created_at', station_updated: 'cs.updated_at',
   contract_effective: 'cs.contract_effective_date', expected_on: 'p.ngay_du_kien_on', actual_on: 'cs.on_date'
 };
+const dateKeys = [...Object.keys(dateColumns), 'export_date'];
 const enumValues = {
   priority: ['1', '2'], lead_link: ['yes', 'no'], model: ['NQ', 'LK', 'TDT', 'NQ_LK'],
   station_status: ['ONBOARDING', 'DELIVERING', 'INSTALLING', 'ACCEPTANCE', 'CONFIGURING', 'OPERATING', 'CANCELLED'],
@@ -30,7 +31,7 @@ const validDate = value => {
 const validate = (query = {}) => {
   const result = {};
   const allowedKeys = new Set([...multiKeys, 'stage', 'tab', 'search', 'page', 'limit',
-    ...Object.keys(dateColumns).flatMap(key => [`${key}_from`, `${key}_to`])]);
+    ...dateKeys.flatMap(key => [`${key}_from`, `${key}_to`])]);
   for (const key of Object.keys(query)) if (!allowedKeys.has(key)) throw bad(`Bộ lọc ${key} không hợp lệ`);
   const statuses = require('./proposalLifecycle').ALL_STATUSES;
   for (const key of multiKeys) {
@@ -43,7 +44,7 @@ const validate = (query = {}) => {
     if (key.endsWith('_id') && selected.some(value => !/^[1-9]\d{0,9}$/.test(value))) throw bad(`Tài khoản ${key} không hợp lệ`);
     result[key] = selected;
   }
-  for (const key of Object.keys(dateColumns)) {
+  for (const key of dateKeys) {
     for (const bound of ['from', 'to']) {
       const field = `${key}_${bound}`;
       const value = query[field] ?? '';
@@ -84,6 +85,16 @@ const allByCommitment = expression => `NOT EXISTS(SELECT 1 FROM charging_station
     WHERE d.charging_station_id=cs.id AND d.returned_at IS NULL AND i.commitment_id=c.id))`;
 const shipmentExists = condition => `EXISTS(SELECT 1 FROM warehouse_exports we
   WHERE we.charging_station_id=cs.id AND we.destination_type='STATION' AND ${condition})`;
+const exportDateConditions = (filters, alias = 'we') => {
+  const where = [], params = [];
+  if (filters.export_date_from) { where.push(`${alias}.export_date>=?`); params.push(filters.export_date_from); }
+  if (filters.export_date_to) {
+    where.push(filters.export_date_to === '9999-12-31'
+      ? `DATE(${alias}.export_date)<=?` : `${alias}.export_date<DATE_ADD(?,INTERVAL 1 DAY)`);
+    params.push(filters.export_date_to);
+  }
+  return { where, params };
+};
 const noPortions = `NOT ${deploymentExists('1=1')}`;
 const received = sumItems('received_quantity');
 const installed = allByCommitment("IF(d.installation_status='DONE',d.quantity,0)");
@@ -141,6 +152,11 @@ const append = (where, params, filters) => {
       params.push(filters[`${key}_to`]);
     }
   }
+  const exportDate = exportDateConditions(filters);
+  if (exportDate.where.length) {
+    where.push(shipmentExists(exportDate.where.join(' AND ')));
+    params.push(...exportDate.params);
+  }
 };
 
 const options = async user => {
@@ -179,6 +195,6 @@ const options = async user => {
 };
 
 module.exports = {
-  validate, append, options, multiKeys, dateColumns, person, proposer,
+  validate, append, exportDateConditions, options, multiKeys, dateColumns, person, proposer,
   summarySql: { deliveryStatus, installationStatus, acceptanceStatus, onStatus }
 };

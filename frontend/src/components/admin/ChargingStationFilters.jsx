@@ -3,7 +3,7 @@ import { CalendarDays } from 'lucide-react';
 import SearchableMultiSelect from '../ui/SearchableMultiSelect';
 import { chargingStationService } from '../../services/api';
 import { formatContractDateInput, parseContractDateInput } from '../../utils/contractDates';
-import { cleanChargingFilterParams, FILTER_KEYS, getChargingFilterQuery, isChargingFilterVisible, pruneChargingFilterDraft, readChargingFilters, STATION_DATE_FILTERS, STATION_FILTERS, writeChargingFilters } from '../../utils/chargingStationFilters';
+import { cleanChargingFilterParams, FILTER_KEYS, getChargingFilterQuery, isChargingFilterVisible, pruneChargingFilterDraft, readChargingFilters, stationDateFilters, STATION_FILTERS, writeChargingFilters } from '../../utils/chargingStationFilters';
 
 const DateInput = ({ label, value, onChange }) => {
   const calendar = useRef(null);
@@ -22,9 +22,10 @@ const DateInput = ({ label, value, onChange }) => {
   </div>;
 };
 
-const ChargingStationFilters = ({ params, setParams, token }) => {
-  const query = getChargingFilterQuery(params);
-  const [draft, setDraft] = useState(() => readChargingFilters(new URLSearchParams(query)));
+const ChargingStationFilters = ({ params, setParams, token, stage }) => {
+  const query = getChargingFilterQuery(params, stage);
+  const dates = stationDateFilters(stage);
+  const [draft, setDraft] = useState(() => readChargingFilters(new URLSearchParams(query), stage));
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState({});
   const [optionsLoading, setOptionsLoading] = useState(false);
@@ -33,10 +34,10 @@ const ChargingStationFilters = ({ params, setParams, token }) => {
   const [error, setError] = useState('');
   const paramsString = params.toString();
   useEffect(() => {
-    const cleaned = cleanChargingFilterParams(new URLSearchParams(paramsString));
+    const cleaned = cleanChargingFilterParams(new URLSearchParams(paramsString), stage);
     if (cleaned.toString() !== paramsString) setParams(cleaned, { replace: true });
-  }, [paramsString, setParams]);
-  useEffect(() => { setDraft(readChargingFilters(new URLSearchParams(query))); setError(''); }, [query]);
+  }, [paramsString, setParams, stage]);
+  useEffect(() => { setDraft(readChargingFilters(new URLSearchParams(query), stage)); setError(''); }, [query, stage]);
   useEffect(() => {
     if (!token || !open) return undefined;
     let active = true;
@@ -51,13 +52,13 @@ const ChargingStationFilters = ({ params, setParams, token }) => {
   }, [token, open, retry]);
   const current = new URLSearchParams(query);
   const count = STATION_FILTERS.filter(({ key }) => current.has(key)).length
-    + STATION_DATE_FILTERS.filter(({ key }) => current.has(`${key}_from`) || current.has(`${key}_to`)).length;
+    + dates.filter(({ key }) => current.has(`${key}_from`) || current.has(`${key}_to`)).length;
   const update = (key, value) => setDraft(previous => {
     const next = { ...previous, [key]: value };
     return key === 'station_status' ? pruneChargingFilterDraft(next) : next;
   });
   const apply = () => {
-    const result = writeChargingFilters(params, draft);
+    const result = writeChargingFilters(params, draft, stage);
     if (result.error) { setError(result.error); return; }
     setError('');
     setParams(result.params);
@@ -65,16 +66,16 @@ const ChargingStationFilters = ({ params, setParams, token }) => {
   const reset = () => {
     const next = new URLSearchParams(params);
     FILTER_KEYS.forEach(key => next.delete(key));
-    setDraft(readChargingFilters(new URLSearchParams()));
+    setDraft(readChargingFilters(new URLSearchParams(), stage));
     setError('');
-    setParams(cleanChargingFilterParams(next));
+    setParams(cleanChargingFilterParams(next, stage));
   };
   const remove = key => {
     const next = new URLSearchParams(params);
-    if (STATION_DATE_FILTERS.some(item => item.key === key)) {
+    if (dates.some(item => item.key === key)) {
       next.delete(`${key}_from`); next.delete(`${key}_to`);
     } else next.delete(key);
-    setParams(cleanChargingFilterParams(next));
+    setParams(cleanChargingFilterParams(next, stage));
   };
   return <div className="space-y-2">
     <div className="border rounded-lg bg-base-100">
@@ -96,7 +97,7 @@ const ChargingStationFilters = ({ params, setParams, token }) => {
             </label>
           </Fragment>)}
           <h3 className="col-span-full font-semibold text-sm">Thời gian</h3>
-          {STATION_DATE_FILTERS.map(({ key, label }) => <fieldset key={key} className="space-y-1">
+          {dates.map(({ key, label }) => <fieldset key={key} className="space-y-1">
             <legend className="text-sm">{label}</legend>
             {['from', 'to'].map(part => <DateInput key={part} label={`${label} ${part === 'from' ? 'từ' : 'đến'}`}
               value={draft[`${key}_${part}`]} onChange={value => update(`${key}_${part}`, value)} />)}
@@ -115,7 +116,7 @@ const ChargingStationFilters = ({ params, setParams, token }) => {
         const selected = current.getAll(key).map(value => choices.find(item => String(item.value) === value)?.label || value).join(', ');
         return <button type="button" key={key} className="badge badge-outline h-auto py-1 text-left" onClick={() => remove(key)} title="Bỏ bộ lọc">{label}: {selected} ×</button>;
       })}
-      {STATION_DATE_FILTERS.filter(({ key }) => current.has(`${key}_from`) || current.has(`${key}_to`)).map(({ key, label }) =>
+      {dates.filter(({ key }) => current.has(`${key}_from`) || current.has(`${key}_to`)).map(({ key, label }) =>
         <button type="button" key={key} className="badge badge-outline h-auto py-1" onClick={() => remove(key)} title="Bỏ bộ lọc">
           {label}: {formatContractDateInput(current.get(`${key}_from`)) || '…'} – {formatContractDateInput(current.get(`${key}_to`)) || '…'} ×
         </button>)}

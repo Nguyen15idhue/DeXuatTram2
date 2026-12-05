@@ -573,6 +573,9 @@ const advanceProposalToDeploying = async (proposalId, ctx = {}, executor = null)
 const buildStationListQuery = async ({ stage, tab, search, user, filters = {} }) => {
   const where = [];
   const params = [];
+  if (stage !== 'giao-tru' && (filters.export_date_from || filters.export_date_to)) {
+    throw err('Ngày xuất kho chỉ áp dụng cho bước Giao trụ', 400);
+  }
   const scope = await buildProposalScope(user);
   if (stage === 'tai-chinh') await stationAccess.assertFinanceViewer(user);
   const stageFilter = await stationWork.getFilter(stage || 'thong-tin-chung', tab, user);
@@ -615,6 +618,23 @@ const listChargingStations = async ({
     params
   );
   const total = Number(countRows[0]?.total || 0);
+  let deliverySummary;
+  if (stage === 'giao-tru') {
+    const exportDate = require('./chargingStationFilterService').exportDateConditions(parsedFilters);
+    const [groups] = await pool.query(
+      `SELECT cp.id AS pole_id, cp.name, cp.charging_type, cp.power_kw, SUM(wei.quantity) AS quantity
+       FROM charging_stations cs JOIN station_proposals p ON p.id=cs.proposal_id
+       JOIN warehouse_exports we ON we.charging_station_id=cs.id AND we.destination_type='STATION'
+       JOIN warehouse_export_items wei ON wei.export_id=we.id
+       JOIN charging_poles cp ON cp.id=wei.pole_id
+       ${whereClause}${exportDate.where.length ? ` AND ${exportDate.where.join(' AND ')}` : ''}
+       GROUP BY cp.id, cp.name, cp.charging_type, cp.power_kw
+       ORDER BY cp.power_kw ASC, cp.charging_type ASC, cp.name ASC, cp.id ASC`,
+      [...params, ...exportDate.params]
+    );
+    const poles = groups.map(group => ({ ...group, quantity: Number(group.quantity) }));
+    deliverySummary = { total: poles.reduce((sum, group) => sum + group.quantity, 0), poles };
+  }
   const [rows] = await pool.query(
     `${selectChargingStations(`,
        p.latitude, p.longitude,
@@ -656,6 +676,7 @@ const listChargingStations = async ({
       const deadlineActive = readiness.isDeadlineActive(record);
       const fulfillment = await require('./chargingStationShippingService').getSummary(row.id, pool, {
         initialize: !!stage && stage !== 'thong-tin-chung'
+          && !parsedFilters.export_date_from && !parsedFilters.export_date_to
           && !['delivery_status', 'installation_status', 'acceptance_status', 'on_status'].some(key => parsedFilters[key].length),
         allowReview: true
       });
@@ -705,7 +726,8 @@ const listChargingStations = async ({
           && record.proposal_status === 'ARCHIVED'
       };
     })),
-    pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) }
+    pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) },
+    ...(deliverySummary ? { deliverySummary } : {})
   };
 };
 

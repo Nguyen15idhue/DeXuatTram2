@@ -20,7 +20,7 @@ for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang',
     let listQueries;
     await page.route('**/api/admin/charging-stations?**', route => {
       listQueries = new URL(route.request().url()).searchParams;
-      return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 1, totalPages: 1 } } });
+      return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] } } });
     });
     await page.route(/\/api\/admin\/charging-stations\/export\?/, async route => {
       queries = new URL(route.request().url()).searchParams;
@@ -78,6 +78,51 @@ test('detailed ON filters validate draft, persist in URL and update the list', a
   await expect(page).toHaveURL(/model=LK/);
   await page.reload();
   await expect(page.getByRole('button', { name: /Bộ lọc chi tiết \(2\)/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('delivery export date filters list and Excel and shows totals by catalog pole', async ({ page }) => {
+  const { errors } = await setup(page, 'ADMIN');
+  let listQuery, exportQuery;
+  await page.route('**/api/admin/charging-stations?**', route => {
+    listQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 30, totalPages: 2 },
+      deliverySummary: { total: 5, poles: [
+        { pole_id: 1, name: 'Loại A', charging_type: 'DC', power_kw: 60, quantity: 2 },
+        { pole_id: 2, name: 'Loại B', charging_type: 'DC', power_kw: 60, quantity: 3 }
+      ] } } });
+  });
+  await page.route(/\/api\/admin\/charging-stations\/export\?/, route => {
+    exportQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      headers: { 'content-disposition': 'attachment; filename="on.xlsx"' }, body: 'mock download' });
+  });
+  await page.goto('/admin/on-tram/giao-tru?tab=all');
+  const summary = page.getByRole('region', { name: 'Thống kê trụ xuất kho' });
+  await expect(summary).toContainText('Tổng số trụ trên phiếu xuất: 5');
+  await expect(summary).toContainText('Loại A (DC 60 kW): 2 trụ');
+  await expect(summary).toContainText('Loại B (DC 60 kW): 3 trụ');
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await page.getByLabel('Ngày xuất kho từ', { exact: true }).fill('31/02/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(page.getByRole('alert')).toContainText('ngày hợp lệ');
+  await page.getByLabel('Ngày xuất kho từ', { exact: true }).fill('15/11/2026');
+  await page.getByLabel('Ngày xuất kho đến', { exact: true }).fill('16/11/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => listQuery?.get('export_date_from')).toBe('2026-11-15');
+  expect(listQuery.get('export_date_to')).toBe('2026-11-16');
+  await expect(page).toHaveURL(/export_date_from=2026-11-15/);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Xuất Excel', exact: true }).click();
+  await download;
+  expect(exportQuery.get('export_date_from')).toBe('2026-11-15');
+  expect(exportQuery.get('export_date_to')).toBe('2026-11-16');
+  await page.reload();
+  await expect(summary).toContainText('Loại B');
+  await page.goto('/admin/on-tram/on-tram?tab=all&export_date_from=2026-11-15');
+  await expect.poll(() => new URL(page.url()).searchParams.has('export_date_from')).toBe(false);
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await expect(page.getByLabel('Ngày xuất kho từ', { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -265,7 +310,7 @@ async function setup(page, role = 'SUPER_ADMIN', department = 'Phòng Setup và 
     else if (/\/warehouse\/|\/suppliers/.test(pathname)) data = [];
     if (role === 'SALES' && pathname.endsWith('/charging-stations/501')) data = { ...station, permissions: { setup: true } };
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data,
-      pagination: { page: 1, total: 1, totalPages: 1 } }) });
+      pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] } }) });
   });
   await page.addInitScript(() => localStorage.setItem('token', 'ui-on-management'));
   return { errors, mutations };
@@ -306,7 +351,7 @@ test('all ON list stages show proposal context without changing nested tables', 
     nguoi_giao_phu_trach: { id: 6, label: 'Giám đốc' }
   };
   await page.route('**/api/admin/charging-stations?**', route => route.fulfill({ json: {
-    success: true, data: [record], pagination: { page: 1, total: 1, totalPages: 1 }
+    success: true, data: [record], pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] }
   } }));
   for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu', 'on-tram']) {
     await page.goto(`/admin/on-tram/${stage}?tab=all`);

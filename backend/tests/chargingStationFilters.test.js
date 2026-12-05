@@ -15,8 +15,19 @@ test('validates multiple values and real date ranges without dropping invalid in
   assert.deepEqual(params, ['LK', 'NQ', '3', '4', '2026-02-28', '2026-03-01']);
   for (const query of [
     { model: 'bad' }, { creator_id: '0' }, { station_created_from: '2026-02-29' },
-    { actual_on_from: '2026-03-01', actual_on_to: '2026-02-28' }, { typo: 'value' }
+    { actual_on_from: '2026-03-01', actual_on_to: '2026-02-28' },
+    { export_date_from: '2026-02-29' }, { export_date_from: '2026-04-02', export_date_to: '2026-04-01' },
+    { typo: 'value' }
   ]) assert.throws(() => filters.validate(query), { statusCode: 400 });
+});
+
+test('export date bounds apply to the same station shipment', () => {
+  const parsed = filters.validate({ export_date_from: '2026-11-01', export_date_to: '2026-11-30' });
+  const where = [], params = [];
+  filters.append(where, params, parsed);
+  assert.match(where.join(' '), /EXISTS\(SELECT 1 FROM warehouse_exports we[\s\S]*we\.export_date>=\? AND we\.export_date<DATE_ADD\(\?,INTERVAL 1 DAY\)/);
+  assert.deepEqual(params, ['2026-11-01', '2026-11-30']);
+  assert.match(filters.exportDateConditions(filters.validate({ export_date_to: '9999-12-31' })).where[0], /DATE\(we\.export_date\)<=\?/);
 });
 
 test('filter catalogs reuse scoped user options and report missing configuration', async t => {
@@ -49,7 +60,7 @@ test('real SQL applies progress, combined filters and dates before pagination', 
   assert.match(original.name, /^[A-Za-z0-9_]+$/);
   const tables = ['station_proposals', 'charging_stations', 'users', 'charging_station_commitments',
     'warehouse_exports', 'warehouse_export_items', 'charging_station_deployments', 'charging_station_invoices',
-    'charging_station_activity_logs', 'charging_station_contract_files', 'files'];
+    'charging_station_activity_logs', 'charging_station_contract_files', 'files', 'charging_poles'];
   let created = false;
   try {
     await db.query(`CREATE DATABASE \`${database}\``);
@@ -72,8 +83,10 @@ test('real SQL applies progress, combined filters and dates before pagination', 
     [JSON.stringify({ completed: true })]);
     await db.query(`INSERT INTO charging_station_commitments(id,charging_station_id,model,pole_id,quantity,source_key)
       VALUES(1,1,'LK',1,2,'line:1')`);
+    await db.query(`INSERT INTO charging_poles(id,name,charging_type,power_kw,quantity) VALUES
+      (1,'Loại A','DC',60,0),(2,'Loại B','DC',60,0)`);
     await db.query(`INSERT INTO warehouse_exports(id,exporter_user_id,export_date,charging_station_id,destination_type,transport_status)
-      VALUES(1,11,NOW(),1,'STATION','SHIPPING')`);
+      VALUES(1,11,'2026-11-15 23:59:59',1,'STATION','SHIPPING')`);
     await db.query(`INSERT INTO warehouse_export_items(id,export_id,pole_id,commitment_id,quantity,received_quantity)
       VALUES(1,1,1,1,2,1)`);
     await db.query(`INSERT INTO charging_station_deployments(id,charging_station_id,export_item_id,quantity,stage,installation_status,acceptance_status,on_quantity)
@@ -126,6 +139,31 @@ test('real SQL applies progress, combined filters and dates before pagination', 
       assert.equal(list.pagination.total, exported.length, stage);
       if (stage === 'thong-tin-chung') assert.deepEqual(exported.map(row => Number(row.id)), [1]);
     }
+    await db.query(`INSERT INTO warehouse_exports(id,exporter_user_id,export_date,charging_station_id,destination_type,transport_status)
+      VALUES(2,11,'2026-11-16 00:00:00',1,'STATION','RETURNED'),
+            (3,12,'2026-11-15 12:00:00',2,'STATION','FAILED'),
+            (4,11,'2026-11-17 00:00:00',1,'STATION','SHIPPING')`);
+    await db.query(`INSERT INTO warehouse_export_items(id,export_id,pole_id,commitment_id,quantity,received_quantity)
+      VALUES(2,2,2,NULL,3,0),(3,3,1,NULL,7,0),(4,4,1,NULL,10,0)`);
+    assert.deepEqual(await ids({ export_date_from: '2026-11-16', export_date_to: '2026-11-16' }), [1]);
+    assert.deepEqual(await ids({ export_date_from: '2026-11-18', export_date_to: '2026-11-20' }), []);
+    const dated = { export_date_from: '2026-11-15', export_date_to: '2026-11-16' };
+    const list = await stationService.listChargingStations({ stage: 'giao-tru', tab: 'all', page: 2, limit: 1, user, filters: dated });
+    const exported = await stationService.listChargingStationsForExport({ stage: 'giao-tru', tab: 'all', user, filters: dated });
+    assert.equal(list.pagination.total, 1);
+    assert.equal(list.items.length, 0);
+    assert.deepEqual(exported.map(row => Number(row.id)), [1]);
+    assert.equal(list.deliverySummary.total, 5);
+    assert.deepEqual(list.deliverySummary.poles.map(row => [Number(row.pole_id), row.quantity]), [[1, 2], [2, 3]]);
+    const allDates = await stationService.listChargingStations({
+      stage: 'giao-tru', tab: 'all', user, filters: { delivery_status: 'RETURN_PENDING' }
+    });
+    assert.equal(allDates.deliverySummary.total, 15);
+    const empty = await stationService.listChargingStations({
+      stage: 'giao-tru', tab: 'all', user, filters: { export_date_from: '2026-11-18' }
+    });
+    assert.deepEqual(empty.deliverySummary, { total: 0, poles: [] });
+    await assert.rejects(stationService.listChargingStationsForExport({ stage: 'on-tram', tab: 'all', user, filters: dated }), { statusCode: 400 });
   } finally {
     await db.query(`USE \`${original.name}\``);
     if (created) await db.query(`DROP DATABASE \`${database}\``);

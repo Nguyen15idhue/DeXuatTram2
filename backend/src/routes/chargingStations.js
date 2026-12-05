@@ -21,6 +21,9 @@ router.use(requireAuth);
  *       infra_site_status, finance_status, delivery_status, installation_status, acceptance_status, on_status.
  *       Khoảng ngày dùng hậu tố _from và _to (YYYY-MM-DD, bao gồm cả hai đầu) cho proposal_created,
  *       proposal_updated, station_created, station_updated, contract_effective, expected_on và actual_on.
+ *       Riêng stage=giao-tru nhận export_date_from/export_date_to để lọc trạm có phiếu xuất trong khoảng.
+ *       Response có deliverySummary gồm total và poles (pole_id, name, charging_type, power_kw, quantity),
+ *       thống kê trên toàn bộ trạm khớp lọc và các phiếu trong khoảng, tính số trên phiếu kể cả đã hoàn.
  *       Danh mục lựa chọn theo quyền ở /filter-options. Lọc tiến độ tổng hợp chỉ đọc, không khởi tạo cam kết.
  *     security:
  *       - bearerAuth: []
@@ -50,6 +53,8 @@ router.use(requireAuth);
  *         schema:
  *           type: integer
  *           default: 20
+ *       - { in: query, name: export_date_from, schema: { type: string, format: date }, description: Ngày xuất kho từ (chỉ Giao trụ) }
+ *       - { in: query, name: export_date_to, schema: { type: string, format: date }, description: Ngày xuất kho đến (chỉ Giao trụ) }
  *     responses:
  *       200:
  *         description: Thành công

@@ -19,7 +19,8 @@ exports.list = async (req, res) => {
   try {
     const { stage = '', tab = 'need', search = '', page = 1, limit = 20 } = req.query;
     const result = await chargingStationService.listChargingStations({ stage, tab, search, page, limit, user: req.user, filters: req.query });
-    res.json({ success: true, data: result.items, pagination: result.pagination });
+    res.json({ success: true, data: result.items, pagination: result.pagination,
+      ...(result.deliverySummary ? { deliverySummary: result.deliverySummary } : {}) });
   } catch (error) {
     sendError(res, error);
   }

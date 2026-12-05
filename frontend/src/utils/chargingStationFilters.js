@@ -35,16 +35,23 @@ export const STATION_DATE_FILTERS = [
   { key: 'contract_effective', label: 'Ngày hiệu lực hợp đồng' }, { key: 'expected_on', label: 'Ngày dự kiến ON' },
   { key: 'actual_on', label: 'Ngày ON thực tế' }
 ];
+const EXPORT_DATE_FILTER = { key: 'export_date', label: 'Ngày xuất kho' };
+export const stationDateFilters = stage => stage === 'giao-tru'
+  ? [...STATION_DATE_FILTERS, EXPORT_DATE_FILTER] : STATION_DATE_FILTERS;
 export const FILTER_KEYS = [...STATION_FILTERS.map(item => item.key),
-  ...STATION_DATE_FILTERS.flatMap(item => [`${item.key}_from`, `${item.key}_to`])];
+  ...[...STATION_DATE_FILTERS, EXPORT_DATE_FILTER].flatMap(item => [`${item.key}_from`, `${item.key}_to`])];
 const REMOVED_FILTER_KEYS = ['proposal_status', 'priority', 'lead_link', 'proposal_updated_from', 'proposal_updated_to'];
 
 export const isChargingFilterVisible = (spec, statuses) =>
   !spec.stages || spec.stages.some(status => statuses.includes(status));
 
-export const cleanChargingFilterParams = params => {
+export const cleanChargingFilterParams = (params, stage) => {
   const next = new URLSearchParams(params);
   REMOVED_FILTER_KEYS.forEach(key => next.delete(key));
+  if (stage !== 'giao-tru') {
+    next.delete('export_date_from');
+    next.delete('export_date_to');
+  }
   const statuses = next.getAll('station_status');
   for (const spec of STATION_FILTERS) if (!isChargingFilterVisible(spec, statuses)) next.delete(spec.key);
   return next;
@@ -58,29 +65,29 @@ export const pruneChargingFilterDraft = draft => {
   return result;
 };
 
-export const getChargingFilterQuery = params => {
-  const cleaned = cleanChargingFilterParams(params);
+export const getChargingFilterQuery = (params, stage) => {
+  const cleaned = cleanChargingFilterParams(params, stage);
   const result = new URLSearchParams();
   for (const key of FILTER_KEYS) for (const value of cleaned.getAll(key)) if (value) result.append(key, value);
   return result.toString();
 };
 
-export const readChargingFilters = params => {
-  params = cleanChargingFilterParams(params);
+export const readChargingFilters = (params, stage) => {
+  params = cleanChargingFilterParams(params, stage);
   const result = {};
   for (const { key } of STATION_FILTERS) result[key] = params.getAll(key).filter(Boolean);
-  for (const { key } of STATION_DATE_FILTERS) for (const part of ['from', 'to']) {
+  for (const { key } of stationDateFilters(stage)) for (const part of ['from', 'to']) {
     result[`${key}_${part}`] = formatContractDateInput(params.get(`${key}_${part}`) || '');
   }
   return result;
 };
 
-export const writeChargingFilters = (params, draft) => {
-  const next = cleanChargingFilterParams(params);
+export const writeChargingFilters = (params, draft, stage) => {
+  const next = cleanChargingFilterParams(params, stage);
   draft = pruneChargingFilterDraft(draft);
   FILTER_KEYS.forEach(key => next.delete(key));
   for (const { key } of STATION_FILTERS) for (const value of draft[key] || []) next.append(key, value);
-  for (const { key, label } of STATION_DATE_FILTERS) {
+  for (const { key, label } of stationDateFilters(stage)) {
     const dates = {};
     for (const part of ['from', 'to']) {
       const field = `${key}_${part}`;

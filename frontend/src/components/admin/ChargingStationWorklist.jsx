@@ -160,12 +160,13 @@ const ChargingStationWorklist = ({ stage }) => {
   const { token, user } = useAuth();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const filterQuery = getChargingFilterQuery(params);
+  const filterQuery = getChargingFilterQuery(params, stage);
   const tab = TABS.some((item) => item.key === params.get("tab"))
     ? params.get("tab")
     : "need";
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({});
+  const [exportSummary, setExportSummary] = useState(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const query = useDebouncedValue(search, 400);
@@ -185,6 +186,7 @@ const ChargingStationWorklist = ({ stage }) => {
     async (targetPage = 1) => {
       const sequence = ++loadSequence.current;
       setLoading(true);
+      setExportSummary(null);
       try {
         const requestParams = new URLSearchParams({
             stage,
@@ -196,9 +198,14 @@ const ChargingStationWorklist = ({ stage }) => {
         new URLSearchParams(filterQuery).forEach((value, key) => requestParams.append(key, value));
         const response = await chargingStationService.getAll(requestParams.toString(), token);
         if (!response.success) throw new Error(response.message || "Không tải được danh sách ON trạm");
+        if (stage === "giao-tru" && (!response.deliverySummary || !Array.isArray(response.deliverySummary.poles)
+          || !Number.isFinite(response.deliverySummary.total))) {
+          throw new Error("Không tải được thống kê trụ xuất kho");
+        }
         if (sequence !== loadSequence.current) return;
         setItems(response.data || []);
         setPagination(response.pagination || {});
+        setExportSummary(response.deliverySummary || null);
         setError("");
       } catch (loadError) {
         if (sequence !== loadSequence.current) return;
@@ -323,7 +330,18 @@ const ChargingStationWorklist = ({ stage }) => {
         <ChargingStationExportButton stage={stage} tab={tab} search={query} filters={filterQuery}
           disabled={query !== search} token={token} />
       </FilterBar>
-      <ChargingStationFilters params={params} setParams={setParams} token={token} />
+      <ChargingStationFilters params={params} setParams={setParams} token={token} stage={stage} />
+      {stage === "giao-tru" && exportSummary && !loading && !error && (
+        <section aria-label="Thống kê trụ xuất kho" className="rounded-lg border bg-base-100 p-3 space-y-1">
+          <div className="font-semibold">Tổng số trụ trên phiếu xuất: {exportSummary.total}</div>
+          <p className="text-xs text-base-content/70">Theo các phiếu trong khoảng ngày xuất kho và toàn bộ trạm khớp bộ lọc; gồm phiếu đang giao, thất bại hoặc đã hoàn.</p>
+          <div className="flex flex-wrap gap-2">
+            {exportSummary.poles.map(pole => <span className="badge badge-outline h-auto py-1" key={pole.pole_id}>
+              {pole.name} ({pole.charging_type} {pole.power_kw} kW): {pole.quantity} trụ
+            </span>)}
+          </div>
+        </section>
+      )}
       <ChargingStationTable
         personalTableKey={`on.${stage}`}
         showProposalColumns
