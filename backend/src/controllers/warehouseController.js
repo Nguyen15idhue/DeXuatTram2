@@ -41,7 +41,7 @@ exports.deletePole = async (req, res) => {
 exports.listImports = async (req, res) => {
   try {
     const result = await warehouseService.listImports(req.query);
-    res.json({ success: true, data: result.items, pagination: result.pagination });
+    res.json({ success: true, data: result.items, pagination: result.pagination, summary: result.summary });
   } catch (error) { sendError(res, error); }
 };
 
@@ -62,7 +62,7 @@ exports.createImport = async (req, res) => {
 exports.listExports = async (req, res) => {
   try {
     const result = await warehouseService.listExports(req.query);
-    res.json({ success: true, data: result.items, pagination: result.pagination });
+    res.json({ success: true, data: result.items, pagination: result.pagination, summary: result.summary });
   } catch (error) { sendError(res, error); }
 };
 

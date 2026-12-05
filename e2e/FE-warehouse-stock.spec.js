@@ -5,6 +5,7 @@ test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false, readError = false, supplierPages = false, supplierPageError = false } = {}) => {
   const errors = [];
   const writes = [];
+  const warehouseRequests = [];
   const suppliers = [{ id: 1, name: 'Supplier A' }, { id: 2, name: 'Supplier B' }];
   const poles = {
     1: [
@@ -19,6 +20,10 @@ const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
+    if (path === '/api/admin/warehouse/imports' || path === '/api/admin/warehouse/exports') {
+      warehouseRequests.push({ path, params: url.searchParams });
+      return route.fulfill({ json: { success: true, data: [], summary: [], pagination: { page: 1, total: 0, totalPages: 0 } } });
+    }
     let data = [];
     if (path === '/api/auth/me') {
       data = { user: { id: 1, role, full_name: 'Warehouse Tester', department: 'Back Office', custom_data: { department: 'Back Office' } } };
@@ -57,8 +62,123 @@ const setup = async (page, { role = 'ADMIN', conflict = false, saveError = false
     }
     await route.fulfill({ json: { success: true, data } });
   });
-  return { errors, writes };
+  return { errors, writes, warehouseRequests };
 };
+
+for (const tab of ['imports', 'exports']) {
+  for (const mobile of [false, true]) {
+    test(`${tab} date filters accept Vietnamese dates and preserve ISO API values${mobile ? ' on mobile' : ''}`, async ({ page }) => {
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript(() => { HTMLInputElement.prototype.showPicker = undefined; });
+      const { errors, warehouseRequests } = await setup(page);
+      await page.goto(`/admin/kho?tab=${tab}`);
+      await expect.poll(() => warehouseRequests.length).toBeGreaterThan(0);
+      await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+      const from = page.getByLabel('Từ ngày', { exact: true });
+      const to = page.getByLabel('Đến ngày', { exact: true });
+      await expect(from).toHaveAttribute('placeholder', 'dd/mm/yyyy');
+      await from.fill('29/02/2024');
+      await to.fill('05/12/2026');
+      await expect.poll(() => warehouseRequests.at(-1).params.get('date_to')).toBe('2026-12-05');
+      expect(warehouseRequests.at(-1).params.get('date_from')).toBe('2024-02-29');
+      await page.getByRole('combobox').first().selectOption('1');
+      await expect.poll(() => warehouseRequests.at(-1).params.get('supplier_id')).toBe('1');
+      if (tab === 'exports') {
+        await page.getByRole('combobox').nth(1).selectOption('PROJECT');
+        await expect.poll(() => warehouseRequests.at(-1).params.get('destination_type')).toBe('PROJECT');
+      }
+      expect(warehouseRequests.at(-1).params.get('date_from')).toBe('2024-02-29');
+      expect(warehouseRequests.at(-1).params.get('date_to')).toBe('2026-12-05');
+      await from.fill('31/02/2024');
+      await expect(page.getByRole('alert')).toContainText('Nhập ngày hợp lệ theo dd/mm/yyyy');
+      await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+      await expect(from).toBeVisible();
+      expect(warehouseRequests.at(-1).params.get('date_from')).toBe('2024-02-29');
+      await page.getByRole('button', { name: 'Chọn từ ngày', exact: true }).click();
+      await page.getByLabel('Lịch từ ngày', { exact: true }).fill('2025-03-04');
+      await expect(from).toHaveValue('04/03/2025');
+      await expect.poll(() => warehouseRequests.at(-1).params.get('date_from')).toBe('2025-03-04');
+      await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+      await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+      await expect(from).toHaveValue('04/03/2025');
+      await expect(to).toHaveValue('05/12/2026');
+      await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+      await expect.poll(() => warehouseRequests.at(-1).params.has('date_from')).toBe(false);
+      expect(warehouseRequests.at(-1).params.has('date_to')).toBe(false);
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
+for (const tab of ['imports', 'exports']) {
+  test(`${tab} summary covers all filtered pages and reports errors`, async ({ page }) => {
+    const { errors } = await setup(page);
+    await page.route(`**/api/admin/warehouse/${tab}?*`, async route => {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.get('search') === 'error') {
+        return route.fulfill({ status: 500, json: { success: false, message: 'Lỗi thống kê kho' } });
+      }
+      if (params.get('search') === 'invalid') {
+        return route.fulfill({ json: { success: true, data: [], summary: [{ charging_type: 'DC', power_kw: '60', quantity: null }] } });
+      }
+      const summary = params.get('search') === 'empty' ? []
+        : params.has('supplier_id') ? [{ charging_type: 'DC', power_kw: '60.00', quantity: '5' }]
+        : [{ charging_type: 'AC', power_kw: '30.00', quantity: '3' }, { charging_type: 'DC', power_kw: '60.00', quantity: '12' }];
+      return route.fulfill({ json: { success: true, data: [], summary, pagination: {
+        page: Number(params.get('page')), limit: 20, total: 21, totalPages: 2
+      } } });
+    });
+    await page.goto(`/admin/kho?tab=${tab}`);
+    const summary = page.getByRole('region', { name: 'Thống kê số trụ theo bộ lọc' });
+    await expect(summary).toContainText('AC 30 kW: 3 trụ');
+    await expect(summary).toContainText('DC 60 kW: 12 trụ');
+    if (tab === 'exports') await expect(summary).toContainText('chưa trừ trụ đã hoàn');
+    await page.getByRole('button', { name: 'Sau', exact: true }).click();
+    await expect(summary).toContainText('DC 60 kW: 12 trụ');
+    await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
+    await page.getByRole('combobox').first().selectOption('1');
+    await expect(summary).toContainText('DC 60 kW: 5 trụ');
+    await expect(summary).toContainText('chỉ tính trụ của nhà cung cấp đã chọn');
+    await expect(summary).not.toContainText('AC 30 kW');
+    const search = page.getByPlaceholder(tab === 'imports'
+      ? 'Tìm phiếu nhập theo mã, trạm, người nhập, NCC hoặc ngày'
+      : 'Tìm phiếu xuất theo mã, nơi nhận, NCC hoặc ngày');
+    await search.fill('empty');
+    await expect(summary).toContainText('Không có trụ phù hợp');
+    await search.fill('error');
+    await expect(page.getByText('Lỗi thống kê kho')).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    await search.fill('invalid');
+    await expect(page.getByText('Dữ liệu thống kê số trụ không hợp lệ')).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a slower previous warehouse response cannot replace newer filtered statistics', async ({ page }) => {
+  const { errors } = await setup(page);
+  let slowStarted = false;
+  await page.route('**/api/admin/warehouse/imports?*', async route => {
+    const search = new URL(route.request().url()).searchParams.get('search');
+    if (search === 'slow') {
+      slowStarted = true;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    await route.fulfill({ json: { success: true, data: [], pagination: { page: 1, total: 0, totalPages: 0 },
+      summary: [{ charging_type: 'DC', power_kw: '60', quantity: search === 'slow' ? '1' : '5' }] } });
+  });
+  await page.goto('/admin/kho?tab=imports');
+  const summary = page.getByRole('region', { name: 'Thống kê số trụ theo bộ lọc' });
+  await expect(summary).toContainText('5 trụ');
+  const search = page.getByPlaceholder('Tìm phiếu nhập theo mã, trạm, người nhập, NCC hoặc ngày');
+  await search.fill('slow');
+  await expect.poll(() => slowStarted).toBe(true);
+  await search.fill('fast');
+  await expect(summary).toContainText('5 trụ');
+  await page.waitForTimeout(2100);
+  await expect(summary).toContainText('5 trụ');
+  expect(errors).toEqual([]);
+});
 
 test('warehouse defaults to stock and preserves explicitly selected tabs', async ({ page }) => {
   const { errors } = await setup(page);

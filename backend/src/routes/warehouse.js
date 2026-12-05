@@ -101,8 +101,34 @@ router.delete('/poles/:id', warehouseController.deletePole);
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *       - in: query
+ *         name: supplier_id
+ *         schema: { type: integer }
+ *       - in: query
+ *         name: date_from
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: date_to
+ *         schema: { type: string, format: date }
  *     responses:
- *       200: { description: Thành công }
+ *       200:
+ *         description: Danh sách và summary theo loại sạc, công suất trên toàn bộ phiếu; lọc nhà cung cấp chỉ cộng dòng tương ứng
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 summary:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       charging_type: { type: string, enum: [AC, DC] }
+ *                       power_kw: { type: string, example: "30.00" }
+ *                       quantity: { type: string, example: "3" }
  */
 router.get('/imports', warehouseController.listImports);
 
@@ -168,8 +194,37 @@ router.post('/imports', warehouseController.createImport);
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *       - in: query
+ *         name: supplier_id
+ *         schema: { type: integer }
+ *       - in: query
+ *         name: destination_type
+ *         schema: { type: string }
+ *       - in: query
+ *         name: date_from
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: date_to
+ *         schema: { type: string, format: date }
  *     responses:
- *       200: { description: Thành công }
+ *       200:
+ *         description: Danh sách và summary số trụ trên phiếu theo loại sạc, công suất; chưa trừ số đã hoàn
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 summary:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       charging_type: { type: string, enum: [AC, DC] }
+ *                       power_kw: { type: string, example: "30.00" }
+ *                       quantity: { type: string, example: "3" }
  */
 router.get('/exports', warehouseController.listExports);
 
