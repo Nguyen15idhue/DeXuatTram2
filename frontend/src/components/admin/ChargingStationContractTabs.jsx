@@ -10,6 +10,8 @@ import { calculateContractExpiry, calculateExpectedOnDate, getContractTermYears,
 import ChargingStationNeedBadge from './ChargingStationNeedBadge';
 import ChargingStationTable from './ChargingStationTable';
 import ChargingStationExportButton from './ChargingStationExportButton';
+import ChargingStationFilters from './ChargingStationFilters';
+import { getChargingFilterQuery } from '../../utils/chargingStationFilters';
 import {
   CS_CONTRACT_VARIANT,
   getCsFinanceSummary,
@@ -57,10 +59,12 @@ const ChargingStationContractTabs = () => {
   const { token, user } = useAuth();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const filterQuery = getChargingFilterQuery(searchParams);
   const requestedTab = searchParams.get('tab');
   const tab = TABS.some((item) => item.key === requestedTab) ? requestedTab : 'need';
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const loadSequence = useRef(0);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
   const [search, setSearch] = useState('');
@@ -96,6 +100,7 @@ const ChargingStationContractTabs = () => {
 
   const load = useCallback(async (targetPage) => {
     if (!token) return;
+    const sequence = ++loadSequence.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -104,9 +109,11 @@ const ChargingStationContractTabs = () => {
         page: String(targetPage),
         limit: String(PAGE_SIZE)
       });
+      new URLSearchParams(filterQuery).forEach((value, key) => params.append(key, value));
       if (debouncedSearch) params.set('search', debouncedSearch);
       const response = await chargingStationService.getAll(params.toString(), token);
       if (!response?.success) throw new Error(response?.message || 'Không tải được danh sách hợp đồng');
+      if (sequence !== loadSequence.current) return;
       setItems(response?.data || []);
       setPagination(response?.pagination || {
         page: targetPage,
@@ -115,12 +122,13 @@ const ChargingStationContractTabs = () => {
         totalPages: 1
       });
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       setItems([]);
       setToast({ message: error?.message || 'Không tải được danh sách trạm sạc', type: 'error' });
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [token, tab, debouncedSearch]);
+  }, [token, tab, debouncedSearch, filterQuery]);
 
   useEffect(() => {
     setPage(1);
@@ -397,9 +405,11 @@ const ChargingStationContractTabs = () => {
         <span className="whitespace-nowrap text-sm text-base-content/60">
           Tổng: <strong className="text-base-content">{pagination.total}</strong> bản ghi
         </span>
-        <ChargingStationExportButton stage="khoi-tao-hop-dong" tab={tab} search={debouncedSearch}
+        <ChargingStationExportButton stage="khoi-tao-hop-dong" tab={tab} search={debouncedSearch} filters={filterQuery}
           disabled={debouncedSearch !== search} token={token} />
       </FilterBar>
+
+      <ChargingStationFilters params={searchParams} setParams={setSearchParams} token={token} />
 
       <ChargingStationTable
         personalTableKey="on.contract"

@@ -883,8 +883,9 @@ export const shippingCarrierService = {
 };
 
 export const chargingStationService = {
-  async exportExcel({ stage, tab, search }, token) {
+  async exportExcel({ stage, tab, search, filters = '' }, token) {
     const params = new URLSearchParams({ stage, tab, search });
+    new URLSearchParams(filters).forEach((value, key) => params.append(key, value));
     const response = await api.downloadWithAuth(`/admin/charging-stations/export?${params}`, token);
     if (!response.headers.get('content-type')?.includes('spreadsheetml')) {
       throw new Error('Máy chủ trả về nội dung không phải file Excel');
@@ -893,6 +894,9 @@ export const chargingStationService = {
     const name = parseDispositionFilename(response.headers.get('content-disposition')) || `on-tram_${stage}_${tab}.xlsx`;
     triggerDownload(objectUrl, name);
     setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+  },
+  getFilterOptions(token) {
+    return api.getWithAuth('/admin/charging-stations/filter-options', token);
   },
   getActivity(id, step, page, token) {
     return api.getWithAuth(`/admin/charging-stations/${id}/activity?${new URLSearchParams({ step, page, limit: 20 })}`, token);

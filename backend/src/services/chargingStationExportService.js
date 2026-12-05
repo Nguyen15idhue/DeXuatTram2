@@ -2,7 +2,7 @@ const ExcelJS = require('exceljs');
 const stationService = require('./chargingStationService');
 const { CONTRACT_LABELS: CONTRACT, INFRA_LABELS: INFRA, financeLabel } = require('./chargingStationDisplay');
 
-const STAGES = ['khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu'];
+const STAGES = ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu', 'on-tram'];
 const COLUMNS = [
   ['Mã trạm', 18], ['Trạng thái hợp đồng', 24], ['Hạ tầng điện', 18], ['Hạ tầng mặt bằng', 20],
   ['Trạng thái tài chính', 34], ['Trạng thái giao trụ', 30], ['Trạng thái lắp trụ', 23],
@@ -14,10 +14,14 @@ const COLUMNS = [
 ];
 const MODELS = { NQ: 'Nhượng quyền', LK: 'Liên kết', TDT: 'Tự đầu tư', NQ_LK: 'Nhượng quyền + Liên kết' };
 const REGIONS = { Bac: 'Miền Bắc', Trung: 'Miền Trung', Nam: 'Miền Nam' };
+const DELIVERY = { NOT: 'Chưa giao', SHIPPING: 'Đang vận chuyển', PARTIAL: 'Đã giao một phần',
+  DONE: 'Đã giao hàng thành công', FAILED: 'Giao thất bại', RETURN_PENDING: 'Có chuyến chờ hoàn hàng', RETURNED: 'Đã hoàn' };
+const INSTALLATION = { NOT: 'Chưa lắp trụ', DOING: 'Đang lắp trụ', DONE: 'Đã lắp xong' };
+const ACCEPTANCE = { NOT: 'Chưa nghiệm thu', DOING: 'Đã nghiệm thu một phần', DONE: 'Đã nghiệm thu' };
+const ON = { NOT: 'Chưa tích hợp', DOING: 'Đã tích hợp một phần', DONE: 'Đã tích hợp xong' };
 const localDateTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'medium'
 });
-const isFlag = (value) => Number(value) === 1;
 const text = (value) => {
   const label = value && typeof value === 'object' ? value.label ?? value.full_name ?? value.name ?? value.value : value;
   return ['number', 'string'].includes(typeof label) ? String(label).trim() : '';
@@ -32,17 +36,6 @@ const cost = (value) => {
 };
 const label = (options, value) => Object.hasOwn(options, value) ? options[value] : '';
 
-const deliveryLabel = (row) => {
-  if (isFlag(row.shipment_return_pending)) return 'Có chuyến chờ hoàn hàng';
-  if (isFlag(row.delivery_complete)) return 'Đã giao hàng thành công';
-  if (isFlag(row.delivery_partial)) return 'Đã giao một phần';
-  if (isFlag(row.shipment_in_transit)) return 'Đang vận chuyển';
-  if (isFlag(row.shipment_failed)) return 'Giao thất bại';
-  if (isFlag(row.shipment_returned)) return 'Đã hoàn';
-  if (isFlag(row.delivery_exported)) return 'Đang vận chuyển';
-  return 'Chưa giao';
-};
-
 const exportRow = (row) => {
   const data = json(row.proposal_data) || {};
   const scale = json(row.chot_so_luong_tru);
@@ -53,15 +46,12 @@ const exportRow = (row) => {
   );
   const model = text(data.mo_hinh_dau_tu);
   const region = text(data.vung_mien);
-  const active = row.status !== 'CANCELLED';
   const created = number(row.proposal_created_epoch);
   return [
     text(row.ma_tram), label(CONTRACT, row.contract_status), label(INFRA, row.infra_power_status), label(INFRA, row.infra_site_status),
-    financeLabel(row), deliveryLabel(row),
-    isFlag(row.installation_complete) ? 'Đã lắp xong' : isFlag(row.installation_started) ? 'Đang lắp trụ' : 'Chưa lắp trụ',
-    isFlag(row.acceptance_complete) ? 'Đã nghiệm thu' : isFlag(row.acceptance_partial) ? 'Đã nghiệm thu một phần'
-      : isFlag(row.acceptance_failed) ? 'Nghiệm thu không đạt' : 'Chưa nghiệm thu',
-    !active ? 'Đã hủy' : isFlag(row.on_complete) ? 'Đã tích hợp xong' : isFlag(row.on_partial) ? 'Đã tích hợp một phần' : 'Chưa tích hợp',
+    financeLabel(row), label(DELIVERY, row.filter_delivery_status),
+    label(INSTALLATION, row.filter_installation_status), label(ACCEPTANCE, row.filter_acceptance_status),
+    label(ON, row.filter_on_status),
     text(row.ma_de_xuat), text(data.lk_ten_phap_nhan) || text(data.nq_ten_khach_hang) || text(row.owner_name),
     text(data.lk_sdt) || text(data.nq_sdt) || text(row.owner_phone), label(MODELS, model) || model,
     text(row.address), text(data.province), label(REGIONS, region) || region, latitude, longitude, mapUrl,
@@ -78,11 +68,11 @@ const exportRow = (row) => {
   ];
 };
 
-const buildExport = async ({ stage, tab = 'need', search = '', user }) => {
+const buildExport = async ({ stage, tab = 'need', search = '', user, filters = {} }) => {
   if (!STAGES.includes(stage) || !['need', 'completed', 'all'].includes(tab) || typeof search !== 'string') {
     throw Object.assign(new Error('Bước, tab hoặc từ khóa ON trạm không hợp lệ'), { statusCode: 400 });
   }
-  const rows = await stationService.listChargingStationsForExport({ stage, tab, search, user });
+  const rows = await stationService.listChargingStationsForExport({ stage, tab, search, user, filters });
   if (!rows.length) throw Object.assign(new Error('Không có ON trạm phù hợp để xuất Excel'), { statusCode: 404 });
 
   const workbook = new ExcelJS.Workbook();

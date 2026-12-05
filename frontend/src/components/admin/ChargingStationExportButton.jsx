@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { chargingStationService } from '../../services/api';
 import { Button, Toast } from '../ui';
 
-const ChargingStationExportButton = ({ stage, tab, search, token, disabled }) => {
+const ChargingStationExportButton = ({ stage, tab, search, filters, token, disabled }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -11,7 +11,7 @@ const ChargingStationExportButton = ({ stage, tab, search, token, disabled }) =>
     setError('');
     setBusy(true);
     try {
-      await chargingStationService.exportExcel({ stage, tab, search }, token);
+      await chargingStationService.exportExcel({ stage, tab, search, filters }, token);
     } catch (error) {
       setError(error.message || 'Không thể xuất Excel ON trạm');
     } finally {

@@ -570,7 +570,7 @@ const advanceProposalToDeploying = async (proposalId, ctx = {}, executor = null)
   } finally { if (!executor) connection.release(); }
 };
 
-const buildStationListQuery = async ({ stage, tab, search, user }) => {
+const buildStationListQuery = async ({ stage, tab, search, user, filters = {} }) => {
   const where = [];
   const params = [];
   const scope = await buildProposalScope(user);
@@ -585,6 +585,7 @@ const buildStationListQuery = async ({ stage, tab, search, user }) => {
     params.push(like, like, like, like, like);
   }
 
+  require('./chargingStationFilterService').append(where, params, filters);
   const whereClause = `WHERE ${where.join(' AND ')}`;
   const orderBy = (!stage || stage === 'thong-tin-chung') && tab === 'all'
     ? "CASE WHEN cs.status = 'CANCELLED' THEN 1 ELSE 0 END ASC, cs.updated_at DESC, cs.id DESC"
@@ -600,12 +601,13 @@ const proposalPersonValueSql = (key) => `NULLIF(CASE
   ELSE JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.${key}')) END, 'null')`;
 
 const listChargingStations = async ({
-  stage = '', tab = 'need', search = '', page = 1, limit = 20, user = null
+  stage = '', tab = 'need', search = '', page = 1, limit = 20, user = null, filters = {}
 } = {}) => {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 20));
   const offset = (safePage - 1) * safeLimit;
-  const { whereClause, params, orderBy } = await buildStationListQuery({ stage, tab, search, user });
+  const parsedFilters = require('./chargingStationFilterService').validate(filters);
+  const { whereClause, params, orderBy } = await buildStationListQuery({ stage, tab, search, user, filters: parsedFilters });
   const [countRows] = await pool.query(
     `SELECT COUNT(*) AS total FROM charging_stations cs
      JOIN station_proposals p ON p.id = cs.proposal_id
@@ -653,7 +655,9 @@ const listChargingStations = async ({
       const record = withReadiness(row);
       const deadlineActive = readiness.isDeadlineActive(record);
       const fulfillment = await require('./chargingStationShippingService').getSummary(row.id, pool, {
-        initialize: !!stage && stage !== 'thong-tin-chung', allowReview: true
+        initialize: !!stage && stage !== 'thong-tin-chung'
+          && !['delivery_status', 'installation_status', 'acceptance_status', 'on_status'].some(key => parsedFilters[key].length),
+        allowReview: true
       });
       const deployments = await require('./chargingStationDeploymentService').getDeployments(row.id);
       const contractFiles = stage === 'khoi-tao-hop-dong' ? await getContractFiles(row.id) : undefined;
@@ -2562,42 +2566,28 @@ exports.INSTALLATION_TABS = Object.keys(CHARGING_STATION_STAGE_TAB_FILTERS['lap-
 exports.STATUS_LABELS = STATUS_LABELS;
 exports.SUB_STATUS_LABELS = SUB_STATUS_LABELS;
 exports.listChargingStations = listChargingStations;
-exports.listChargingStationsForExport = async ({ stage, tab, search, user }) => {
+exports.listChargingStationsForExport = async ({ stage, tab, search, user, filters = {} }) => {
   if (!user) throw err('Chưa xác thực', 401);
-  const { whereClause, params, orderBy } = await buildStationListQuery({ stage, tab, search, user });
-  const portionExists = (condition) => `EXISTS(
-    SELECT 1 FROM charging_station_deployments d
-    WHERE d.charging_station_id=cs.id AND d.returned_at IS NULL AND ${condition}
-  )`;
-  const shipmentExists = (condition) => `EXISTS(
-    SELECT 1 FROM warehouse_exports we
-    WHERE we.charging_station_id=cs.id AND we.destination_type='STATION' AND ${condition}
-  )`;
+  const filterService = require('./chargingStationFilterService');
+  const parsedFilters = filterService.validate(filters);
+  const { whereClause, params, orderBy } = await buildStationListQuery({ stage, tab, search, user, filters: parsedFilters });
+  const personName = (alias, key, value) => `COALESCE(${alias}.full_name,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.${key}.label')), ''),
+    CASE WHEN ${value} REGEXP '^[1-9][0-9]*$' THEN CONCAT('User #', ${value}) ELSE ${value} END)`;
   const select = selectChargingStations(`,
     p.custom_data AS proposal_data, p.latitude, p.longitude,
     UNIX_TIMESTAMP(p.created_at) AS proposal_created_epoch,
-    creator.full_name AS proposer_name, assignee.full_name AS assignee_name, director.full_name AS director_name,
-    ${stationWork.stageFilters['lap-tru'].completed} AS installation_complete,
-    ${stationWork.stageFilters['nghiem-thu'].completed} AS acceptance_complete,
-    ${stationWork.allOperating} AS on_complete,
-    ${portionExists("d.installation_status <> 'NOT'")} AS installation_started,
-    ${portionExists("d.acceptance_status = 'PASSED'")} AS acceptance_partial,
-    ${portionExists("d.acceptance_status = 'FAILED'")} AS acceptance_failed,
-    ${portionExists('d.on_quantity > 0')} AS on_partial,
-    ${shipmentExists("we.transport_status = 'RETURN_PENDING'")} AS shipment_return_pending,
-    ${shipmentExists("we.transport_status IN ('PENDING','SHIPPING')")} AS shipment_in_transit,
-    ${shipmentExists("we.transport_status = 'FAILED'")} AS shipment_failed,
-    ${shipmentExists("we.transport_status = 'RETURNED'")} AND NOT ${shipmentExists("we.transport_status <> 'RETURNED' OR we.transport_status IS NULL")} AS shipment_returned,
-    EXISTS(SELECT 1 FROM charging_station_commitments c
-           JOIN warehouse_export_items i ON i.commitment_id=c.id
-           WHERE c.charging_station_id=cs.id AND i.received_quantity>0) AS delivery_partial,
-    EXISTS(SELECT 1 FROM charging_station_commitments c
-           JOIN warehouse_export_items i ON i.commitment_id=c.id
-           WHERE c.charging_station_id=cs.id AND i.quantity>i.returned_quantity) AS delivery_exported`,
+    ${filterService.summarySql.deliveryStatus} AS filter_delivery_status,
+    ${filterService.summarySql.installationStatus} AS filter_installation_status,
+    ${filterService.summarySql.acceptanceStatus} AS filter_acceptance_status,
+    ${filterService.summarySql.onStatus} AS filter_on_status,
+    ${personName('proposer', 'nguoi_de_xuat', filterService.proposer)} AS proposer_name,
+    ${personName('assignee', 'nguoi_phu_trach', filterService.person('nguoi_phu_trach'))} AS assignee_name,
+    ${personName('director', 'nguoi_giao_phu_trach', filterService.person('nguoi_giao_phu_trach'))} AS director_name`,
   `
-  LEFT JOIN users creator ON creator.id = p.user_id
-  LEFT JOIN users assignee ON assignee.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.id')) AS UNSIGNED)
-  LEFT JOIN users director ON director.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_giao_phu_trach.id')) AS UNSIGNED)`);
+  LEFT JOIN users proposer ON CAST(${filterService.proposer} AS CHAR) = CAST(proposer.id AS CHAR)
+  LEFT JOIN users assignee ON CAST(${filterService.person('nguoi_phu_trach')} AS CHAR) = CAST(assignee.id AS CHAR)
+  LEFT JOIN users director ON CAST(${filterService.person('nguoi_giao_phu_trach')} AS CHAR) = CAST(director.id AS CHAR)`);
   const [rows] = await pool.query(`${select} ${whereClause} ORDER BY ${orderBy}`, params);
   return rows.map(withReadiness);
 };

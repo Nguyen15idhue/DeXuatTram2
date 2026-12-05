@@ -7,6 +7,9 @@ import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { AlertTriangle, MoreVertical } from 'lucide-react';
 import { Badge, Button, ConfirmDialog, Dialog, FilterBar, Input, Pagination, Toast } from '../ui';
 import ChargingStationTable from './ChargingStationTable';
+import ChargingStationFilters from './ChargingStationFilters';
+import ChargingStationExportButton from './ChargingStationExportButton';
+import { getChargingFilterQuery } from '../../utils/chargingStationFilters';
 import ChargingStationCareModal from './ChargingStationCareModal';
 import ChargingStationCommitmentDialog from './ChargingStationCommitmentDialog';
 import ChargingStationEarlyDeliveryDialog from './ChargingStationEarlyDeliveryDialog';
@@ -47,12 +50,14 @@ const ChargingStationTab = ({ stage }) => {
   const { token, user } = useAuth();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const filterQuery = getChargingFilterQuery(searchParams);
   const requestedTab = searchParams.get('tab');
   const tab = TABS.some((item) => item.key === requestedTab) ? requestedTab : 'all';
   const isFullManager = isOnStationFullManager(user);
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const loadSequence = useRef(0);
   const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
@@ -80,23 +85,27 @@ const ChargingStationTab = ({ stage }) => {
 
   const load = useCallback(async (targetPage) => {
     if (!token) return;
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError('');
     try {
       const params = new URLSearchParams({ stage, tab, page: targetPage, limit: PAGE_SIZE });
+      new URLSearchParams(filterQuery).forEach((value, key) => params.append(key, value));
       if (debouncedSearch) params.set('search', debouncedSearch);
       const res = await chargingStationService.getAll(params.toString(), token);
       if (res?.success === false) throw new Error(res.message || 'Không tải được danh sách ON trạm');
+      if (sequence !== loadSequence.current) return;
       setItems(res?.data || []);
       setPagination(res?.pagination || { page: targetPage, limit: PAGE_SIZE, total: 0, totalPages: 1 });
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       setLoadError(error?.message || 'Không tải được danh sách ON trạm');
       setToast({ message: error?.message || 'Không tải được danh sách ON trạm', type: 'error' });
       setItems([]);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [token, stage, tab, debouncedSearch]);
+  }, [token, stage, tab, debouncedSearch, filterQuery]);
 
   useEffect(() => {
     setPage(1);
@@ -614,7 +623,11 @@ const ChargingStationTab = ({ stage }) => {
         <span className="text-sm text-base-content/60 whitespace-nowrap">
           Tổng: <strong className="text-base-content">{pagination.total}</strong> bản ghi
         </span>
+        <ChargingStationExportButton stage={stage} tab={tab} search={debouncedSearch} filters={filterQuery}
+          disabled={debouncedSearch !== search} token={token} />
       </FilterBar>
+
+      <ChargingStationFilters params={searchParams} setParams={setSearchParams} token={token} />
 
       <ChargingStationTable
         personalTableKey="on.general"

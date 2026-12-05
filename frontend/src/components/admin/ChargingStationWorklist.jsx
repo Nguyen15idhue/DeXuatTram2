@@ -6,6 +6,8 @@ import useDebouncedValue from "../../hooks/useDebouncedValue";
 import { Badge, Button, Dialog, FilterBar, Input, PageHeader, Pagination } from "../ui";
 import ChargingStationTable from "./ChargingStationTable";
 import ChargingStationExportButton from "./ChargingStationExportButton";
+import ChargingStationFilters from "./ChargingStationFilters";
+import { getChargingFilterQuery } from "../../utils/chargingStationFilters";
 import ChargingStationFulfillment from "./ChargingStationFulfillment";
 import ChargingStationGroupedProgress from "./ChargingStationGroupedProgress";
 import ChargingStationOnModal from "./ChargingStationOnModal";
@@ -158,6 +160,7 @@ const ChargingStationWorklist = ({ stage }) => {
   const { token, user } = useAuth();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
+  const filterQuery = getChargingFilterQuery(params);
   const tab = TABS.some((item) => item.key === params.get("tab"))
     ? params.get("tab")
     : "need";
@@ -167,6 +170,7 @@ const ChargingStationWorklist = ({ stage }) => {
   const [search, setSearch] = useState("");
   const query = useDebouncedValue(search, 400);
   const [loading, setLoading] = useState(false);
+  const loadSequence = useRef(0);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [counts, setCounts] = useState({});
@@ -179,29 +183,31 @@ const ChargingStationWorklist = ({ stage }) => {
   const savingDelivery = useRef(false);
   const load = useCallback(
     async (targetPage = 1) => {
+      const sequence = ++loadSequence.current;
       setLoading(true);
       try {
-        const response = await chargingStationService.getAll(
-          new URLSearchParams({
+        const requestParams = new URLSearchParams({
             stage,
             tab,
             page: targetPage,
             limit: 20,
             search: query,
-          }).toString(),
-          token,
-        );
+          });
+        new URLSearchParams(filterQuery).forEach((value, key) => requestParams.append(key, value));
+        const response = await chargingStationService.getAll(requestParams.toString(), token);
         if (!response.success) throw new Error(response.message || "Không tải được danh sách ON trạm");
+        if (sequence !== loadSequence.current) return;
         setItems(response.data || []);
         setPagination(response.pagination || {});
         setError("");
       } catch (loadError) {
+        if (sequence !== loadSequence.current) return;
         setError(loadError.message);
       } finally {
-        setLoading(false);
+        if (sequence === loadSequence.current) setLoading(false);
       }
     },
-    [stage, tab, query, token],
+    [stage, tab, query, token, filterQuery],
   );
   useEffect(() => {
     setPage(1);
@@ -314,9 +320,10 @@ const ChargingStationWorklist = ({ stage }) => {
           onChange={(event) => setSearch(event.target.value)}
           className="!mb-0 flex-1"
         />
-        {stage !== "on-tram" && <ChargingStationExportButton stage={stage} tab={tab} search={query}
-          disabled={query !== search} token={token} />}
+        <ChargingStationExportButton stage={stage} tab={tab} search={query} filters={filterQuery}
+          disabled={query !== search} token={token} />
       </FilterBar>
+      <ChargingStationFilters params={params} setParams={setParams} token={token} />
       <ChargingStationTable
         personalTableKey={`on.${stage}`}
         showProposalColumns
