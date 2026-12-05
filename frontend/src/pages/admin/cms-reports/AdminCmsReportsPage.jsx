@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle, Play, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { cmsReportService, cmsVehicleService } from '../../../services/api';
+import { cmsReportService, cmsVehicleService, cmsCustomerService } from '../../../services/api';
 import PageHeader from '../../../components/ui/PageHeader';
 
 const STATUS_LABELS = { RUNNING: 'Đang chạy', SUCCESS: 'Thành công', PARTIAL: 'Một phần bị lỗi', FAILED: 'Thất bại' };
@@ -21,6 +21,8 @@ const AdminCmsReportsPage = () => {
   const [vehicleError, setVehicleError] = useState('');
   const [vehicleFrom, setVehicleFrom] = useState('');
   const [vehicleTo, setVehicleTo] = useState('');
+  const [customerStarting, setCustomerStarting] = useState(false);
+  const [customerError, setCustomerError] = useState('');
   const mounted = useRef(false);
   const initialized = useRef(false);
   const load = useCallback(async () => {
@@ -93,6 +95,19 @@ const AdminCmsReportsPage = () => {
       setVehicleError(cause.message || 'Không đồng bộ được danh sách xe');
     } finally {
       setVehicleSyncing(false);
+    }
+  };
+  const startCustomerSync = async () => {
+    setCustomerStarting(true);
+    setCustomerError('');
+    try {
+      const response = await cmsCustomerService.run(token);
+      if (!response?.success) throw new Error(response?.message || 'Không bắt đầu được đồng bộ khách hàng');
+      await load();
+    } catch (cause) {
+      if (mounted.current) setCustomerError(cause.message || 'Không bắt đầu được đồng bộ khách hàng');
+    } finally {
+      if (mounted.current) setCustomerStarting(false);
     }
   };
 
@@ -183,6 +198,35 @@ const AdminCmsReportsPage = () => {
           {vehicleError && <div role="alert" className="alert alert-error">{vehicleError}</div>}
           {vehicleResult && <div className="text-sm text-base-content/70">
             Tổng {vehicleResult.total} xe · lọc {vehicleResult.filtered} · thêm mới {vehicleResult.added} · cập nhật {vehicleResult.updated} · không đổi {vehicleResult.skipped}
+          </div>}
+        </div>
+      </div>
+      <div className="card bg-base-100 shadow-sm border border-base-200">
+        <div className="card-body gap-3">
+          <h2 className="card-title text-base">Đồng bộ danh sách khách hàng (tab Danh_sach_khach_hang)</h2>
+          <p className="text-sm text-base-content/70">
+            Đồng bộ toàn bộ mỗi giờ, độc lập với raw; giữ ô cũ khi CMS trả rỗng và giữ khách không còn trong kết quả.
+            Tab chứa tên, số điện thoại và email; hãy kiểm tra quyền chia sẻ của cả file Google Sheet.
+          </p>
+          {data?.customers && !data.customers.configured && <div role="alert" className="alert alert-warning">{data.customers.message}</div>}
+          <div>
+            <button type="button" className="btn btn-primary" onClick={startCustomerSync}
+              disabled={!data?.customers?.configured || customerStarting || data.customers.run?.status === 'RUNNING'}>
+              {customerStarting || data?.customers?.run?.status === 'RUNNING'
+                ? <LoaderCircle size={16} className="animate-spin" /> : <Play size={16} />}
+              Đồng bộ khách hàng ngay
+            </button>
+          </div>
+          {customerError && <div role="alert" className="alert alert-error">{customerError}</div>}
+          {data?.customers?.run && <div role="status" className="text-sm">
+            <p>Lượt gần nhất: {STATUS_LABELS[data.customers.run.status] || data.customers.run.status}
+              {' · '}Bắt đầu: {formatTime(data.customers.run.startedAt)}
+              {' · '}Kết thúc: {formatTime(data.customers.run.finishedAt)}</p>
+            {data.customers.run.result && <p>
+              Tổng {data.customers.run.result.total} khách · thêm mới {data.customers.run.result.added}
+              {' · '}cập nhật {data.customers.run.result.updated} · không đổi {data.customers.run.result.skipped}
+            </p>}
+            {data.customers.run.error && <p className="text-error">{data.customers.run.error}</p>}
           </div>}
         </div>
       </div>

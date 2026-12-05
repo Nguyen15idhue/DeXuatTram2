@@ -18,14 +18,18 @@ const LoginPage = () => {
     setError('');
     setLoading(true);
 
-    const result = await login(identifier, password, remember);
-
-    if (result.success) {
-      navigate('/map');
-    } else {
-      setError(result.message);
+    try {
+      const result = await login(identifier, password, remember);
+      if (result.success) {
+        navigate('/map');
+      } else {
+        setError(result.message);
+      }
+    } catch (cause) {
+      setError(cause instanceof TypeError ? 'Không kết nối được server. Vui lòng thử lại sau.' : cause.message || 'Đăng nhập thất bại.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

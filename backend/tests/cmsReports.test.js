@@ -914,6 +914,8 @@ test("CMS status/run endpoints reject non-admins and never expose the CMS key", 
     message: "Missing configuration",
   }));
   t.mock.method(reports, "startRun", () => ({ id: "fixture-run" }));
+  const customers = require("../src/services/cmsCustomerSheetService");
+  t.mock.method(customers, "startRun", () => ({}));
   const app = express();
   app.use(express.json());
   app.use("/api/admin/cms-reports", require("../src/routes/cmsReports"));
@@ -940,6 +942,10 @@ test("CMS status/run endpoints reject non-admins and never expose the CMS key", 
             body: JSON.stringify({ from: "2026-11-16", to: "2026-11-16" }),
           })
         ).status,
+        id <= 2 ? 202 : 403,
+      );
+      assert.equal(
+        (await fetch(`${base}/customers/run`, { headers, method: "POST" })).status,
         id <= 2 ? 202 : 403,
       );
     }

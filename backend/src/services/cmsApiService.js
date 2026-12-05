@@ -104,6 +104,15 @@ const createClient = () => {
     status: row.status, startTime: row.startTime, endTime: row.endTime, totalCost: row.totalCost,
     ...(raw && projectRaw(row))
   }), limit);
+  const projectCustomerDirectory = row => {
+    if (row.vehicles != null && !Array.isArray(row.vehicles)) throw fail('CMS trả danh sách xe khách hàng không hợp lệ');
+    return {
+      userId: row.userId, userCode: row.userCode, fullname: row.fullname,
+      phone: row.phone, email: row.email, status: row.status, gender: row.gender,
+      plates: row.vehicles?.map(vehicle => vehicle?.plate) ?? null,
+      discountRate: row.discountRate, createdAt: row.createdAt, updatedAt: row.updatedAt, lastActive: row.lastActive
+    };
+  };
 
   return {
     async renewKey() {
@@ -163,6 +172,7 @@ const createClient = () => {
     },
   getCustomers: () => list('/admin/driver', 'drivers', 'userId', {},
       row => ({ createdAt: row.createdAt })),
+    getCustomerDirectory: () => list('/admin/driver', 'drivers', 'userId', {}, projectCustomerDirectory),
     getTransactions: date => listTransactions({ from: date, to: date }),
     getRawTransactions: () => listTransactions({}, 10, true)
   };

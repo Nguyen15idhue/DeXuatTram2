@@ -145,7 +145,7 @@ const toRow = (v) => [
   v.updatedAt,
 ];
 
-const createVehicleSheetWriter = async (config) => {
+const createKeyedSheetWriter = async (config, { headers, key, keyLabel, toRow }) => {
   const { sheets, tab, properties } = await openSheet({
     ...config,
     tabName: config.tabName,
@@ -153,28 +153,10 @@ const createVehicleSheetWriter = async (config) => {
   const { spreadsheetId } = config;
   let { rowCount } = properties.gridProperties;
   const { columnCount } = properties.gridProperties;
-  if (columnCount < HEADERS.length) {
-    await sheetCall(() =>
-      sheets.spreadsheets.batchUpdate({
-        spreadsheetId,
-        requestBody: {
-          requests: [
-            {
-              appendDimension: {
-                sheetId: properties.sheetId,
-                dimension: "COLUMNS",
-                length: HEADERS.length - columnCount,
-              },
-            },
-          ],
-        },
-      }),
-    );
-  }
   const { data } = await sheetCall(() =>
     sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, HEADERS.length))}`,
+      range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, headers.length))}`,
       valueRenderOption: "UNFORMATTED_VALUE",
     }),
   );
@@ -182,10 +164,11 @@ const createVehicleSheetWriter = async (config) => {
   const isEmpty = (row) =>
     row.every((cell) => String(cell ?? "").trim() === "");
   const hasData = rows.some((row) => !isEmpty(row));
-  const headersMatch = HEADERS.every((header, i) => rows[0]?.[i] === header);
+  const endColumn = String.fromCharCode(64 + headers.length);
+  const headersMatch = headers.every((header, i) => rows[0]?.[i] === header);
   if (hasData && !headersMatch) {
     throw error(
-      `Header ${config.tabName}!A1:O1 không khớp; không ghi đè tab. Hãy dùng tab riêng.`,
+      `Header ${config.tabName}!A1:${endColumn}1 không khớp; không ghi đè tab. Hãy dùng tab riêng.`,
       409,
     );
   }
@@ -193,21 +176,33 @@ const createVehicleSheetWriter = async (config) => {
   for (let i = 1; i < rows.length; i++) {
     if (isEmpty(rows[i])) continue;
     const id = String(rows[i][0] ?? "").trim();
-    if (!id) throw error(`${config.tabName}!A${i + 1} thiếu mã xe.`, 409);
+    if (!id) throw error(`${config.tabName}!A${i + 1} thiếu ${keyLabel}.`, 409);
     if (index.has(id))
       throw error(
-        `${config.tabName}: mã xe trùng tại A${index.get(id).number} và A${i + 1}.`,
+        `${config.tabName}: ${keyLabel} trùng tại A${index.get(id).number} và A${i + 1}.`,
         409,
       );
     index.set(id, { number: i + 1, values: rows[i] });
+  }
+  if (columnCount < headers.length) {
+    await sheetCall(() =>
+      sheets.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          requests: [{ appendDimension: {
+            sheetId: properties.sheetId, dimension: "COLUMNS", length: headers.length - columnCount,
+          } }],
+        },
+      }),
+    );
   }
   if (!headersMatch) {
     await sheetCall(() =>
       sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: `${tab}!A1:O1`,
+        range: `${tab}!A1:${endColumn}1`,
         valueInputOption: "RAW",
-        requestBody: { values: [HEADERS] },
+        requestBody: { values: [headers] },
       }),
     );
   }
@@ -217,12 +212,12 @@ const createVehicleSheetWriter = async (config) => {
     async write(vehicles) {
       const ids = new Set();
       for (const v of vehicles) {
-        const id = String(v.vehicleId ?? "").trim();
-        if (!id) throw error("CMS trả mã xe trống.", 502);
-        if (ids.has(id)) throw error("CMS trả trùng mã xe.");
+        const id = String(v[key] ?? "").trim();
+        if (!id) throw error(`CMS trả ${keyLabel} trống.`, 502);
+        if (ids.has(id)) throw error(`CMS trả trùng ${keyLabel}.`);
         ids.add(id);
       }
-      const toAppend = vehicles.filter((v) => !index.has(String(v.vehicleId).trim()));
+      const toAppend = vehicles.filter((v) => !index.has(String(v[key]).trim()));
       const needed = nextRow + toAppend.length - 1;
       if (needed > rowCountState) {
         await sheetCall(() =>
@@ -249,7 +244,7 @@ const createVehicleSheetWriter = async (config) => {
       const changes = [];
       let updated = 0;
       for (const v of vehicles) {
-        const existing = index.get(String(v.vehicleId).trim());
+        const existing = index.get(String(v[key]).trim());
         if (!existing) continue;
         const values = toRow(v);
         let changed = false;
@@ -265,7 +260,7 @@ const createVehicleSheetWriter = async (config) => {
         if (changed) updated++;
       }
       data.push(...toAppend.map((v, i) => ({
-        range: `${tab}!A${nextRow + i}:O${nextRow + i}`,
+        range: `${tab}!A${nextRow + i}:${endColumn}${nextRow + i}`,
         values: [toRow(v).map((value) => value ?? "")],
       })));
       for (let i = 0; i < data.length; i += 500) {
@@ -282,7 +277,7 @@ const createVehicleSheetWriter = async (config) => {
         }
       }
       changes.forEach(({ existing, column, value }) => { existing.values[column] = value; });
-      toAppend.forEach((v, i) => index.set(String(v.vehicleId).trim(), {
+      toAppend.forEach((v, i) => index.set(String(v[key]).trim(), {
         number: nextRow + i,
         values: toRow(v),
       }));
@@ -295,6 +290,9 @@ const createVehicleSheetWriter = async (config) => {
     },
   };
 };
+const createVehicleSheetWriter = config => createKeyedSheetWriter(config, {
+  headers: HEADERS, key: 'vehicleId', keyLabel: 'mã xe', toRow
+});
 
 const runVehicleSync = async ({
   from,
@@ -345,6 +343,7 @@ const runVehicleSync = async ({
 module.exports = {
   getConfig,
   createVehicleSheetWriter,
+  createKeyedSheetWriter,
   runVehicleSync,
   HEADERS,
 };
