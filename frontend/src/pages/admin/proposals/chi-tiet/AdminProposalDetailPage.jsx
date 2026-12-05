@@ -31,6 +31,7 @@ import {
 } from "../../../../utils/proposalProgress";
 import {
   formatProposedScale,
+  formatProposalCost,
   getFieldValue,
   getProposalFieldLabel,
   getLegalDocFiles,
@@ -654,10 +655,7 @@ const AdminProposalDetailPage = () => {
             label="Quy mô trụ đề xuất"
             value={formatProposedScale(record)}
           />
-          <InfoItem label="Tổng chi phí" value={formatProposalMoney(
-            getFieldValue(record, "tong_chi_phi") ?? getFieldValue(record, "investment_cost"),
-            "VND",
-          )} />
+          <InfoItem label="Tổng chi phí" value={formatProposalCost(record)} />
           <InfoItem label="Ngày tạo" value={formatDate(record.created_at)} />
           <InfoItem
             label="Người phụ trách"

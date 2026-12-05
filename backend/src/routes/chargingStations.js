@@ -15,6 +15,16 @@ router.use(requireAuth);
  *     description: >
  *       stage = thong-tin-chung | khoi-tao-hop-dong (tab = need|completed|all) | xay-dung-ha-tang (tab = need|completed|all) | giao-tru | lap-tru | nghiem-thu | on-tram.
  *       Riêng Thông tin chung, tab all đưa ON trạm CANCELLED xuống cuối trước phân trang; mỗi nhóm xếp ngày cập nhật và ID giảm dần, không dựa trạng thái đề xuất.
+ *       Bộ lọc nhiều lựa chọn truyền lặp tên tham số (OR trong mỗi trường, AND giữa các trường):
+ *       proposal_status, priority, lead_link, region, province, model, creator_id, proposer_id, responsible_id,
+ *       sales_manager_id, director_id, department, station_status, contract_status, infra_power_status,
+ *       infra_site_status, finance_status, delivery_status, installation_status, acceptance_status, on_status.
+ *       Khoảng ngày dùng hậu tố _from và _to (YYYY-MM-DD, bao gồm cả hai đầu) cho proposal_created,
+ *       proposal_updated, station_created, station_updated, contract_effective, expected_on và actual_on.
+ *       Riêng stage=giao-tru nhận export_date_from/export_date_to để lọc trạm có phiếu xuất trong khoảng.
+ *       Response có deliverySummary gồm total và poles (pole_id, name, charging_type, power_kw, quantity),
+ *       thống kê trên toàn bộ trạm khớp lọc và các phiếu trong khoảng, tính số trên phiếu kể cả đã hoàn.
+ *       Danh mục lựa chọn theo quyền ở /filter-options. Lọc tiến độ tổng hợp chỉ đọc, không khởi tạo cam kết.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -43,6 +53,8 @@ router.use(requireAuth);
  *         schema:
  *           type: integer
  *           default: 20
+ *       - { in: query, name: export_date_from, schema: { type: string, format: date }, description: Ngày xuất kho từ (chỉ Giao trụ) }
+ *       - { in: query, name: export_date_to, schema: { type: string, format: date }, description: Ngày xuất kho đến (chỉ Giao trụ) }
  *     responses:
  *       200:
  *         description: Thành công
@@ -58,14 +70,15 @@ router.get('/', requireChargingStationViewer, chargingStationController.list);
  * /api/admin/charging-stations/export:
  *   get:
  *     tags: [Charging Stations]
- *     summary: Xuất Excel ON trạm theo bước, tab, từ khóa và quyền xem (không phân trang)
+ *     summary: Xuất Excel ON trạm theo bước, tab, từ khóa, bộ lọc chi tiết và quyền xem (không phân trang)
+ *     description: Nhận cùng các bộ lọc và ngữ nghĩa như GET /api/admin/charging-stations; không khởi tạo hoặc cập nhật dữ liệu.
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: stage
  *         required: true
- *         schema: { type: string, enum: [khoi-tao-hop-dong, xay-dung-ha-tang, giao-tru, lap-tru, nghiem-thu] }
+ *         schema: { type: string, enum: [thong-tin-chung, khoi-tao-hop-dong, xay-dung-ha-tang, giao-tru, lap-tru, nghiem-thu, on-tram] }
  *       - in: query
  *         name: tab
  *         schema: { type: string, enum: [need, completed, all], default: need }
@@ -86,6 +99,20 @@ router.get('/', requireChargingStationViewer, chargingStationController.list);
  *         description: Không có kết quả phù hợp
  */
 router.get('/export', requireChargingStationViewer, excelLimiter, chargingStationController.exportExcel);
+
+/**
+ * @swagger
+ * /api/admin/charging-stations/filter-options:
+ *   get:
+ *     summary: Danh mục bộ lọc ON trạm theo quyền tài khoản
+ *     tags: [Charging Stations]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200: { description: Danh mục bộ lọc }
+ *       403: { description: Không có quyền xem ON trạm }
+ */
+router.get('/filter-options', requireChargingStationViewer, chargingStationController.filterOptions);
 
 /**
  * @swagger

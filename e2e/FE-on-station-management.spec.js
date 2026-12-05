@@ -13,12 +13,17 @@ const portion = { id: 11, export_id: 8, export_item_id: 9, quantity: 1, pole_nam
 const input = (root, label) => root.locator('.form-control').filter({ hasText: label }).locator('input');
 const select = (root, label) => root.locator('.form-control').filter({ hasText: label }).locator('select');
 
-for (const stage of ['khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu']) {
+for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu', 'on-tram']) {
   test(`exports ON Excel with active filters on ${stage}`, async ({ page }) => {
     await setup(page, 'CTV');
     let queries;
+    let listQueries;
+    await page.route('**/api/admin/charging-stations?**', route => {
+      listQueries = new URL(route.request().url()).searchParams;
+      return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] } } });
+    });
     await page.route(/\/api\/admin\/charging-stations\/export\?/, async route => {
-      queries = Object.fromEntries(new URL(route.request().url()).searchParams);
+      queries = new URL(route.request().url()).searchParams;
       expect(route.request().headers().authorization).toBe('Bearer ui-on-management');
       await route.fulfill({
         contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -26,14 +31,211 @@ for (const stage of ['khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-t
         body: 'mock download'
       });
     });
-    await page.goto(`/admin/on-tram/${stage}?tab=completed`);
+    await page.goto(`/admin/on-tram/${stage}?tab=completed&model=LK&model=NQ&actual_on_from=2026-11-20&station_status=DELIVERING&delivery_status=PARTIAL&contract_status=DONE&priority=1`);
     await page.getByPlaceholder(/Tìm mã trạm/).fill('Hà Nội');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Xuất Excel', exact: true }).click();
     expect((await download).suggestedFilename()).toBe('on-fixture.xlsx');
-    expect(queries).toEqual({ stage, tab: 'completed', search: 'Hà Nội' });
+    expect(queries.get('stage')).toBe(stage);
+    expect(queries.get('tab')).toBe('completed');
+    expect(queries.get('search')).toBe('Hà Nội');
+    expect(queries.getAll('model')).toEqual(['LK', 'NQ']);
+    expect(queries.get('actual_on_from')).toBe('2026-11-20');
+    expect(queries.get('delivery_status')).toBe('PARTIAL');
+    expect(queries.has('contract_status')).toBe(false);
+    expect(queries.has('priority')).toBe(false);
+    expect(listQueries.get('stage')).toBe(stage);
+    expect(listQueries.get('tab')).toBe('completed');
+    expect(listQueries.get('search')).toBe('Hà Nội');
+    expect(listQueries.getAll('model')).toEqual(['LK', 'NQ']);
+    expect(listQueries.get('actual_on_from')).toBe('2026-11-20');
+    expect(listQueries.get('delivery_status')).toBe('PARTIAL');
+    expect(listQueries.has('contract_status')).toBe(false);
+    expect(listQueries.has('priority')).toBe(false);
   });
 }
+
+test('detailed ON filters validate draft, persist in URL and update the list', async ({ page }) => {
+  const { errors } = await setup(page, 'ADMIN');
+  let listQuery;
+  await page.route('**/api/admin/charging-stations?**', route => {
+    listQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 1, totalPages: 1 } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/admin/on-tram/on-tram?tab=all');
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).click();
+  await page.getByText('Liên kết', { exact: true }).click();
+  await page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).click();
+  await page.getByLabel('Ngày ON thực tế từ', { exact: true }).fill('31/02/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(page.getByRole('alert')).toContainText('ngày hợp lệ');
+  await page.getByLabel('Ngày ON thực tế từ', { exact: true }).fill('20/11/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => listQuery?.get('actual_on_from')).toBe('2026-11-20');
+  expect(listQuery.getAll('model')).toEqual(['LK']);
+  await expect(page).toHaveURL(/model=LK/);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Bộ lọc chi tiết \(2\)/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('delivery export date filters list and Excel and shows totals by catalog pole', async ({ page }) => {
+  const { errors } = await setup(page, 'ADMIN');
+  let listQuery, exportQuery;
+  await page.route('**/api/admin/charging-stations?**', route => {
+    listQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 30, totalPages: 2 },
+      deliverySummary: { total: 5, poles: [
+        { pole_id: 1, name: 'Loại A', charging_type: 'DC', power_kw: 60, quantity: 2 },
+        { pole_id: 2, name: 'Loại B', charging_type: 'DC', power_kw: 60, quantity: 3 }
+      ] } } });
+  });
+  await page.route(/\/api\/admin\/charging-stations\/export\?/, route => {
+    exportQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      headers: { 'content-disposition': 'attachment; filename="on.xlsx"' }, body: 'mock download' });
+  });
+  await page.goto('/admin/on-tram/giao-tru?tab=all');
+  const summary = page.getByRole('region', { name: 'Thống kê trụ xuất kho' });
+  await expect(summary).toContainText('Tổng số trụ trên phiếu xuất: 5');
+  await expect(summary).toContainText('Loại A (DC 60 kW): 2 trụ');
+  await expect(summary).toContainText('Loại B (DC 60 kW): 3 trụ');
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await page.getByLabel('Ngày xuất kho từ', { exact: true }).fill('31/02/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(page.getByRole('alert')).toContainText('ngày hợp lệ');
+  await page.getByLabel('Ngày xuất kho từ', { exact: true }).fill('15/11/2026');
+  await page.getByLabel('Ngày xuất kho đến', { exact: true }).fill('16/11/2026');
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => listQuery?.get('export_date_from')).toBe('2026-11-15');
+  expect(listQuery.get('export_date_to')).toBe('2026-11-16');
+  await expect(page).toHaveURL(/export_date_from=2026-11-15/);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Xuất Excel', exact: true }).click();
+  await download;
+  expect(exportQuery.get('export_date_from')).toBe('2026-11-15');
+  expect(exportQuery.get('export_date_to')).toBe('2026-11-16');
+  await page.reload();
+  await expect(summary).toContainText('Loại B');
+  await page.goto('/admin/on-tram/on-tram?tab=all&export_date_from=2026-11-15');
+  await expect.poll(() => new URL(page.url()).searchParams.has('export_date_from')).toBe(false);
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await expect(page.getByLabel('Ngày xuất kho từ', { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('ON progress filters follow selected workflow states and clean obsolete URL filters', async ({ page }) => {
+  const { errors } = await setup(page, 'ADMIN');
+  let listQuery;
+  await page.route('**/api/admin/charging-stations?**', route => {
+    listQuery = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { success: true, data: [station], pagination: { page: 1, total: 1, totalPages: 1 } } });
+  });
+  await page.goto('/admin/on-tram/on-tram?tab=all&proposal_status=ACTIVE&priority=1&lead_link=yes&proposal_updated_from=2026-11-01&delivery_status=PARTIAL');
+  await expect.poll(() => new URL(page.url()).searchParams.has('delivery_status')).toBe(false);
+  for (const key of ['proposal_status', 'priority', 'lead_link', 'proposal_updated_from', 'delivery_status']) {
+    expect(new URL(page.url()).searchParams.has(key)).toBe(false);
+    expect(listQuery.has(key)).toBe(false);
+  }
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  for (const label of ['Trạng thái đề xuất', 'Loại ưu tiên', 'Liên kết Lead', 'Hợp đồng', 'Hạ tầng điện',
+    'Hạ tầng mặt bằng', 'Tài chính', 'Giao trụ', 'Lắp trụ', 'Nghiệm thu', 'ON trạm']) {
+    await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByLabel('Ngày cập nhật đề xuất từ', { exact: true })).toHaveCount(0);
+  for (const label of ['Ngày tạo đề xuất', 'Ngày tạo ON trạm', 'Ngày cập nhật ON trạm',
+    'Ngày hiệu lực hợp đồng', 'Ngày dự kiến ON', 'Ngày ON thực tế']) {
+    for (const bound of ['từ', 'đến']) await expect(page.getByLabel(`${label} ${bound}`, { exact: true })).toBeVisible();
+  }
+
+  const workflow = page.getByRole('button', { name: 'Trạng thái quy trình ON', exact: true });
+  await workflow.click();
+  await page.getByText('1. Đang hoàn thiện thủ tục', { exact: true }).click();
+  await workflow.click();
+  for (const label of ['Hợp đồng', 'Hạ tầng điện', 'Hạ tầng mặt bằng', 'Tài chính']) {
+    await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Giao trụ', exact: true })).toHaveCount(0);
+  await workflow.click();
+  await page.getByText('2. Đang giao hàng', { exact: true }).click();
+  await workflow.click();
+  const contract = page.getByRole('button', { name: 'Hợp đồng', exact: true });
+  const delivery = page.getByRole('button', { name: 'Giao trụ', exact: true });
+  await expect(contract).toBeVisible();
+  await expect(delivery).toBeVisible();
+  await contract.click();
+  await page.getByText('Đã ký hợp đồng', { exact: true }).click();
+  await contract.click();
+  await delivery.click();
+  await page.getByText('Đã giao một phần', { exact: true }).click();
+  await delivery.click();
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => listQuery.get('delivery_status')).toBe('PARTIAL');
+  expect(listQuery.getAll('station_status')).toEqual(['ONBOARDING', 'DELIVERING']);
+  expect(listQuery.get('contract_status')).toBe('DONE');
+
+  await workflow.click();
+  await page.getByText('1. Đang hoàn thiện thủ tục', { exact: true }).click();
+  await workflow.click();
+  await expect(contract).toHaveCount(0);
+  await expect(delivery).toBeVisible();
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => listQuery.getAll('station_status')).toEqual(['DELIVERING']);
+  expect(listQuery.has('contract_status')).toBe(false);
+  expect(listQuery.get('delivery_status')).toBe('PARTIAL');
+  expect(new URL(page.url()).searchParams.has('contract_status')).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('remaining ON workflow stages expose only their matching progress filter', async ({ page }) => {
+  await setup(page, 'ADMIN');
+  for (const [status, shown] of [['INSTALLING', 'Lắp trụ'], ['ACCEPTANCE', 'Nghiệm thu'],
+    ['CONFIGURING', 'ON trạm'], ['OPERATING', 'ON trạm'], ['CANCELLED', null]]) {
+    await page.goto(`/admin/on-tram/giao-tru?tab=all&station_status=${status}`);
+    await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+    for (const label of ['Hợp đồng', 'Hạ tầng điện', 'Hạ tầng mặt bằng', 'Tài chính', 'Giao trụ',
+      'Lắp trụ', 'Nghiệm thu', 'ON trạm']) {
+      const field = page.getByRole('button', { name: label, exact: true });
+      if (label === shown) await expect(field).toBeVisible();
+      else await expect(field).toHaveCount(0);
+    }
+  }
+});
+
+test('ON integration filter remains available while either configuration or operation is selected', async ({ page }) => {
+  await setup(page, 'ADMIN');
+  await page.goto('/admin/on-tram/on-tram?tab=all&station_status=CONFIGURING&station_status=OPERATING&on_status=DOING');
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await expect(page.getByRole('button', { name: 'ON trạm', exact: true })).toBeVisible();
+  const workflow = page.getByRole('button', { name: 'Trạng thái quy trình ON', exact: true });
+  await workflow.click();
+  await page.getByText('5. Đang cấu hình', { exact: true }).click();
+  await workflow.click();
+  await expect(page.getByRole('button', { name: 'ON trạm', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.getAll('station_status')).toEqual(['OPERATING']);
+  expect(new URL(page.url()).searchParams.get('on_status')).toBe('DOING');
+});
+
+test('filter catalog failure is visible and can be retried', async ({ page }) => {
+  await setup(page, 'ADMIN');
+  let attempts = 0;
+  await page.route('**/api/admin/charging-stations/filter-options', route => {
+    attempts++;
+    return route.fulfill({ json: attempts === 1 ? { success: false, message: 'Danh mục lỗi' }
+      : { success: true, data: { people: [], provinces: [], regions: [], departments: [],
+        models: [{ value: 'LK', label: 'Liên kết' }], proposalStatuses: [] } } });
+  });
+  await page.goto('/admin/on-tram/thong-tin-chung');
+  await page.getByRole('button', { name: /Bộ lọc chi tiết/ }).click();
+  await expect(page.getByRole('alert')).toContainText('Danh mục lỗi');
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).click();
+  await expect(page.getByText('Liên kết', { exact: true })).toBeVisible();
+});
 
 test('admin can cancel queued ON Sheet jobs with confirmation even when Sheet is disabled', async ({ page }) => {
   await setup(page, 'ADMIN');
@@ -78,6 +280,14 @@ async function setup(page, role = 'SUPER_ADMIN', department = 'Phòng Setup và 
     } else if (pathname.endsWith('/auth/me')) {
       data = { user: { id: 1, full_name: 'UI Fixture', role, custom_data: { department } } };
     } else if (pathname.endsWith('/users/options/all')) data = [];
+    else if (pathname.endsWith('/charging-stations/filter-options')) data = {
+      people: [{ value: '4', label: 'Người đề xuất' }],
+      departments: [{ value: 'Kinh doanh', label: 'Kinh doanh' }],
+      provinces: [{ value: 'Hà Nội', label: 'Hà Nội' }],
+      regions: [{ value: 'Bac', label: 'Miền Bắc' }],
+      models: [{ value: 'LK', label: 'Liên kết' }, { value: 'NQ', label: 'Nhượng quyền' }],
+      proposalStatuses: [{ value: 'ACTIVE', label: 'Đã ON' }]
+    };
     else if (pathname.endsWith('/shipping-carriers')) data = [{ id: 1, name: 'Carrier A', active: 1, used: 0 }];
     else if (pathname.endsWith('/501/deployments')) data = [portion];
     else if (pathname.endsWith('/501/fulfillment')) data = {
@@ -100,7 +310,7 @@ async function setup(page, role = 'SUPER_ADMIN', department = 'Phòng Setup và 
     else if (/\/warehouse\/|\/suppliers/.test(pathname)) data = [];
     if (role === 'SALES' && pathname.endsWith('/charging-stations/501')) data = { ...station, permissions: { setup: true } };
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data,
-      pagination: { page: 1, total: 1, totalPages: 1 } }) });
+      pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] } }) });
   });
   await page.addInitScript(() => localStorage.setItem('token', 'ui-on-management'));
   return { errors, mutations };
@@ -141,7 +351,7 @@ test('all ON list stages show proposal context without changing nested tables', 
     nguoi_giao_phu_trach: { id: 6, label: 'Giám đốc' }
   };
   await page.route('**/api/admin/charging-stations?**', route => route.fulfill({ json: {
-    success: true, data: [record], pagination: { page: 1, total: 1, totalPages: 1 }
+    success: true, data: [record], pagination: { page: 1, total: 1, totalPages: 1 }, deliverySummary: { total: 0, poles: [] }
   } }));
   for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu', 'on-tram']) {
     await page.goto(`/admin/on-tram/${stage}?tab=all`);

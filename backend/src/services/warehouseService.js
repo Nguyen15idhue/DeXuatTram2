@@ -168,26 +168,32 @@ const listImports = async ({ page = 1, limit = 20, search = '', supplier_id = ''
   const where = [];
   const params = [];
   if (search) { where.push('(wi.id = ? OR p.ma_de_xuat_gen LIKE ? OR cs.ma_tram LIKE ? OR u.full_name LIKE ?)'); params.push(Number(search) || 0, `%${search}%`, `%${search}%`, `%${search}%`); }
-  if (supplier_id) { where.push('wii_filter.supplier_id = ?'); params.push(Number(supplier_id)); }
   if (date_from) { where.push('wi.import_date >= ?'); params.push(`${date_from} 00:00:00`); }
   if (date_to) { where.push('wi.import_date <= ?'); params.push(`${date_to} 23:59:59`); }
+  if (supplier_id) { where.push('EXISTS (SELECT 1 FROM warehouse_import_items wii_filter WHERE wii_filter.import_id = wi.id AND wii_filter.supplier_id = ?)'); params.push(Number(supplier_id)); }
   const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const joinFilter = supplier_id ? 'JOIN warehouse_import_items wii_filter ON wii_filter.import_id = wi.id' : '';
-  const [[countRow]] = await pool.query(`SELECT COUNT(DISTINCT wi.id) AS total FROM warehouse_imports wi LEFT JOIN users u ON u.id=wi.importer_user_id LEFT JOIN charging_stations cs ON cs.id=wi.charging_station_id LEFT JOIN station_proposals p ON p.id=cs.proposal_id ${joinFilter} ${whereClause}`, params);
+  const summaryWhere = supplier_id ? [...where.slice(0, -1), 'wii.supplier_id = ?'] : where;
+  const from = `FROM warehouse_imports wi LEFT JOIN users u ON u.id=wi.importer_user_id LEFT JOIN charging_stations cs ON cs.id=wi.charging_station_id LEFT JOIN station_proposals p ON p.id=cs.proposal_id`;
+  const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${whereClause}`, params);
+  const [summary] = await pool.query(
+    `SELECT cp.charging_type, cp.power_kw, SUM(wii.quantity) AS quantity
+     ${from} JOIN warehouse_import_items wii ON wii.import_id = wi.id
+     JOIN charging_poles cp ON cp.id = wii.pole_id
+     ${summaryWhere.length ? `WHERE ${summaryWhere.join(' AND ')}` : ''}
+     GROUP BY cp.charging_type, cp.power_kw ORDER BY cp.power_kw ASC, cp.charging_type ASC`,
+    params
+  );
   const [rows] = await pool.query(
     `SELECT wi.id, wi.importer_user_id, wi.import_date, wi.charging_station_id, wi.note, wi.created_at,
             u.full_name AS importer_name,
             p.ma_de_xuat_gen AS ma_de_xuat, cs.ma_tram
-     FROM warehouse_imports wi
-     LEFT JOIN users u ON u.id = wi.importer_user_id
-     LEFT JOIN charging_stations cs ON cs.id = wi.charging_station_id
-     LEFT JOIN station_proposals p ON p.id = cs.proposal_id ${joinFilter} ${whereClause}
+     ${from} ${whereClause}
      ORDER BY wi.id DESC LIMIT ? OFFSET ?`,
     [...params, safeLimit, offset]
   );
 
   if (rows.length === 0) {
-    return { items: [], pagination: { page: safePage, limit: safeLimit, total: 0, totalPages: 0 } };
+    return { items: [], summary, pagination: { page: safePage, limit: safeLimit, total: Number(countRow.total), totalPages: Math.ceil(Number(countRow.total) / safeLimit) } };
   }
 
   const ids = rows.map((row) => row.id);
@@ -223,6 +229,7 @@ const listImports = async ({ page = 1, limit = 20, search = '', supplier_id = ''
 
   return {
     items: rows,
+    summary,
     pagination: { page: safePage, limit: safeLimit, total: Number(countRow.total || 0), totalPages: Math.ceil(Number(countRow.total || 0) / safeLimit) }
   };
 };
@@ -342,27 +349,33 @@ const listExports = async ({ page = 1, limit = 20, search = '', supplier_id = ''
   const where = [];
   const params = [];
   if (search) { where.push('(we.id = ? OR we.destination_name LIKE ? OR cs.ma_tram LIKE ? OR u.full_name LIKE ?)'); params.push(Number(search) || 0, `%${search}%`, `%${search}%`, `%${search}%`); }
-  if (supplier_id) { where.push('wei_filter.supplier_id = ?'); params.push(Number(supplier_id)); }
   if (destination_type) { where.push('we.destination_type = ?'); params.push(destination_type); }
   if (date_from) { where.push('we.export_date >= ?'); params.push(`${date_from} 00:00:00`); }
   if (date_to) { where.push('we.export_date <= ?'); params.push(`${date_to} 23:59:59`); }
+  if (supplier_id) { where.push('EXISTS (SELECT 1 FROM warehouse_export_items wei_filter WHERE wei_filter.export_id = we.id AND wei_filter.supplier_id = ?)'); params.push(Number(supplier_id)); }
   const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const joinFilter = supplier_id ? 'JOIN warehouse_export_items wei_filter ON wei_filter.export_id = we.id' : '';
-  const [[countRow]] = await pool.query(`SELECT COUNT(DISTINCT we.id) AS total FROM warehouse_exports we LEFT JOIN users u ON u.id=we.exporter_user_id LEFT JOIN charging_stations cs ON cs.id=we.charging_station_id ${joinFilter} ${whereClause}`, params);
+  const summaryWhere = supplier_id ? [...where.slice(0, -1), 'wei.supplier_id = ?'] : where;
+  const from = `FROM warehouse_exports we LEFT JOIN users u ON u.id=we.exporter_user_id LEFT JOIN charging_stations cs ON cs.id=we.charging_station_id LEFT JOIN station_proposals p ON p.id=cs.proposal_id`;
+  const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${whereClause}`, params);
+  const [summary] = await pool.query(
+    `SELECT cp.charging_type, cp.power_kw, SUM(wei.quantity) AS quantity
+     ${from} JOIN warehouse_export_items wei ON wei.export_id = we.id
+     JOIN charging_poles cp ON cp.id = wei.pole_id
+     ${summaryWhere.length ? `WHERE ${summaryWhere.join(' AND ')}` : ''}
+     GROUP BY cp.charging_type, cp.power_kw ORDER BY cp.power_kw ASC, cp.charging_type ASC`,
+    params
+  );
   const [rows] = await pool.query(
     `SELECT we.id, we.exporter_user_id, we.export_date, we.reason, we.charging_station_id, we.destination_type, we.destination_name, we.destination_address, we.destination_note, we.created_at,
             u.full_name AS exporter_name,
             cs.ma_tram, p.ma_de_xuat_gen AS ma_de_xuat
-     FROM warehouse_exports we
-     LEFT JOIN users u ON u.id = we.exporter_user_id
-     LEFT JOIN charging_stations cs ON cs.id = we.charging_station_id
-     LEFT JOIN station_proposals p ON p.id = cs.proposal_id ${joinFilter} ${whereClause}
+     ${from} ${whereClause}
      ORDER BY we.id DESC LIMIT ? OFFSET ?`,
     [...params, safeLimit, offset]
   );
 
   if (rows.length === 0) {
-    return { items: [], pagination: { page: safePage, limit: safeLimit, total: 0, totalPages: 0 } };
+    return { items: [], summary, pagination: { page: safePage, limit: safeLimit, total: Number(countRow.total), totalPages: Math.ceil(Number(countRow.total) / safeLimit) } };
   }
 
   const ids = rows.map((row) => row.id);
@@ -385,6 +398,7 @@ const listExports = async ({ page = 1, limit = 20, search = '', supplier_id = ''
 
   return {
     items: rows,
+    summary,
     pagination: { page: safePage, limit: safeLimit, total: Number(countRow.total || 0), totalPages: Math.ceil(Number(countRow.total || 0) / safeLimit) }
   };
 };

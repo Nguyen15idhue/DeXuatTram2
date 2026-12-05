@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const ExcelJS = require('exceljs');
 const pool = require('../src/utils/db');
 const reports = require('../src/services/proposalReportService');
+const stationService = require('../src/services/chargingStationService');
+const access = require('../src/services/chargingStationAccessService');
+const proposalAccess = require('../src/services/proposalAccessService');
 const { buildExport } = require('../src/services/chargingStationExportService');
 
 test('exports all matching rows for a scoped viewer and preserves Excel values and partial progress', async (t) => {
@@ -19,6 +22,8 @@ test('exports all matching rows for a scoped viewer and preserves Excel values a
       ma_tram: String(i).padStart(4, '0'), ma_de_xuat: `DX${i}`, status: 'OPERATING',
       contract_status: 'DONE', infra_power_status: 'DOING', infra_site_status: 'DONE',
       shipment_return_pending: 1, installation_started: 1, acceptance_partial: 1, on_partial: 1,
+      filter_delivery_status: 'RETURN_PENDING', filter_installation_status: 'DOING',
+      filter_acceptance_status: 'DOING', filter_on_status: 'DOING',
       latitude: '21.123456', longitude: '105.123456', mo_hinh_dau_tu: 'LK',
       proposal_created_epoch: Date.parse('2026-11-19T23:10:00Z') / 1000,
       proposer_name: 'Người A', assignee_name: 'Người B', director_name: 'Người C',
@@ -51,9 +56,31 @@ test('rejects invalid filters and unauthenticated export, and reports empty scop
   t.mock.method(reports, 'resolveScope', async () => ({ isAdmin: true }));
   const query = t.mock.method(pool, 'query', async () => [[]]);
   const user = { id: 17, role: 'ADMIN' };
-  await assert.rejects(buildExport({ stage: 'on-tram', user }), { statusCode: 400 });
+  await assert.rejects(buildExport({ stage: 'invalid', user }), { statusCode: 400 });
   await assert.rejects(buildExport({ stage: 'lap-tru', tab: 'typo', user }), { statusCode: 400 });
   await assert.rejects(buildExport({ stage: 'lap-tru' }), { statusCode: 401 });
   assert.equal(query.mock.callCount(), 0);
   await assert.rejects(buildExport({ stage: 'lap-tru', user }), { statusCode: 404 });
+});
+
+test('list count, page and export use the same scoped detailed filters', async (t) => {
+  const user = { id: 17, role: 'CTV' };
+  t.mock.method(reports, 'resolveScope', async () => ({ isAdmin: false }));
+  t.mock.method(access, 'permissions', async () => ({}));
+  t.mock.method(proposalAccess, 'buildOwnerMatcher', async () => () => false);
+  const calls = [];
+  t.mock.method(pool, 'query', async (sql, params) => {
+    calls.push({ sql, params });
+    return sql.startsWith('SELECT COUNT(*) AS total') ? [[{ total: 0 }]] : [[]];
+  });
+  const query = { model: ['LK', 'NQ'], delivery_status: 'PARTIAL', proposal_created_from: '2026-11-15' };
+  await stationService.listChargingStations({ stage: 'thong-tin-chung', tab: 'all', search: 'A', page: 2, limit: 20, user, filters: query });
+  await stationService.listChargingStationsForExport({ stage: 'thong-tin-chung', tab: 'all', search: 'A', user, filters: query });
+  const countWhere = calls[0].sql.slice(calls[0].sql.indexOf('WHERE ')).trim();
+  assert.ok(countWhere.includes('p.user_id = ?'));
+  assert.ok(calls[1].sql.includes(countWhere));
+  assert.ok(calls[2].sql.includes(countWhere));
+  assert.deepEqual(calls[1].params.slice(0, -2), calls[2].params);
+  assert.deepEqual(calls[0].params, calls[2].params);
+  assert.deepEqual(calls[1].params.slice(-2), [20, 20]);
 });

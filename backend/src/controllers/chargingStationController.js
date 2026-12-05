@@ -18,8 +18,9 @@ const actorOf = (req) => ({
 exports.list = async (req, res) => {
   try {
     const { stage = '', tab = 'need', search = '', page = 1, limit = 20 } = req.query;
-    const result = await chargingStationService.listChargingStations({ stage, tab, search, page, limit, user: req.user });
-    res.json({ success: true, data: result.items, pagination: result.pagination });
+    const result = await chargingStationService.listChargingStations({ stage, tab, search, page, limit, user: req.user, filters: req.query });
+    res.json({ success: true, data: result.items, pagination: result.pagination,
+      ...(result.deliverySummary ? { deliverySummary: result.deliverySummary } : {}) });
   } catch (error) {
     sendError(res, error);
   }
@@ -34,11 +35,20 @@ exports.taskCounts = async (req, res) => {
   }
 };
 
+exports.filterOptions = async (req, res) => {
+  try {
+    const data = await require('../services/chargingStationFilterService').options(req.user);
+    res.json({ success: true, data });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 exports.exportExcel = async (req, res) => {
   try {
     const { stage, tab, search } = req.query;
     const { workbook, filename } = await require('../services/chargingStationExportService')
-      .buildExport({ stage, tab, search, user: req.user });
+      .buildExport({ stage, tab, search, user: req.user, filters: req.query });
     const buffer = await workbook.xlsx.writeBuffer();
     res.set('Cache-Control', 'no-store');
     res.attachment(filename).send(Buffer.from(buffer));

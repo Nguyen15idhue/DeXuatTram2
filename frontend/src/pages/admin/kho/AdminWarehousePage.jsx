@@ -956,9 +956,42 @@ const StockTab = ({ token, onToast }) => {
   );
 };
 
+const parseWarehouseSummary = (summary) => {
+  if (!Array.isArray(summary)) throw new Error("Không tải được thống kê số trụ");
+  return summary.map((row) => {
+    const power = Number(row.power_kw);
+    const quantity = Number(row.quantity);
+    if (!["AC", "DC"].includes(row.charging_type) || !Number.isFinite(power) || power <= 0 ||
+      !Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new Error("Dữ liệu thống kê số trụ không hợp lệ");
+    }
+    return { ...row, power_kw: power, quantity };
+  });
+};
+
+const WarehouseMovementSummary = ({ summary, loading, isExport, supplierFiltered }) => {
+  if (loading || !summary) return null;
+  return (
+    <section aria-label="Thống kê số trụ theo bộ lọc" className="rounded-lg border border-base-300 bg-base-100 p-3">
+      <h3 className="font-semibold text-sm">Thống kê số trụ theo bộ lọc</h3>
+      <p className="text-xs text-base-content/70 mt-1">
+        Tính trên tất cả phiếu khớp bộ lọc{supplierFiltered ? ", chỉ tính trụ của nhà cung cấp đã chọn" : ""}.
+        {isExport ? " Số xuất theo phiếu, chưa trừ trụ đã hoàn." : ""}
+      </p>
+      {summary.length ? <div className="flex flex-wrap gap-2 mt-2">
+        {summary.map((row) => <span className="badge badge-outline h-auto py-1" key={`${row.charging_type}-${row.power_kw}`}>
+          {row.charging_type} {row.power_kw.toLocaleString("vi-VN")} kW: {row.quantity.toLocaleString("vi-VN")} trụ
+        </span>)}
+      </div> : <p className="text-sm text-base-content/60 mt-2">Không có trụ phù hợp.</p>}
+    </section>
+  );
+};
+
 const ImportsTab = ({ token, onToast }) => {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState(null);
+  const loadRequest = useRef(0);
   const [filters, setFilters] = useState({
     search: "",
     supplier_id: "",
@@ -987,7 +1020,9 @@ const ImportsTab = ({ token, onToast }) => {
   const load = useCallback(
     async (targetPage = 1) => {
       if (!token) return;
+      const request = ++loadRequest.current;
       setLoading(true);
+      setSummary(null);
       try {
         const params = new URLSearchParams({ page: targetPage, limit: 20 });
         if (debouncedSearch) params.set("search", debouncedSearch);
@@ -998,7 +1033,11 @@ const ImportsTab = ({ token, onToast }) => {
           params.toString(),
           token,
         );
+        if (!res?.success) throw new Error(res?.message || "Không tải được phiếu nhập");
+        const nextSummary = parseWarehouseSummary(res?.summary);
+        if (request !== loadRequest.current) return;
         setItems(res?.data || []);
+        setSummary(nextSummary);
         setPagination(
           res?.pagination || {
             page: targetPage,
@@ -1008,9 +1047,10 @@ const ImportsTab = ({ token, onToast }) => {
           },
         );
       } catch (error) {
+        if (request !== loadRequest.current) return;
         onToast(error?.message || "Không tải được phiếu nhập", "error");
       } finally {
-        setLoading(false);
+        if (request === loadRequest.current) setLoading(false);
       }
     },
     [
@@ -1025,6 +1065,7 @@ const ImportsTab = ({ token, onToast }) => {
   useEffect(() => {
     setPage(1);
     load(1);
+    return () => { loadRequest.current += 1; };
   }, [load]);
 
   useEffect(() => {
@@ -1155,6 +1196,8 @@ const ImportsTab = ({ token, onToast }) => {
         showDate
         note="Tìm phiếu nhập theo mã, trạm, người nhập, NCC hoặc ngày"
       />
+
+      <WarehouseMovementSummary summary={summary} loading={loading} supplierFiltered={!!filters.supplier_id} />
 
       <DataTable
         columns={columns}
@@ -1311,6 +1354,8 @@ const ExportsTab = ({ token, onToast }) => {
   const exportRequest = useRef(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState(null);
+  const loadRequest = useRef(0);
   const [filters, setFilters] = useState({
     search: "",
     supplier_id: "",
@@ -1362,7 +1407,9 @@ const ExportsTab = ({ token, onToast }) => {
   const load = useCallback(
     async (targetPage = 1) => {
       if (!token) return;
+      const request = ++loadRequest.current;
       setLoading(true);
+      setSummary(null);
       try {
         const params = new URLSearchParams({ page: targetPage, limit: 20 });
         if (debouncedSearch) params.set("search", debouncedSearch);
@@ -1375,7 +1422,11 @@ const ExportsTab = ({ token, onToast }) => {
           params.toString(),
           token,
         );
+        if (!res?.success) throw new Error(res?.message || "Không tải được phiếu xuất");
+        const nextSummary = parseWarehouseSummary(res?.summary);
+        if (request !== loadRequest.current) return;
         setItems(res?.data || []);
+        setSummary(nextSummary);
         setPagination(
           res?.pagination || {
             page: targetPage,
@@ -1385,9 +1436,10 @@ const ExportsTab = ({ token, onToast }) => {
           },
         );
       } catch (error) {
+        if (request !== loadRequest.current) return;
         onToast(error?.message || "Không tải được phiếu xuất", "error");
       } finally {
-        setLoading(false);
+        if (request === loadRequest.current) setLoading(false);
       }
     },
     [
@@ -1403,6 +1455,7 @@ const ExportsTab = ({ token, onToast }) => {
   useEffect(() => {
     setPage(1);
     load(1);
+    return () => { loadRequest.current += 1; };
   }, [load]);
 
   useEffect(() => {
@@ -1620,6 +1673,8 @@ const ExportsTab = ({ token, onToast }) => {
         showDestination
         note="Tìm phiếu xuất theo mã, nơi nhận, NCC hoặc ngày"
       />
+
+      <WarehouseMovementSummary summary={summary} loading={loading} isExport supplierFiltered={!!filters.supplier_id} />
 
       <DataTable
         columns={columns}
