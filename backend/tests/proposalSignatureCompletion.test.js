@@ -6,9 +6,10 @@ const reports = require('../src/services/proposalReportService');
 const dynamic = require('../src/services/dynamicUtils');
 const notification = require('../src/services/notificationService');
 const lifecycle = require('../src/services/proposalLifecycle');
+const milestones = require('../src/services/signatureMilestoneService');
 const originals = {
   getConnection: pool.getConnection, query: pool.query, scope: reports.resolveScope,
-  fields: dynamic.getFieldDefinitionsByEntity, merge: dynamic.mergeData, create: notification.create,
+  fields: dynamic.getFieldDefinitionsByEntity, merge: dynamic.mergeData, create: notification.create, milestone: milestones.record,
 };
 let proposal;
 let configs;
@@ -28,6 +29,11 @@ test.before(() => {
   dynamic.getFieldDefinitionsByEntity = async () => [];
   dynamic.mergeData = (row) => row;
   notification.create = async (value) => notices.push(value);
+  milestones.record = async (connection, id, kind) => {
+    assert.equal(id, 71);
+    assert.equal(kind, 'manual');
+    assert.equal(committed, 0, 'The milestone must be recorded before committing');
+  };
   pool.query = async (sql, params = []) => {
     queries.push({ sql, params });
     if (sql.includes("FROM users WHERE status")) return [[superUser, { id: 8, role: 'SALES', custom_data: '{"department":"Phòng Tài chính và Kế toán"}' },
@@ -94,6 +100,7 @@ test.after(() => {
   pool.getConnection = originals.getConnection; pool.query = originals.query;
   reports.resolveScope = originals.scope; dynamic.getFieldDefinitionsByEntity = originals.fields;
   dynamic.mergeData = originals.merge; notification.create = originals.create;
+  milestones.record = originals.milestone;
 });
 
 test('only SUPER_ADMIN may complete signing, including ADMIN Back Office', async () => {

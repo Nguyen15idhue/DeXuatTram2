@@ -1,3 +1,5 @@
+import { formatProposalMoney as formatMoneyValue } from './proposalMoney.js';
+
 export const GRADING_ROLE = { QH: 'QH', PL: 'PL', BOTH: 'BOTH' };
 
 export const GRADING_ROLE_LABELS = {
@@ -299,13 +301,20 @@ export const formatProposalScale = (row) => {
 
 export const formatProposalCost = (row) => {
   if (!row) return '-';
-  const raw = row.tong_chi_phi ?? row.investment_cost;
+  const raw = getFieldValue(row, 'tong_chi_phi') ?? getFieldValue(row, 'investment_cost');
   if (raw === null || raw === undefined || raw === '') return '-';
-  const num = parseNumberValue(raw);
-  if (num !== null && (typeof raw === 'number' || !/[a-zA-ZÀ-ỹ]/.test(String(raw)))) {
-    return `${num.toLocaleString('vi-VN')} VND`;
+  const text = String(raw).trim();
+  let amount = text.replace(/\s*(?:VND|VNĐ|₫|đ)\s*$/i, '').trim();
+  if (/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(amount)) {
+    amount = amount.replace(/,/g, '');
+  } else if (/^-?\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(amount)
+    || /^-?\d{1,3}(?:\.\d{3})*(?:,\d+)$/.test(amount)) {
+    amount = amount.replace(/\./g, '').replace(',', '.');
   }
-  return String(raw).trim();
+  if (/^-?\d+(?:\.\d+)?$/.test(amount)) {
+    return formatMoneyValue(amount, 'VND');
+  }
+  return text;
 };
 
 export const getProposalLegalName = (row) => {

@@ -77,6 +77,11 @@ test('signing initials commits once and returns success after writing the audit 
   };
   const auditEntries = [];
   let committed = 0;
+  t.mock.method(require('../src/services/signatureMilestoneService'), 'record', async (connection, id, kind) => {
+    assert.equal(id, 1148);
+    assert.equal(kind, 'normal');
+    assert.equal(committed, 0);
+  });
   const connection = {
     beginTransaction: async () => {},
     commit: async () => { committed += 1; },
@@ -123,6 +128,7 @@ test('signing initials commits once and returns success after writing the audit 
     if (sql.includes('FROM station_proposals p')) return [[proposal]];
     if (sql.includes('FROM proposal_signature_configs')) return [[]];
     if (sql.includes('FROM proposal_initial_signature_configs')) return [[{ ...initialConfig }]];
+    if (sql.includes('FROM proposal_signature_rounds')) return [[]];
     if (sql.includes('FROM proposal_requests')) return [[]];
     if (sql.includes('FROM signatures WHERE user_id')) return [[{ id: 22, file_url: '/signature.png' }]];
     if (sql.includes('AS total')) return [[{ total: 1, pending: 1 }]];

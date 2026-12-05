@@ -236,6 +236,7 @@ app.listen(PORT, '0.0.0.0', () => {
   });
   require('./workers/cmsReportWorker').start();
   require('./workers/cmsVehicleSheetWorker').start();
+  require('./workers/cmsCustomerSheetWorker').start();
   crmInboundPollingWorker.start().catch((err) => {
     console.error('[CrmInboundPollingWorker] start error:', err.message);
   });

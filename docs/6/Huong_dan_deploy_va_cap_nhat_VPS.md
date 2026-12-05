@@ -546,3 +546,5 @@ container station-backend (:3000)    → container station-mysql (:3306)
 ```
 
 > `docker-compose.simple.yml` dùng `frontend/Dockerfile.prod` (build static bằng Vite + phục vụ bằng **nginx**, map `"${WEB_PORT:-8081}:80"`), kèm `frontend/nginx.conf` proxy `/api`, `/tiles`, `proxy_read_timeout 300s` (đủ cho các request dài như đồng bộ Sheet). `frontend/Dockerfile` (Vite dev server) chỉ dùng khi phát triển local.
+
+Nginx dùng DNS nội bộ Docker (`127.0.0.11`, cache 10 giây) để cập nhật địa chỉ backend khi container được tạo lại. Khi sửa cấu hình này, cần build lại image frontend; cấu hình trong container cũ không tự cập nhật.

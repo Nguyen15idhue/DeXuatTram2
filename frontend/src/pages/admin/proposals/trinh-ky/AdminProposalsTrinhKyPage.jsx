@@ -8,6 +8,7 @@ const TABS = [
   { key: "completed", label: "Các đề xuất đã hoàn thành" },
   { key: "all", label: "Tất cả đề xuất" },
   { key: "chairman", label: "Đề xuất trình chủ tịch" },
+  { key: "history", label: "Hồ sơ đã qua trình ký" },
 ];
 
 const AdminProposalsTrinhKyPage = () => {
@@ -44,7 +45,7 @@ const AdminProposalsTrinhKyPage = () => {
     const next = new URLSearchParams(searchParams);
     if (tab === "pending") next.delete("tab");
     else next.set("tab", tab);
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   return (

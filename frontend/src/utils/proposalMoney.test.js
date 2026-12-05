@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatProposalMoney, isProposalMoneyField } from './proposalMoney.js';
+import { formatProposalCost } from './proposalGrading.js';
+
+test('formats estimated proposal costs including formula text and nested values', () => {
+  for (const value of [1234567, '1234567', '1234567 VND', '1.234.567 VND', '1,234,567 VND']) {
+    assert.equal(formatProposalCost({ tong_chi_phi: value }), '1.234.567 VND');
+  }
+  assert.equal(formatProposalCost({ tong_chi_phi: '1234567.8900 VND' }), '1.234.567,8900 VND');
+  assert.equal(formatProposalCost({ tong_chi_phi: '1.234.567,89 ₫' }), '1.234.567,89 VND');
+  assert.equal(formatProposalCost({ custom_data: { tong_chi_phi: '1234567 VND' } }), '1.234.567 VND');
+  assert.equal(formatProposalCost({ tong_chi_phi: '', investment_cost: 1234567 }), '1.234.567 VND');
+  assert.equal(formatProposalCost({ tong_chi_phi: 0, investment_cost: 1234567 }), '0 VND');
+  assert.equal(formatProposalCost({ tong_chi_phi: null }), '-');
+  assert.equal(formatProposalCost({ tong_chi_phi: 'Chưa xác định' }), 'Chưa xác định');
+  assert.equal(formatProposalCost({ tong_chi_phi: '123abc456' }), '123abc456');
+});
 
 test('formats money without rounding or converting empty and invalid values to zero', () => {
   assert.equal(formatProposalMoney('1234567.8900', 'VND'), '1.234.567,8900 VND');

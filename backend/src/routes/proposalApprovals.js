@@ -323,12 +323,11 @@ router.get('/:id/download-all-files', requireAuth, requireUserManager, proposalA
  *         application/json:
  *           schema:
  *             type: object
- *             required: [back_office_note]
  *             properties:
  *               back_office_note:
  *                 type: string
  *                 maxLength: 4000
- *                 description: Ghi chú bắt buộc của Back Office cho vòng trình ký.
+ *                 description: Ghi chú không bắt buộc của Back Office cho vòng trình ký.
  *               file_id:
  *                 type: integer
  *               signers:

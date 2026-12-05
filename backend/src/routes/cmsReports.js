@@ -2,6 +2,7 @@ const express = require('express');
 const { requireAuth, requireAdmin } = require('../middlewares/auth');
 const reports = require('../services/cmsReportService');
 const vehicles = require('../services/cmsVehicleSheetService');
+const customers = require('../services/cmsCustomerSheetService');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
@@ -15,13 +16,41 @@ router.use(requireAuth, requireAdmin);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Lịch chạy, link Sheet, cấu hình tab raw và tiến độ theo tab; không trả key hoặc dữ liệu từng phiên
+ *         description: Lịch chạy, link Sheet, trạng thái raw và đồng bộ khách hàng; không trả key hoặc dữ liệu cá nhân.
  *       403:
  *         description: Không có quyền quản trị
  */
 router.get('/status', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ success: true, data: reports.getStatus() });
+  res.json({ success: true, data: { ...reports.getStatus(), customers: customers.getStatus() } });
+});
+
+/**
+ * @swagger
+ * /api/admin/cms-reports/customers/run:
+ *   post:
+ *     tags: [Admin - CMS Reports]
+ *     summary: Bắt đầu đồng bộ toàn bộ khách hàng CMS vào Google Sheet (ADMIN/SUPER_ADMIN)
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       202:
+ *         description: Đã bắt đầu; theo dõi kết quả qua status.
+ *       403:
+ *         description: Chỉ ADMIN/SUPER_ADMIN.
+ *       409:
+ *         description: Đang có lượt đồng bộ khách hàng.
+ *       503:
+ *         description: Chưa bật hoặc chưa cấu hình CMS/Google Sheet.
+ */
+router.post('/customers/run', (req, res) => {
+  try {
+    customers.startRun();
+    res.status(202).json({ success: true, message: 'Đã bắt đầu đồng bộ danh sách khách hàng' });
+  } catch (cause) {
+    console.error('[CmsCustomerSheet] start:', cause.message);
+    res.status(cause.statusCode || 500).json({ success: false, message: cause.message });
+  }
 });
 
 /**

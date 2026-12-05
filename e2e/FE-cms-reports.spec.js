@@ -3,11 +3,13 @@ const { HEADERS, OBJECTIVE_FAULT_HEADER } = require('../backend/src/services/cms
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 
-const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false, scheduled = false, objectiveFaults = 0 } = {}) => {
+const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false, scheduled = false, objectiveFaults = 0, customer = false, customerFail = false } = {}) => {
   let started = scheduled;
   let statusReads = scheduled ? 2 : 0;
   const posts = [];
   const vehiclePosts = [];
+  const customerPosts = [];
+  let customerStarted = false;
   const errors = [];
   const cmsRequests = [];
   let rawOnly = false;
@@ -26,6 +28,11 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
         yesterday: '2026-11-16', today: '2026-11-17', headers: [...HEADERS, OBJECTIVE_FAULT_HEADER],
         schedule: 'Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại',
         spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/cms-fixture/edit',
+        ...(customer && { customers: { enabled: true, configured: true, tabName: 'Danh_sach_khach_hang',
+          run: customerStarted ? { status: customerFail ? 'FAILED' : 'SUCCESS',
+            startedAt: '2026-11-17T00:00:00Z', finishedAt: '2026-11-17T00:00:05Z',
+            result: customerFail ? null : { total: 3, added: 1, updated: 1, skipped: 1 },
+            error: customerFail ? 'Header không khớp' : null } : null } }),
         ...(raw && { raw: { enabled: true, tabName: 'Phien_sac_raw', unmapped: ['Tong_kWh'] } }),
         run: started ? {
           rawOnly,
@@ -50,6 +57,12 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
       await route.fulfill({ json: { success: true, data: { total: 3, filtered: 2, added: 1, updated: 1, skipped: 0 } } });
       return;
     }
+    if (url.pathname.endsWith('/cms-reports/customers/run')) {
+      customerPosts.push(route.request().postDataJSON());
+      customerStarted = true;
+      await route.fulfill({ status: 202, json: { success: true } });
+      return;
+    }
     if (url.pathname.endsWith('/cms-reports/run')) {
       posts.push(route.request().postDataJSON());
       rawOnly = posts.at(-1).rawOnly === true;
@@ -63,8 +76,20 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
     }
     await route.fulfill({ json: { success: true, data } });
   });
-  return { posts, vehiclePosts, errors, cmsRequests };
+  return { posts, vehiclePosts, customerPosts, errors, cmsRequests };
 };
+
+for (const customerFail of [false, true]) {
+  test(`customer sync works independently of raw and displays ${customerFail ? 'errors' : 'counts'}`, async ({ page }) => {
+    const { customerPosts, posts, errors } = await setup(page, { customer: true, customerFail });
+    await page.goto('/admin/cms-reports');
+    await page.getByRole('button', { name: 'Đồng bộ khách hàng ngay' }).click();
+    await expect(page.getByText(customerFail ? 'Header không khớp' : /Tổng 3 khách.*thêm mới 1.*cập nhật 1/)).toBeVisible();
+    expect(customerPosts).toEqual([{}]);
+    expect(posts).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('vehicle sync uses its own selected date range and shows update counts', async ({ page }) => {
   const { vehiclePosts, errors } = await setup(page);

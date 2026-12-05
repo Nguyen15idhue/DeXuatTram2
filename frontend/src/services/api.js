@@ -108,8 +108,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const data = await response.json();
-    return data;
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(`Không nhận được phản hồi hợp lệ từ server (HTTP ${response.status}). Vui lòng thử lại sau.`);
+    }
   },
 
   async put(endpoint, body) {
@@ -254,6 +257,9 @@ export const cmsReportService = {
 export const cmsVehicleService = {
   run: (from, to, token, { all = false } = {}) =>
     api.postWithAuth('/admin/cms-reports/vehicles/run', { from, to, all }, token)
+};
+export const cmsCustomerService = {
+  run: token => api.postWithAuth('/admin/cms-reports/customers/run', {}, token)
 };
 
 const _pendingGets = new Map();
@@ -1092,6 +1098,10 @@ export const proposalSignatureService = {
   getAll(queryString, token) {
     const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
     return api.getWithAuth(`/admin/proposal-signatures${qs}`, token);
+  },
+  getFilterOptions(tab, token) {
+    const params = new URLSearchParams({ tab });
+    return api.getWithAuth(`/admin/proposal-signatures/filter-options?${params}`, token);
   },
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
