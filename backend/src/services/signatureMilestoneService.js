@@ -2,11 +2,13 @@ const record = async (connection, proposalId, kind) => {
   if (!['normal', 'manual', 'chairman'].includes(kind)) throw new Error('Invalid signature milestone');
   if (kind === 'normal') {
     const [[counts]] = await connection.query(`
-      SELECT COUNT(*) AS total, SUM(status NOT IN ('SIGNED','SKIPPED')) AS pending
+      SELECT SUM(total) AS total, SUM(pending) AS pending
       FROM (
-        SELECT status FROM proposal_signature_configs WHERE proposal_id=? AND status<>'CANCELLED'
+        SELECT COUNT(*) AS total, COUNT(CASE WHEN status NOT IN ('SIGNED','SKIPPED') THEN 1 END) AS pending
+        FROM proposal_signature_configs WHERE proposal_id=? AND status<>'CANCELLED'
         UNION ALL
-        SELECT status FROM proposal_initial_signature_configs WHERE proposal_id=? AND status<>'CANCELLED'
+        SELECT COUNT(*) AS total, COUNT(CASE WHEN status NOT IN ('SIGNED','SKIPPED') THEN 1 END) AS pending
+        FROM proposal_initial_signature_configs WHERE proposal_id=? AND status<>'CANCELLED'
       ) signers`, [proposalId, proposalId]);
     if (!Number(counts.total) || Number(counts.pending)) return;
   }

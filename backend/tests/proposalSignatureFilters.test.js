@@ -55,6 +55,68 @@ test('records only completed rounds and never overwrites the first completion or
     chairman_uploaded_at: 'first-upload' });
 });
 
+test('real MySQL: mixed signature collations preserve completion and rollback semantics', {
+  skip: process.env.RUN_SIGNATURE_MILESTONE_SQL_TEST !== '1'
+}, async () => {
+  const connection = await pool.getConnection();
+  const created = [];
+  try {
+    await connection.query(`CREATE TEMPORARY TABLE proposal_signature_configs (
+      proposal_id INT NOT NULL,
+      status ENUM('PENDING','SIGNED','CANCELLED') CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL
+    ) ENGINE=InnoDB`);
+    created.push('proposal_signature_configs');
+    await connection.query(`CREATE TEMPORARY TABLE proposal_initial_signature_configs (
+      proposal_id INT NOT NULL,
+      status ENUM('PENDING','SIGNED','SKIPPED','CANCELLED') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL
+    ) ENGINE=InnoDB`);
+    created.push('proposal_initial_signature_configs');
+    await connection.query(`CREATE TEMPORARY TABLE proposal_signature_rounds (
+      id INT AUTO_INCREMENT PRIMARY KEY, proposal_id INT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      signing_completed_at DATETIME NULL, completion_source VARCHAR(20) NULL, chairman_uploaded_at DATETIME NULL
+    ) ENGINE=InnoDB`);
+    created.push('proposal_signature_rounds');
+
+    await connection.beginTransaction();
+    await milestones.record(connection, 1000, 'normal');
+    assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=1000'))[0].length, 0);
+    await connection.query(`INSERT INTO proposal_signature_configs VALUES
+      (1001,'PENDING'),(1001,'SIGNED'),(1001,'CANCELLED')`);
+    await connection.query(`INSERT INTO proposal_initial_signature_configs VALUES
+      (1001,'SKIPPED'),(1001,'CANCELLED')`);
+    await milestones.record(connection, 1001, 'normal');
+    assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=1001'))[0].length, 0);
+    await connection.query("UPDATE proposal_signature_configs SET status='SIGNED' WHERE proposal_id=1001 AND status='PENDING'");
+    await milestones.record(connection, 1001, 'normal');
+    const [[completed]] = await connection.query(
+      'SELECT signing_completed_at, completion_source FROM proposal_signature_rounds WHERE proposal_id=1001');
+    assert.ok(completed.signing_completed_at);
+    assert.equal(completed.completion_source, 'normal');
+    await connection.query("UPDATE proposal_signature_rounds SET signing_completed_at='2026-01-02 03:04:05' WHERE proposal_id=1001");
+    await milestones.record(connection, 1001, 'normal');
+    const [[preserved]] = await connection.query(
+      "SELECT DATE_FORMAT(signing_completed_at,'%Y-%m-%d %H:%i:%s') AS completed, completion_source FROM proposal_signature_rounds WHERE proposal_id=1001");
+    assert.deepEqual(preserved, { completed: '2026-01-02 03:04:05', completion_source: 'normal' });
+    await connection.rollback();
+    assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=1001'))[0].length, 0);
+    assert.equal((await connection.query('SELECT proposal_id FROM proposal_signature_configs WHERE proposal_id=1001'))[0].length, 0);
+
+    await connection.beginTransaction();
+    await connection.query("INSERT INTO proposal_initial_signature_configs VALUES (1002,'PENDING')");
+    await milestones.record(connection, 1002, 'normal');
+    assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=1002'))[0].length, 0);
+    await connection.query("UPDATE proposal_initial_signature_configs SET status='SIGNED' WHERE proposal_id=1002");
+    await milestones.record(connection, 1002, 'normal');
+    assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=1002'))[0].length, 1);
+    await connection.rollback();
+  } finally {
+    await connection.rollback();
+    for (const table of created.reverse()) await connection.query(`DROP TEMPORARY TABLE \`${table}\``);
+    connection.release();
+  }
+});
+
 test('backfill stays within a round and never uses replacement uploads or incomplete signing as milestones', () => {
   const round = { created_at: '2026-11-01T00:00:00Z' };
   const next = { created_at: '2026-12-01T00:00:00Z' };
