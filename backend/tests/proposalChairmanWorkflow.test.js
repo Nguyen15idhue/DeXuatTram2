@@ -6,17 +6,23 @@ const signatures = require('../src/services/proposalSignatureService');
 const approval = require('../src/services/proposalApprovalService');
 const chairman = require('../src/services/proposalChairmanFileService');
 const lifecycle = require('../src/services/proposalLifecycle');
+const documents = require('../src/services/proposalReportDocumentService');
 
 test.after(() => pool.end());
 
 const user = { id: 8, role: 'SALES' };
 const scope = { userId: 8, role: 'SALES', isBackOffice: true, isAdmin: false, department: 'Back Office' };
 
-test('requires a note before configuring a signing round', async t => {
+test('allows omitted or blank signing notes while preserving type and length validation', async t => {
   t.mock.method(reports, 'resolveScope', async () => ({ ...scope, isAdmin: true }));
   t.mock.method(signatures._internals, 'withSignatureMutationLock', async (_id, fn) => fn());
   t.mock.method(pool, 'query', async () => [[{ id: 1, status: 'PROPOSAL_REPORT_REVIEWING' }]]);
-  await assert.rejects(approval.configureSignature({ user, id: 1, backOfficeNote: '   ' }), /ghi chú Back Office/i);
+  t.mock.method(documents, 'listDocuments', async () => []);
+  for (const backOfficeNote of [undefined, null, '', '   ', 'Đã kiểm tra']) {
+    await assert.rejects(approval.configureSignature({ user, id: 1, backOfficeNote }), /chưa có file tờ trình BCĐX/i);
+  }
+  await assert.rejects(approval.configureSignature({ user, id: 1, backOfficeNote: {} }), /phải là văn bản/i);
+  await assert.rejects(approval.configureSignature({ user, id: 1, backOfficeNote: 'x'.repeat(4001) }), /4000 ký tự/i);
 });
 
 test('signing configuration rolls back if the proposal status changes during transition', async t => {

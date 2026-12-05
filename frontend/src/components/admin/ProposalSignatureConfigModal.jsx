@@ -224,10 +224,6 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
 
   const submit = async () => {
     setError('');
-    if (!backOfficeNote.trim()) {
-      setError('Vui lòng nhập ghi chú của phòng Back Office');
-      return;
-    }
     const allDrafts = { ...drafts, [documentId]: signers };
     if (documents.some((document) => isUnsupportedSigningFile(documentFile(document)) || isDocumentAwaitingConversion(document))) {
       setError('Định dạng .doc không hỗ trợ ký. Vui lòng yêu cầu tải lại PDF hoặc DOCX.');
@@ -551,9 +547,9 @@ const ProposalSignatureConfigModal = ({ open, record, onClose, onSaved, onReques
         </div>
         </fieldset>
 
-        <label className="form-control">
-          <span className="label-text font-semibold">Ghi chú của phòng Back Office *</span>
-          <textarea className="textarea textarea-bordered" value={backOfficeNote} maxLength={4000}
+        <label className="flex w-full min-w-0 flex-col gap-2">
+          <span className="label-text font-semibold">Ghi chú của phòng Back Office (không bắt buộc)</span>
+          <textarea className="textarea textarea-bordered w-full min-w-0 resize-y" rows={4} value={backOfficeNote} maxLength={4000}
             onChange={(event) => setBackOfficeNote(event.target.value)} />
         </label>
         {loading && <p className="text-sm text-base-content/60 mt-2">Đang tải dữ liệu...</p>}

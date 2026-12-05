@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { proposalSignatureService } from '../../services/api';
-import useDefaultViewId from '../../hooks/useDefaultViewId';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import useFieldOptions from '../../hooks/useFieldOptions';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -11,7 +10,10 @@ import Pagination from '../Pagination';
 import Toast from '../Toast';
 import FilterBar from '../ui/FilterBar';
 import SearchableMultiSelect from '../ui/SearchableMultiSelect';
-import { appendMultiFilter, hasFilterValue } from '../../utils/proposalMultiFilters';
+import ProposalSignatureFilters from './ProposalSignatureFilters';
+import { filterOptions, MULTI_KEYS, QUICK_KEYS, readSignatureFilters, SIGNATURE_DATE_RANGES,
+  SIGNATURE_MULTI_FILTERS, REMOVED_SIGNATURE_FILTER_KEYS, SIGNATURE_QUANTITY_SOURCE_OPTIONS,
+  writeSignatureFilters } from '../../utils/signatureFilters';
 import ProposalSignedFileModal from './ProposalSignedFileModal';
 import ReviewActionDialog from './ReviewActionDialog';
 import { ProposalCodeLink, ProposalPersonLink } from './ProposalLinkCells';
@@ -35,14 +37,30 @@ import {
   getSignStatusColor,
   getSignStatusLabel,
   SIGN_STATUS,
-  SIGN_STATUS_LABELS,
   SIGN_STATUS_HINTS
 } from '../../utils/proposalSignature';
 import { Download, FileUp, PenSquare, Search, X } from 'lucide-react';
 
-const PROPOSALS_VIEW_ID = 8;
-
-const SIGN_STATUS_FILTER_OPTIONS = Object.values(SIGN_STATUS);
+const OPTIONAL_COLUMNS = [
+  ['signing_completed_at', 'Ngày hoàn tất ký'], ['chairman_uploaded_at', 'Ngày upload file chủ tịch lần đầu'],
+  ['quantity_source', 'Nguồn số lượng trụ'], ['pole_total', 'Tổng số trụ'],
+  ['pole_nq', 'Số trụ NQ'], ['pole_lk', 'Số trụ LK'], ['pole_tdt', 'Số trụ TDT'],
+  ['responsible_name', 'Người phụ trách'], ['sales_manager_name', 'Sales quản lý'],
+  ['proposer_department', 'Phòng ban người đề xuất'], ['responsible_department', 'Phòng ban người phụ trách'],
+  ['sales_department', 'Phòng ban sales quản lý'], ['signing_phase', 'Giai đoạn trình ký']
+];
+const OPTIONAL_COLUMN_KEYS = OPTIONAL_COLUMNS.map(([key]) => key);
+const formatDate = value => {
+  if (!value) return '—';
+  if (String(value).includes('T')) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleDateString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric'
+    });
+  }
+  const date = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return date ? `${date[3]}/${date[2]}/${date[1]}` : String(value);
+};
 
 const signColumns = (tab) => ([
   { key: 'ma_de_xuat', field_key: 'ma_de_xuat', label: 'Mã đề xuất', width: 120, sortable: true, filterable: false, visible: true },
@@ -56,7 +74,8 @@ const signColumns = (tab) => ([
   { key: 'back_office_note', field_key: 'back_office_note', label: 'Ghi chú Back Office', width: 220, sortable: false, filterable: false, visible: true },
   ...(tab === 'chairman'
     ? [{ key: 'chairman_printed', field_key: 'chairman_printed', label: 'Trạng thái trình chủ tịch', width: 200, sortable: false, filterable: false, visible: true }]
-    : [{ key: 'sign_status', field_key: 'sign_status', label: 'Trạng thái ký duyệt', width: 150, sortable: false, filterable: false, visible: true }])
+    : [{ key: 'sign_status', field_key: 'sign_status', label: 'Trạng thái ký duyệt', width: 150, sortable: false, filterable: false, visible: true }]),
+  ...OPTIONAL_COLUMNS.map(([key, label]) => ({ key, field_key: key, label, width: 160, sortable: false, filterable: false, visible: true }))
 ]);
 
 const SignStatusBadge = ({ code }) => {
@@ -73,7 +92,11 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   const { token } = useAuth();
   const isMobile = useMediaQuery('(max-width: 767px)');
   const navigate = useNavigate();
-  const viewId = useDefaultViewId('station_proposals', PROPOSALS_VIEW_ID);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSignature = searchParams.toString();
+  const filters = useMemo(() => readSignatureFilters(new URLSearchParams(urlSignature)), [urlSignature]);
+  const filterSignature = useMemo(() => writeSignatureFilters(new URLSearchParams(), filters).toString(), [filters]);
+  const debouncedSearch = useDebouncedValue(filters.search, 400);
   const { getSelectOptions } = useFieldOptions('station_proposals', ['mo_hinh_dau_tu', 'status']);
 
   const modelOptions = getSelectOptions('mo_hinh_dau_tu');
@@ -89,10 +112,17 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 400);
-  const [filters, setFilters] = useState({ signStatus: '', myStatus: '', moHinh: '' });
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [summary, setSummary] = useState(null);
+  const [filterOptionsData, setFilterOptionsData] = useState(null);
+  const [optionsError, setOptionsError] = useState('');
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsRetry, setOptionsRetry] = useState(0);
+  const [resetSignal, setResetSignal] = useState(0);
+  const requestId = useRef(0);
+  const previousListKey = useRef('');
+  const refreshRef = useRef(null);
+  const searchEditing = useRef(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success');
 
@@ -103,23 +133,59 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   const [meta, setMeta] = useState({ isAdmin: false, isBackOffice: false, isTgd: false, isManager: false });
   const [printingId, setPrintingId] = useState(null);
 
+  useEffect(() => {
+    const next = new URLSearchParams(urlSignature);
+    if (REMOVED_SIGNATURE_FILTER_KEYS.some(key => next.has(key))) {
+      REMOVED_SIGNATURE_FILTER_KEYS.forEach(key => next.delete(key));
+      setSearchParams(next, { replace: true });
+    }
+  }, [urlSignature, setSearchParams]);
+
   const columns = useMemo(() => signColumns(tab), [tab]);
+
+  const updateFilters = (next, replace = false) => {
+    setPage(1);
+    setSearchParams(writeSignatureFilters(searchParams, next), { replace });
+  };
+  const resetFilters = () => {
+    setResetSignal(value => value + 1);
+    updateFilters(readSignatureFilters(new URLSearchParams()));
+  };
+
+  useEffect(() => {
+    let active = true;
+    setOptionsLoading(true);
+    setOptionsError('');
+    setFilterOptionsData(null);
+    if (!token) { setOptionsLoading(false); return () => { active = false; }; }
+    proposalSignatureService.getFilterOptions(tab, token).then(res => {
+      const optionKeys = ['proposers', 'responsibles', 'salesManagers', 'proposerDepartments', 'responsibleDepartments',
+        'salesDepartments', 'regions', 'provinces', 'models', 'proposalStatuses', 'committedPoleTypes'];
+      if (!res?.success || !res.data || optionKeys.some(key => !Array.isArray(res.data[key]))) {
+        throw new Error(res?.message || 'Phản hồi lựa chọn không hợp lệ');
+      }
+      if (active) setFilterOptionsData(res.data);
+    }).catch(err => {
+      if (active) setOptionsError(err?.message || 'Không thể tải lựa chọn');
+    }).finally(() => { if (active) setOptionsLoading(false); });
+    return () => { active = false; };
+  }, [token, tab, optionsRetry]);
 
   const loadItems = useCallback(async (targetPage = 1, targetSize = pageSize) => {
     if (!token) return;
+    const request = ++requestId.current;
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams(filterSignature);
       params.set('tab', tab);
-      if (debouncedSearch) params.set('search', debouncedSearch);
-      appendMultiFilter(params, 'sign_status', filters.signStatus);
-      appendMultiFilter(params, 'my_status', filters.myStatus);
-      appendMultiFilter(params, 'mo_hinh', filters.moHinh);
       params.set('page', targetPage);
       params.set('limit', targetSize);
       const res = await proposalSignatureService.getAll(params.toString(), token);
+      if (request !== requestId.current) return;
+      if (!res?.success) throw new Error(res?.message || 'Không tải được danh sách đề xuất');
       setItems(res?.data || []);
+      setSummary(res?.summary || null);
       setPagination(res?.pagination || { page: targetPage, limit: targetSize, total: 0, totalPages: 0 });
       if (res?.meta) {
         const nextMeta = {
@@ -136,17 +202,28 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
         onMeta?.(nextMeta);
       }
     } catch (err) {
+      if (request !== requestId.current) return;
       setError(err?.message || 'Không tải được danh sách đề xuất');
       setItems([]);
+      setSummary(null);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, [token, tab, pageSize, debouncedSearch, filters, onMeta]);
+  }, [token, tab, pageSize, filterSignature, onMeta]);
 
   useEffect(() => {
-    setPage(1);
-    loadItems(1, pageSize);
-  }, [tab, debouncedSearch, filters, pageSize]);
+    const listKey = `${tab}?${filterSignature}`;
+    const targetPage = previousListKey.current !== listKey ? 1 : page;
+    previousListKey.current = listKey;
+    if (targetPage !== page) setPage(targetPage);
+    if (debouncedSearch !== filters.search) {
+      setLoading(true);
+      return () => { requestId.current += 1; };
+    }
+    loadItems(targetPage, pageSize);
+    return () => { requestId.current += 1; };
+  }, [tab, filterSignature, filters.search, debouncedSearch, page, pageSize, loadItems]);
+  refreshRef.current = () => loadItems(page, pageSize);
 
   const goDetail = (record) => navigate(`/admin/proposals/trinh-ky/${record.id}`);
 
@@ -166,7 +243,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
       setToastMessage(error.message || 'Không cập nhật được trạng thái trình chủ tịch');
     } finally {
       setPrintingId(null);
-      await loadItems(page, pageSize);
+      await refreshRef.current?.();
     }
   };
 
@@ -191,7 +268,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     setSignedModal({ open: false, record: null });
     setToastType('success');
     setToastMessage('Đã tải lên file BCĐX đã ký — đề xuất hoàn thành');
-    loadItems(page, pageSize);
+    refreshRef.current?.();
   };
 
   const handleCompleteSigning = async (reason) => {
@@ -202,7 +279,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
       setCompletionRecord(null);
       setToastType('success');
       setToastMessage('Đã hoàn tất ký; chờ Back Office tải file đã ký');
-      await loadItems(page, pageSize);
+      await refreshRef.current?.();
     } catch (error) {
       setCompletionError(error.message || 'Không thể xác nhận hoàn tất ký');
     } finally {
@@ -225,8 +302,20 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     vung_mien: (row, value) => <ProposalRegionCell value={value || row.vung_mien} />,
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />,
-    scale: (row) => formatProposalScale(row),
-    user_name: (row, value) => <ProposalPersonLink id={row.user_id} name={value} />,
+    scale: (row) => row.quantity_source === 'invalid' ? 'Dữ liệu số lượng không hợp lệ'
+      : row.quantity_source === 'unknown' ? 'Chưa xác định số lượng' : formatProposalScale(row),
+    user_name: (row, value) => {
+      const id = row.proposer_id === undefined ? row.user_id : row.proposer_id;
+      return id ? <ProposalPersonLink id={id} name={row.proposer_name || (id === row.user_id ? value : '')} />
+        : <span>Chưa xác định</span>;
+    },
+    responsible_name: row => row.responsible_id ? <ProposalPersonLink id={row.responsible_id} name={row.responsible_name} /> : <span>{row.responsible_name || '—'}</span>,
+    sales_manager_name: row => row.sales_manager_id ? <ProposalPersonLink id={row.sales_manager_id} name={row.sales_manager_name} /> : <span>{row.sales_manager_name || '—'}</span>,
+    signing_completed_at: row => formatDate(row.signing_completed_at),
+    created_at: row => formatDate(row.created_at),
+    chairman_uploaded_at: row => formatDate(row.chairman_uploaded_at),
+    quantity_source: row => SIGNATURE_QUANTITY_SOURCE_OPTIONS.find(option => option.value === row.quantity_source)?.label || 'Chưa xác định',
+    signing_phase: row => filterOptions(SIGNATURE_MULTI_FILTERS.find(spec => spec.key === 'signing_phase')).find(option => option.value === row.signing_phase)?.label || 'Chưa xác định',
     status: (row, value) => <ProposalStatusBadge value={value} optionMap={statusOptionMap} />,
     sign_status: (row) => <SignStatusBadge code={row.sign_status} />,
     back_office_note: (row) => <span className="whitespace-pre-wrap break-words">{row.back_office_note || 'Chưa có ghi chú'}</span>,
@@ -246,7 +335,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     const canExportCompletedSigning = row.status === 'SIGNATURE_PENDING'
       && row.sign_status === SIGN_STATUS.DONE;
 
-    if (tab === 'completed') return null;
+    if (tab === 'completed' || tab === 'history') return null;
 
     const buttons = [];
     if (meta.isSuperAdmin && row.status === 'SIGNATURE_PENDING' && row.sign_status !== SIGN_STATUS.DONE && row.sign_status !== SIGN_STATUS.CEO_SIGNED) {
@@ -329,7 +418,16 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     return <div className="flex flex-wrap gap-1">{buttons}</div>;
   };
 
-  const hasActiveFilters = Object.values(filters).some(hasFilterValue) || search;
+  const chips = [];
+  SIGNATURE_MULTI_FILTERS.forEach(spec => (filters[spec.key] || []).forEach(value => {
+    const option = filterOptions(spec, filterOptionsData).find(item => String(item.value) === value);
+    chips.push({ key: spec.key, value, label: `${spec.label}: ${option?.label || value}` });
+  }));
+  if (filters.search) chips.push({ key: 'search', label: `Tìm kiếm: ${filters.search}` });
+  SIGNATURE_DATE_RANGES.forEach(({ prefix, label }) => ['from', 'to', 'missing'].forEach(part => {
+    const key = `${prefix}_${part}`;
+    if (filters[key]) chips.push({ key, label: part === 'missing' ? `${label}: chưa có ngày` : `${label} ${part === 'from' ? 'từ' : 'đến'}: ${formatDate(filters[key])}` });
+  }));
 
   return (
     <div className="space-y-2">
@@ -339,55 +437,51 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
           <input
             className="grow"
             placeholder="Tìm mã, pháp nhân, SĐT, địa chỉ..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={filters.search}
+            onBlur={() => { searchEditing.current = false; }}
+            onChange={(e) => {
+              updateFilters({ ...filters, search: e.target.value }, searchEditing.current);
+              searchEditing.current = true;
+            }}
           />
-          {search && (
-            <button type="button" aria-label="Xóa tìm kiếm" onClick={() => setSearch('')}>
+          {filters.search && (
+            <button type="button" aria-label="Xóa tìm kiếm" onClick={() => updateFilters({ ...filters, search: '' })}>
               <X size={14} />
             </button>
           )}
         </label>
-        <SearchableMultiSelect
-          ariaLabel="Lọc kết quả ký"
-          className="w-44"
-          placeholder="Kết quả ký: Tất cả"
-          selectedLabel="mục"
-          options={SIGN_STATUS_FILTER_OPTIONS.map(code => ({ value: code, label: SIGN_STATUS_LABELS[code] }))}
-          values={filters.signStatus}
-          onChange={(value) => setFilters((current) => ({ ...current, signStatus: value }))}
-        />
-        <SearchableMultiSelect
-          ariaLabel="Lọc công việc ký cá nhân"
-          className="w-44"
-          placeholder="Của tôi: Tất cả"
-          selectedLabel="mục"
-          options={[{ value: 'my_pending', label: 'Tôi cần ký' }, { value: 'my_signed', label: 'Tôi đã ký xong' }]}
-          values={filters.myStatus}
-          onChange={(value) => setFilters((current) => ({ ...current, myStatus: value }))}
-        />
-        <SearchableMultiSelect
-          className="w-44"
-          placeholder="Mô hình: Tất cả"
-          selectedLabel="mục"
-          options={modelOptions || []}
-          values={filters.moHinh}
-          onChange={(value) => setFilters((current) => ({ ...current, moHinh: value }))}
-        />
-        {hasActiveFilters && (
+        {SIGNATURE_MULTI_FILTERS.filter(spec => QUICK_KEYS.includes(spec.key)).map(spec =>
+          <SearchableMultiSelect key={spec.key} ariaLabel={spec.key === 'my_status' ? 'Lọc công việc ký cá nhân' : `Lọc ${spec.label.toLowerCase()}`} className="w-44"
+            placeholder={`${spec.label}: Tất cả`} selectedLabel="mục" showSelectedChips={false}
+            options={filterOptions(spec, filterOptionsData)} values={filters[spec.key]}
+            disabled={!!spec.source && (optionsLoading || !!optionsError)}
+            onChange={value => updateFilters({ ...filters, [spec.key]: value })} />)}
+        {chips.length > 0 && (
           <button
             type="button"
             className="btn btn-ghost btn-sm gap-1"
-            onClick={() => {
-              setSearch('');
-              setFilters({ signStatus: '', myStatus: '', moHinh: '' });
-            }}
+            onClick={resetFilters}
           >
             <X size={14} />
             Xóa bộ lọc
           </button>
         )}
       </FilterBar>
+
+      {optionsError && <div role="alert" className="alert alert-error text-sm flex flex-wrap">
+        <span>Không tải được lựa chọn bộ lọc: {optionsError}</span>
+        <button type="button" className="btn btn-sm" onClick={() => setOptionsRetry(value => value + 1)}>Thử lại</button>
+      </div>}
+      <ProposalSignatureFilters applied={filters} options={filterOptionsData} optionsLoading={optionsLoading}
+        optionsError={optionsError} onApply={updateFilters} onReset={resetFilters} resetSignal={resetSignal} />
+      {chips.length > 0 && <div className="flex flex-wrap gap-1" aria-label="Bộ lọc đang áp dụng">
+        {chips.map(chip => <span key={`${chip.key}:${chip.value || ''}`} className="badge badge-outline gap-1 h-auto py-1">
+          {chip.label}
+          <button type="button" aria-label={`Bỏ lọc ${chip.label}`} onClick={() => updateFilters({
+            ...filters, [chip.key]: MULTI_KEYS.includes(chip.key) ? filters[chip.key].filter(value => value !== chip.value) : ''
+          })}>×</button>
+        </span>)}
+      </div>}
 
       {loading ? (
         <div className="flex justify-center py-8">
@@ -397,27 +491,34 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
         <div className="alert alert-error text-sm">{error}</div>
       ) : (
         <>
+          {summary && <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Tổng hợp toàn bộ kết quả">
+            {[['total', 'Số hồ sơ'], ['pole_total', 'Tổng trụ'], ['pole_nq', 'Trụ NQ'], ['pole_lk', 'Trụ LK'],
+              ['pole_tdt', 'Trụ TDT'], ['pole_other', 'Trụ chưa rõ mô hình'], ['fallback_count', 'Dùng trụ đề xuất'], ['invalid_quantity_count', 'Số lượng không hợp lệ'],
+              ['unknown_quantity_count', 'Chưa có số lượng'], ['unknown_date_count', 'Chưa có ngày']].map(([key, label]) =>
+              <span key={key}>{label}: <strong>{summary[key] == null ? '—' : Number(summary[key]).toLocaleString('vi-VN')}</strong></span>)}
+          </div>}
           <DynamicTable
             personalTableKey="proposals.signature"
             entity="station_proposals"
             density="compact"
             columns={columns}
-            hiddenColumnKeys={PROPOSAL_HIDDEN_COLUMN_KEYS}
+            hiddenColumnKeys={[...PROPOSAL_HIDDEN_COLUMN_KEYS, ...OPTIONAL_COLUMN_KEYS]}
             hiddenColumnLabels={PROPOSAL_HIDDEN_COLUMN_LABELS}
+            personalToggleKeys={OPTIONAL_COLUMN_KEYS}
             data={items}
             startIndex={(page - 1) * pageSize}
             cellRenderers={cellRenderers}
-            actions={tab === 'completed' ? undefined : renderActions}
-            showActions={tab !== 'completed'}
+            actions={tab === 'completed' || tab === 'history' ? undefined : renderActions}
+            showActions={tab !== 'completed' && tab !== 'history'}
             frozenColumns={isMobile ? 2 : 3}
           />
           <Pagination
             page={pagination.page}
             totalPages={pagination.totalPages}
             total={pagination.total}
-            onPageChange={(p) => { setPage(p); loadItems(p); }}
+            onPageChange={setPage}
             pageSize={pageSize}
-            onPageSizeChange={(s) => { setPageSize(s); loadItems(1, s); }}
+            onPageSizeChange={(s) => { setPage(1); setPageSize(s); }}
           />
         </>
       )}

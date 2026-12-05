@@ -9,7 +9,7 @@ const proposalReportDocumentService = require('./proposalReportDocumentService')
 const signedDocumentService = require('./signedDocumentService');
 const signatureSnapshots = require('./signatureSnapshotService');
 const JSZip = require('jszip');
-const { values, addInFilter } = require('../utils/multiValueFilter');
+const signatureMilestones = require('./signatureMilestoneService');
 
 const { parseCustomData, toFileSummaries } = proposalGradingService;
 
@@ -113,7 +113,8 @@ const TAB_STATUSES = {
   all: [SIGNATURE_PENDING, APPROVED],
   pending: [SIGNATURE_PENDING],
   chairman: [SIGNATURE_PENDING],
-  completed: [SIGNATURE_PENDING, APPROVED]
+  completed: [SIGNATURE_PENDING, APPROVED],
+  history: []
 };
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
@@ -158,8 +159,9 @@ const resolveScope = async (user) => {
 };
 
 const computeSignStatus = (row) => {
+  if (row.signing_phase) return row.signing_phase === 'NO_CONFIG' ? SIGN_STATUS.PENDING : row.signing_phase;
   if (row.signed_file_id) return SIGN_STATUS.CEO_SIGNED;
-  if (row.signature_completed_at) return SIGN_STATUS.DONE;
+  if (row.signature_completed_at || row.signing_completed_at) return SIGN_STATUS.DONE;
   const total = Number(row.signer_total || 0);
   const signed = Number(row.signer_signed || 0);
   if (total === 0 || signed === 0) return SIGN_STATUS.PENDING;
@@ -171,8 +173,13 @@ const mapSignatureRow = (row) => {
   const custom = parseCustomData(row.custom_data);
   const signStatus = computeSignStatus(row);
   const signatureConfigConflict = Number(row.signer_distinct_total || 0) !== Number(row.primary_signer_total || 0);
+  const publicRow = { ...row };
+  for (const key of ['committed_rows', 'nq_rows', 'lk_rows', 'tdt_rows', 'legacy_quantity', 'pole_source']) delete publicRow[key];
   return {
-    ...row,
+    ...publicRow,
+    owner_department: row.proposer_department,
+    manager_user_id: row.responsible_id,
+    manager_name: row.responsible_name,
     custom_data: custom,
     signer_total: Number(row.signer_total || 0),
     signer_signed: Number(row.signer_signed || 0),
@@ -190,8 +197,6 @@ exports.SIGN_STATUS = SIGN_STATUS;
 exports.SIGN_STATUS_LABELS = SIGN_STATUS_LABELS;
 exports.TAB_STATUSES = TAB_STATUSES;
 
-const SIGN_STATUS_CASE_SQL = `(CASE WHEN p.signed_file_id IS NOT NULL THEN 'CEO_SIGNED' WHEN p.signature_completed_at IS NOT NULL THEN 'DONE' WHEN (${SIGNER_TOTAL_SQL}) = 0 OR (${SIGNER_SIGNED_SQL}) = 0 THEN 'PENDING' WHEN (${SIGNER_SIGNED_SQL}) < (${SIGNER_TOTAL_SQL}) THEN 'DOING' ELSE 'DONE' END)`;
-
 exports.listProposals = async ({
   user,
   tab = 'all',
@@ -200,123 +205,31 @@ exports.listProposals = async ({
   limit = 10,
   signStatus = '',
   myStatus = '',
-  moHinh = ''
+  moHinh = '',
+  filters = {}
 } = {}) => {
   const safeTab = Object.prototype.hasOwnProperty.call(TAB_STATUSES, tab) ? tab : 'all';
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 10));
-  const offset = (safePage - 1) * safeLimit;
   const scope = await resolveScope(user);
   const canHandleChairman = scope.canHandleChairman;
-  const statuses = TAB_STATUSES[safeTab];
-
-  const where = [`p.status IN (${statuses.map(() => '?').join(',')})`];
-  const params = [...statuses];
-  if (statuses.includes(APPROVED)) {
-    where.push("(p.status <> 'APPROVED' OR p.signed_file_id IS NOT NULL)");
-  }
-
-  if (safeTab === 'all') {
-    if (!scope.isManager) {
-      where.push(`(${MY_CONFIG_SQL} > 0${scope.isFinance ? ` OR ${CHAIRMAN_VISIBLE_SQL}` : ''})`);
-      params.push(scope.userId, scope.userId);
-    }
-  } else if (safeTab === 'pending') {
-    const uploadTask = canHandleChairman
-      ? ` OR ${CHAIRMAN_PENDING_SQL}`
-      : '';
-    where.push(`(${MY_PENDING_CONFIG_SQL} > 0${uploadTask})`);
-    params.push(scope.userId, scope.userId);
-  } else if (safeTab === 'chairman') {
-    if (scope.canHandleChairman && scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) {
-      where.push('1=0');
-    } else if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) {
-      where.push(`${MY_CONFIG_SQL} > 0`);
-      params.push(scope.userId, scope.userId);
-    }
-    where.push(CHAIRMAN_PENDING_SQL);
-  } else if (safeTab === 'completed') {
-    where.push(`(${MY_COMPLETED_SQL}${canHandleChairman ? ` OR ${CHAIRMAN_COMPLETED_SQL}` : ''})`);
-    params.push(scope.userId, scope.userId, scope.userId, scope.userId);
-  }
-
-  if (search) {
-    const like = `%${String(search).trim()}%`;
-    where.push(`(
-      p.ma_de_xuat_gen LIKE ? OR p.owner_name LIKE ? OR p.owner_phone LIKE ? OR p.address LIKE ?
-      OR u.full_name LIKE ?
-    )`);
-    params.push(like, like, like, like, like);
-  }
-
-  addInFilter(where, params, SIGN_STATUS_CASE_SQL, values(signStatus).filter(status => Object.values(SIGN_STATUS).includes(status)));
-  const myConditions = [];
-  for (const status of values(myStatus)) {
-    if (status === 'my_pending') {
-      myConditions.push(`${MY_PENDING_CONFIG_SQL} > 0`);
-      params.push(scope.userId, scope.userId);
-    } else if (status === 'my_signed') {
-      myConditions.push(MY_COMPLETED_SQL);
-      params.push(scope.userId, scope.userId, scope.userId, scope.userId);
-    }
-  }
-  if (myConditions.length) where.push(`(${myConditions.join(' OR ')})`);
-  addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.mo_hinh_dau_tu'))", moHinh);
-
-  const whereClause = `WHERE ${where.join(' AND ')}`;
-
-  const [countRows] = await pool.query(
-    `SELECT COUNT(*) AS total
-     FROM station_proposals p
-     LEFT JOIN users u ON u.id = p.user_id
-     ${whereClause}`,
-    params
-  );
-  const total = Number(countRows[0]?.total || 0);
-
-  const orderBy = safeTab === 'all'
-    ? 'p.updated_at DESC, p.id DESC'
-    : 'p.updated_at ASC, p.id ASC';
-
-  const [rows] = await pool.query(
-    `SELECT p.*, p.ma_de_xuat_gen AS ma_de_xuat, u.full_name AS user_name, u.email AS user_email,
-            JSON_UNQUOTE(JSON_EXTRACT(u.custom_data, '$.department')) AS owner_department,
-            u.parent_id AS manager_user_id, manager.full_name AS manager_name,
-            p.signed_file_id, sr.back_office_note, sr.chairman_printed,
-            sr.id AS signature_round_id, sr.version AS signature_round_version,
-            ${PRIMARY_SIGNER_TOTAL_SQL} AS primary_signer_total,
-            ${SIGNER_TOTAL_SQL} AS signer_total,
-            ${SIGNER_SIGNED_SQL} AS signer_signed,
-            (SELECT COUNT(DISTINCT CONCAT(
-               IF(s.document_id IS NULL, CONCAT('f', s.file_id), CONCAT('d', s.document_id)),
-               ':', s.user_id
-             )) FROM proposal_signature_configs s
-              WHERE s.proposal_id = p.id AND s.status <> 'CANCELLED') AS signer_distinct_total,
-            ${MY_CONFIG_SQL} AS my_config_count,
-            ${MY_PENDING_CONFIG_SQL} AS my_pending_count,
-            ${MY_SIGNED_SQL} AS my_signed_count
-     FROM station_proposals p
-     LEFT JOIN users u ON u.id = p.user_id
-     LEFT JOIN users manager ON manager.id = u.parent_id
-     LEFT JOIN proposal_signature_rounds sr ON sr.id = (
-       SELECT id FROM proposal_signature_rounds WHERE proposal_id = p.id ORDER BY id DESC LIMIT 1
-     )
-     ${whereClause}
-     ORDER BY ${orderBy}
-     LIMIT ? OFFSET ?`,
-    [
-      scope.userId, scope.userId,
-      scope.userId, scope.userId,
-      scope.userId, scope.userId,
-      ...params, safeLimit, offset
-    ]
-  );
-
+  const filterService = require('./proposalSignatureFilterService');
+  const validated = filterService.validate({
+    ...filters,
+    sign_status: filters.sign_status ?? signStatus,
+    my_status: filters.my_status ?? myStatus,
+    mo_hinh: filters.mo_hinh ?? moHinh
+  });
+  const { rows, summary } = await filterService.list({
+    scope, tab: safeTab, sql: signatureSql, filters: validated, page: safePage, limit: safeLimit, search
+  });
+  const total = summary.total;
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
   const proposals = rows.map((row) => dynamicUtils.mergeData(row, fieldDefs)).map(mapSignatureRow);
 
   return {
     proposals,
+    summary,
     pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) },
     meta: {
       isAdmin: !!scope.isAdmin,
@@ -330,6 +243,26 @@ exports.listProposals = async ({
       department: scope.department
     }
   };
+
+};
+
+const signatureSql = {
+  PRIMARY_SIGNER_TOTAL_SQL, SIGNER_TOTAL_SQL, SIGNER_SIGNED_SQL, MY_CONFIG_SQL,
+  MY_PENDING_CONFIG_SQL, MY_SIGNED_SQL, MY_COMPLETED_SQL, CHAIRMAN_PENDING_SQL, CHAIRMAN_VISIBLE_SQL, CHAIRMAN_COMPLETED_SQL
+};
+
+exports.canReadHistory = async ({ user, id }) => {
+  const scope = await resolveScope(user);
+  const filterService = require('./proposalSignatureFilterService');
+  const access = filterService.tabScope(scope, 'history', signatureSql);
+  const [rows] = await pool.query(
+    `SELECT p.id FROM station_proposals p WHERE p.id=? AND ${access.where}`, [id, ...access.params]);
+  return rows.length > 0;
+};
+
+exports.getFilterOptions = async ({ user, tab = 'all' }) => {
+  if (!Object.prototype.hasOwnProperty.call(TAB_STATUSES, tab)) throw err('Tab trình ký không hợp lệ', 400);
+  return require('./proposalSignatureFilterService').options({ scope: await resolveScope(user), tab, sql: signatureSql });
 };
 
 const loadProposal = async (id) => {
@@ -444,7 +377,7 @@ const loadRevisionRequests = async (proposalId) => {
 
 const buildDetail = async (proposal, scope) => {
   const [rounds] = await pool.query(
-    'SELECT id, back_office_note, chairman_printed, version FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY id DESC LIMIT 1',
+    'SELECT id, back_office_note, chairman_printed, version, signing_completed_at, chairman_uploaded_at, completion_source FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY created_at DESC,id DESC LIMIT 1',
     [proposal.id]
   );
   const configs = await loadConfigs(proposal.id);
@@ -528,6 +461,9 @@ const buildDetail = async (proposal, scope) => {
     chairman_printed: rounds[0]?.chairman_printed ?? null,
     signature_round_id: rounds[0]?.id || null,
     signature_round_version: rounds[0]?.version || null,
+    signing_completed_at: rounds[0]?.signing_completed_at || null,
+    chairman_uploaded_at: rounds[0]?.chairman_uploaded_at || null,
+    completion_source: rounds[0]?.completion_source || null,
     signature_completed_at: proposal.signature_completed_at || null,
     signature_manually_completed: !!proposal.signature_completed_at,
     report_files: reportFiles,
@@ -547,7 +483,7 @@ const buildDetail = async (proposal, scope) => {
     initial_signature_signed: initialConfigs.filter((config) => config.status === 'SIGNED' || config.status === 'SKIPPED').length,
     sign_status: proposal.signed_file_id
       ? SIGN_STATUS.CEO_SIGNED
-      : (proposal.signature_completed_at
+      : (proposal.signature_completed_at || rounds[0]?.signing_completed_at
         || (mappedConfigs.length + initialConfigs.length > 0
           && mappedConfigs.every((config) => config.status === 'SIGNED')
           && initialConfigs.every((config) => config.status === 'SIGNED' || config.status === 'SKIPPED'))
@@ -579,7 +515,7 @@ exports.setChairmanPrinted = async ({ user, id, printed, expectedRoundId, expect
           throw err('Hồ sơ chưa đủ chữ ký hoặc không còn chờ trình chủ tịch', 409);
         }
         const [rounds] = await connection.query(
-          'SELECT id, version, chairman_printed FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE', [id]);
+          'SELECT id, version, chairman_printed FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE', [id]);
         const round = rounds[0];
         if ((round ? Number(round.id) : null) !== (expectedRoundId == null ? null : Number(expectedRoundId))
           || (round ? Number(round.version) : null) !== (expectedVersion == null ? null : Number(expectedVersion))) {
@@ -611,15 +547,18 @@ exports.setChairmanPrinted = async ({ user, id, printed, expectedRoundId, expect
 exports.getDetail = async ({ user, id } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
-  if (proposal.status !== SIGNATURE_PENDING
+  const outsideSigning = proposal.status !== SIGNATURE_PENDING
     && !(proposal.status === APPROVED && proposal.signed_file_id)
-    && !(proposal.signed_file_id && (scope.role === 'SUPER_ADMIN' || scope.isBackOffice))) {
+    && !(proposal.signed_file_id && (scope.role === 'SUPER_ADMIN' || scope.isBackOffice));
+  const historyAccess = outsideSigning && await exports.canReadHistory({ user, id: proposal.id });
+  if (outsideSigning && !historyAccess) {
     throw err('Đề xuất không ở trạng thái trình ký', 400);
   }
   const detail = await buildDetail(proposal, scope);
-  const financeCanView = scope.canHandleChairman && await exports.canReadChairmanProposal({ user, id: proposal.id });
+  const financeCanView = scope.canHandleChairman && (historyAccess && !!proposal.signed_file_id
+    || await exports.canReadChairmanProposal({ user, id: proposal.id }));
   const canView = scope.isManager || !!detail.can_sign || !!detail.is_my_signed || !!detail.is_my_initial
-    || Number(proposal.user_id) === Number(scope.userId) || financeCanView;
+    || Number(proposal.user_id) === Number(scope.userId) || financeCanView || historyAccess;
   if (!canView) throw err('Bạn không có quyền xem hồ sơ trình ký này', 403);
   let visibleDetail = detail;
   if (!scope.isManager && !financeCanView && Number(proposal.user_id) !== Number(scope.userId)) {
@@ -895,6 +834,7 @@ const sign = async ({ user, id, documentId, fileId, ip, mutationConnection } = {
     );
     if (!updateResult.affectedRows) throw err('Ô ký đã được ký hoặc thay đổi, vui lòng tải lại', 409);
     await signatureSnapshots.save(config.id, image.bytes, connection);
+    await signatureMilestones.record(connection, proposal.id, 'normal');
     await connection.commit();
     transactionStarted = false;
   } catch (error) {
@@ -986,6 +926,7 @@ const signInitials = async ({ user, id, documentId, ip, mutationConnection } = {
       ]
     );
     if (!updateResult.affectedRows) throw err('Bạn không có chữ ký nháy đang chờ trên tài liệu này', 403);
+    await signatureMilestones.record(connection, proposal.id, 'normal');
     await connection.commit();
     transactionStarted = false;
   } catch (error) {
@@ -1202,6 +1143,7 @@ const uploadSignedFile = async ({ user, id, files, documents: uploadedDocuments,
     transition = await proposalLifecycle.transitionSignedApprovalWithinTransaction(connection, proposal.id, {
       reason: 'Đã tải lên file BCĐX chủ tịch phê duyệt', actorId: user.id, actorRole: user.role, ip
     });
+    await signatureMilestones.record(connection, proposal.id, 'chairman');
     await proposalLifecycle.logActivity({
       proposalId: proposal.id, action: 'signed_file_uploaded', fromStatus: SIGNATURE_PENDING, toStatus: APPROVED,
       changedFields: {
@@ -1273,6 +1215,7 @@ exports.completeSigning = async ({ user, id, reason, ip } = {}) => {
         [proposalId]
       );
       await connection.query('UPDATE station_proposals SET signature_completed_at = NOW(), updated_at = NOW() WHERE id = ?', [proposalId]);
+      await signatureMilestones.record(connection, proposalId, 'manual');
       await require('./proposalLifecycle').logActivity({
         proposalId, action: 'signature_manually_completed', fromStatus: SIGNATURE_PENDING, toStatus: SIGNATURE_PENDING,
         reason: cleanReason, actorId: user.id, actorRole: user.role, source: 'user', manualOverride: true, ip, connection,

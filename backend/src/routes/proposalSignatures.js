@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth, requireSuperAdmin } = require('../middlewares/auth');
+const { requireAuth, requireSuperAdmin, requireProposalManager } = require('../middlewares/auth');
 const proposalSignatureController = require('../controllers/proposalSignatureController');
 
 /**
@@ -14,6 +14,11 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *       tab=pending: còn chữ ký cá nhân; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ đủ chữ ký chờ upload.
  *       tab=chairman: SUPER_ADMIN/Back Office xem toàn bộ hồ sơ đủ chữ ký; người ký xem hồ sơ được phân công; Tài chính trả rỗng.
  *       tab=completed: đã ký hết tài liệu cá nhân được giao; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ APPROVED có file chủ tịch.
+ *       tab=history: hồ sơ đã qua trình ký, gồm hồ sơ đã ON/trả lại/hủy, trong phạm vi quyền xem.
+ *       Các trường lọc kết hợp AND, nhiều giá trị cùng trường kết hợp OR (query lặp tên, không dùng chuỗi CSV).
+ *       Ngày theo Asia/Ho_Chi_Minh, bao gồm toàn bộ ngày kết thúc. Ngày chủ tịch là lần upload đầu tiên của vòng ký,
+ *       không phải ngày ký trên giấy; thay/bổ sung file không đổi ngày này. __missing__ lọc nhân sự/địa lý/mô hình trống.
+ *       Tổng hợp và pagination dùng cùng bộ lọc trước phân trang; số lượng sai được báo riêng, không fallback.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -21,7 +26,7 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *         name: tab
  *         schema:
  *           type: string
- *           enum: [all, pending, chairman, completed]
+ *           enum: [all, pending, chairman, completed, history]
  *           default: all
  *       - in: query
  *         name: search
@@ -54,13 +59,100 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *         schema:
  *           type: integer
  *           default: 10
+ *       - in: query
+ *         name: signing_phase
+ *         schema: { type: array, items: { type: string, enum: [NO_CONFIG, PENDING, DOING, DONE, CEO_SIGNED] } }
+ *       - in: query
+ *         name: proposal_status
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: printed
+ *         schema: { type: array, items: { type: string, enum: [yes, no, unknown] } }
+ *       - in: query
+ *         name: completion_source
+ *         schema: { type: array, items: { type: string, enum: [normal, manual, unknown] } }
+ *       - in: query
+ *         name: region
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: province
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: proposer_id
+ *         description: nguoi_de_xuat; trống fallback user_id. Không đổi quyền sở hữu.
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: responsible_id
+ *         description: nguoi_phu_trach, không phải quản lý nhánh.
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: sales_manager_id
+ *         description: sales_quan_ly được chọn trên hồ sơ.
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: proposer_department
+ *         description: Phòng ban hiện tại của người đề xuất.
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: responsible_department
+ *         schema: { type: array, items: { type: string } }
+ *       - in: query
+ *         name: sales_department
+ *         schema: { type: array, items: { type: string } }
+ *       - { in: query, name: created_from, schema: { type: string, format: date } }
+ *       - { in: query, name: created_to, schema: { type: string, format: date } }
+ *       - { in: query, name: created_missing, schema: { type: string, enum: ['1'] } }
+ *       - { in: query, name: signing_from, schema: { type: string, format: date } }
+ *       - { in: query, name: signing_to, schema: { type: string, format: date } }
+ *       - { in: query, name: signing_missing, schema: { type: string, enum: ['1'] } }
+ *       - { in: query, name: chairman_from, schema: { type: string, format: date } }
+ *       - { in: query, name: chairman_to, schema: { type: string, format: date } }
+ *       - { in: query, name: chairman_missing, schema: { type: string, enum: ['1'] } }
+ *       - in: query
+ *         name: committed_pole_type
+ *         description: Tên loại trụ trong bảng trụ chốt. Nhiều giá trị kết hợp OR; không fallback trụ đề xuất, không phụ thuộc số lượng. Lặp tên tham số, không tách bằng dấu phẩy.
+ *         style: form
+ *         explode: true
+ *         schema: { type: array, items: { type: string, maxLength: 255 } }
+ *       - { in: query, name: pole_min, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - { in: query, name: pole_max, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - { in: query, name: nq_min, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - { in: query, name: nq_max, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - { in: query, name: lk_min, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - { in: query, name: lk_max, deprecated: true, schema: { type: integer, minimum: 0, maximum: 999999999 } }
+ *       - in: query
+ *         name: quantity_source
+ *         deprecated: true
+ *         schema: { type: array, items: { type: string, enum: [committed, proposed, unknown, invalid] } }
  *     responses:
  *       200:
  *         description: Thành công
  *       401:
  *         description: Chưa xác thực
+ *       400:
+ *         description: Bộ lọc hoặc khoảng ngày/số lượng không hợp lệ
  */
 router.get('/', requireAuth, proposalSignatureController.list);
+
+/**
+ * @swagger
+ * /api/admin/proposal-signatures/filter-options:
+ *   get:
+ *     tags: [Proposal Signatures]
+ *     summary: Danh mục đầy đủ cho bộ lọc trình ký
+ *     description: Tỉnh và cấu hình lấy toàn bộ danh mục. Người dùng chỉ trả ID và tên, gồm tài khoản khóa; ẩn SUPER_ADMIN với người không phải SUPER_ADMIN. Không mở rộng phạm vi đề xuất hoặc quyền xem tài khoản.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: tab
+ *         schema: { type: string, enum: [all, pending, chairman, completed, history], default: all }
+ *     responses:
+ *       200: { description: Danh mục lựa chọn không phụ thuộc dữ liệu hoặc tab đề xuất }
+ *       400: { description: Tab không hợp lệ }
+ *       401: { description: Chưa xác thực }
+ *       403: { description: Không có quyền vào Trình ký }
+ */
+router.get('/filter-options', requireAuth, requireProposalManager, proposalSignatureController.filterOptions);
 
 /**
  * @swagger

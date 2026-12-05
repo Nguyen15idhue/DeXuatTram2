@@ -156,6 +156,8 @@ const loadRowsByNames = async (names) => {
     .filter(Boolean);
 };
 
+exports.getProvinceRows = () => loadRowsByNames(TINH_LIST_NAMES);
+
 const loadAdminLists = async () => {
   const now = Date.now();
   if (ADMIN_LIST_CACHE.dmTinh && now - ADMIN_LIST_CACHE.at < ADMIN_LIST_TTL) return ADMIN_LIST_CACHE;

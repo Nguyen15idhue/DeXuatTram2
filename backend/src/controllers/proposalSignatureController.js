@@ -40,17 +40,26 @@ exports.list = async (req, res) => {
       limit,
       signStatus: sign_status,
       myStatus: my_status,
-      moHinh: mo_hinh
+      moHinh: mo_hinh,
+      filters: req.query
     });
     res.json({
       success: true,
       data: result.proposals,
       pagination: result.pagination,
-      meta: result.meta
+      meta: result.meta,
+      summary: result.summary
     });
   } catch (error) {
     sendError(res, error);
   }
+};
+
+exports.filterOptions = async (req, res) => {
+  try {
+    const data = await proposalSignatureService.getFilterOptions({ user: req.user, tab: req.query.tab || 'all' });
+    res.json({ success: true, data });
+  } catch (error) { sendError(res, error); }
 };
 
 exports.detail = async (req, res) => {

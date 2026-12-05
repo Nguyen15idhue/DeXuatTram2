@@ -1093,6 +1093,10 @@ export const proposalSignatureService = {
     const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
     return api.getWithAuth(`/admin/proposal-signatures${qs}`, token);
   },
+  getFilterOptions(tab, token) {
+    const params = new URLSearchParams({ tab });
+    return api.getWithAuth(`/admin/proposal-signatures/filter-options?${params}`, token);
+  },
   getDetail(id, token) {
     return api.getWithAuth(`/admin/proposal-signatures/${id}`, token);
   },

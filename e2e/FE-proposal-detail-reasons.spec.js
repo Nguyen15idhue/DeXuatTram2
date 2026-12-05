@@ -100,6 +100,18 @@ for (const [path, kind] of pages) {
   });
 }
 
+for (const [path, kind] of pages.filter(([, kind]) => ['grading', 'review', 'report', 'approval', 'signature'].includes(kind))) {
+  test(`${kind}: tổng chi phí dự kiến định dạng dấu chấm từ chuỗi công thức`, async ({ page }) => {
+    const errors = await setup(page, { requests: [], activity: [] }, {
+      proposal: { tong_chi_phi: '1234567 VND' }
+    });
+    await page.goto(path);
+    await expect(page.getByText('1.234.567 VND', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('1234567 VND', { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('dữ liệu cũ không có nhật ký vẫn hiển thị kết quả hiện tại', async ({ page }) => {
   const errors = await setup(page, { requests: [], activity: [] });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/101');

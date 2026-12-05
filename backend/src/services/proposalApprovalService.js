@@ -1018,8 +1018,11 @@ const configureSignature = async ({ user, id, fileId, signers, documents: reques
   if (proposal.status !== REVIEWING_STATUS) {
     throw err('Chỉ cấu hình ký cho đề xuất đang duyệt BCĐX', 400);
   }
-  const cleanNote = typeof backOfficeNote === 'string' ? backOfficeNote.trim() : '';
-  if (!cleanNote || cleanNote.length > 4000) throw err('Vui lòng nhập ghi chú Back Office (tối đa 4000 ký tự)', 400);
+  if (backOfficeNote != null && typeof backOfficeNote !== 'string') {
+    throw err('Ghi chú Back Office phải là văn bản', 400);
+  }
+  const cleanNote = backOfficeNote?.trim() || '';
+  if (cleanNote.length > 4000) throw err('Ghi chú Back Office tối đa 4000 ký tự', 400);
   const activeDocuments = await proposalReportDocumentService.listDocuments(proposal.id);
   if (activeDocuments.length === 0) {
     throw err('Đề xuất chưa có file tờ trình BCĐX', 400);

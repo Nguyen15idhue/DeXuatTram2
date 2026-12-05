@@ -19,6 +19,10 @@ for (const scenario of ['signer', 'finance', 'backoffice', 'superadmin', 'financ
       let pagination;
       if (path.endsWith('/auth/me')) data = { user: { id: 1, role, full_name: 'Fixture',
         custom_data: { department: finance ? 'Phòng Tài chính và Kế toán' : scenario === 'backoffice' ? 'Back Office' : '' } } };
+      else if (path.endsWith('/admin/proposal-signatures/filter-options')) data = {
+        proposers: [], responsibles: [], salesManagers: [], proposerDepartments: [], responsibleDepartments: [],
+        salesDepartments: [], regions: [], provinces: [], models: [], proposalStatuses: [], committedPoleTypes: []
+      };
       else if (path.endsWith('/admin/proposal-signatures')) {
         requests.push(url.searchParams.toString());
         meta = { isFinance: finance, isSuperAdmin: superAdmin, isBackOffice: scenario === 'backoffice',
@@ -45,7 +49,7 @@ for (const scenario of ['signer', 'finance', 'backoffice', 'superadmin', 'financ
       await expect(upload).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Ký duyệt', exact: true })).toBeVisible();
     }
-    await expect(page.getByLabel('Lọc công việc ký cá nhân')).toHaveValue('');
+    await expect(page.getByLabel('Lọc công việc ký cá nhân')).toHaveAttribute('aria-expanded', 'false');
     await page.getByRole('tab', { name: 'Các đề xuất đã hoàn thành', exact: true }).click();
     await expect(upload).toHaveCount(0);
     await page.getByRole('tab', { name: 'Tất cả đề xuất', exact: true }).click();
