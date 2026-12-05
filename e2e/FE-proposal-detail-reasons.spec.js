@@ -112,6 +112,21 @@ for (const [path, kind] of pages.filter(([, kind]) => ['grading', 'review', 'rep
   });
 }
 
+for (const [name, proposal, expected] of [
+  ['chuỗi công thức có đơn vị', { tong_chi_phi: '1234567 VND' }, '1.234.567 VND'],
+  ['dữ liệu lồng và phần lẻ', { custom_data: { tong_chi_phi: '1234567.8900 VND' } }, '1.234.567,8900 VND'],
+  ['chi phí dự phòng', { investment_cost: 1234567 }, '1.234.567 VND'],
+  ['giá trị bằng không', { tong_chi_phi: 0, investment_cost: 1234567 }, '0 VND'],
+]) {
+  test(`chi tiết đề xuất: tổng chi phí ${name}`, async ({ page }) => {
+    const errors = await setup(page, { requests: [], activity: [] }, { proposal });
+    await page.goto('/admin/proposals/chi-tiet/101');
+    const summary = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Tóm tắt đề xuất' }) });
+    await expect(summary.getByText(expected, { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
 test('dữ liệu cũ không có nhật ký vẫn hiển thị kết quả hiện tại', async ({ page }) => {
   const errors = await setup(page, { requests: [], activity: [] });
   await page.goto('/admin/proposals/yeu-cau-cham-diem-lai/101');

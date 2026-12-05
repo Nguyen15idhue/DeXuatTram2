@@ -22,7 +22,10 @@ async function setup(page, failOptions = false) {
         responsibles: [], salesManagers: [], proposerDepartments: [{ value: 'North', label: 'Trung tâm KD miền Bắc' }],
         responsibleDepartments: [], salesDepartments: [], regions: [{ value: 'Bac', label: 'Miền Bắc' }],
         provinces: ['Hà Nội', 'Cà Mau', ...Array.from({ length: 32 }, (_, i) => `Province ${i + 1}`)]
-          .map(value => ({ value, label: value })), models: [{ value: 'NQ_LK', label: 'Nhượng quyền + Liên kết' }],
+          .map(value => ({ value, label: value })), models: [
+          { value: 'NQ', label: 'Nhượng quyền' }, { value: 'TDT', label: 'Tự đầu tư' },
+          { value: 'LK', label: 'Liên kết' }, { value: 'NQ_LK', label: 'Nhượng quyền + Liên kết' }
+        ],
         proposalStatuses: [{ value: 'ACTIVE', label: 'Đã ON' }],
         committedPoleTypes: [{ value: 'DC120Kw', label: 'DC120Kw' }, { value: 'DC60Kw', label: 'DC60Kw' }]
       };
@@ -119,6 +122,9 @@ test('option errors are explicit and retryable, totals do not depend on the curr
   const { calls, errors, allowOptions } = await setup(page, true);
   await page.goto('/admin/proposals/trinh-ky?tab=history');
   await expect(page.getByRole('alert')).toContainText('lựa chọn bộ lọc');
+  await page.getByRole('button', { name: /Bộ lọc nâng cao/ }).click();
+  await expect(page.getByRole('button', { name: 'Lọc mô hình', exact: true })).toHaveAttribute('tabindex', '-1');
+  await expect(page.getByRole('button', { name: 'Mô hình đầu tư', exact: true })).toHaveAttribute('tabindex', '-1');
   allowOptions();
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -174,5 +180,59 @@ test('old quantity URL filters are removed and multiple committed pole types per
   await page.reload();
   await expect.poll(() => calls.at(-1).getAll('committed_pole_type')).toEqual(['DC120Kw', 'DC60Kw']);
   await expect(page.getByLabel('Bộ lọc đang áp dụng')).toContainText('Loại trụ chốt: DC60Kw');
+  expect(errors).toEqual([]);
+});
+
+test('advanced investment model applies together with committed pole types and stays in sync', async ({ page }) => {
+  const { calls, errors } = await setup(page);
+  await page.goto('/admin/proposals/trinh-ky?tab=history');
+  await expect(page.getByText('FILTER-1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Bộ lọc nâng cao/ }).click();
+  await select(page, 'Mô hình đầu tư', 'Nhượng quyền');
+  await select(page, 'Mô hình đầu tư', 'Liên kết');
+  await select(page, 'Loại trụ chốt', 'DC120Kw');
+  await page.getByLabel('Ngày tạo đề xuất từ', { exact: true }).fill('01/01/2026');
+  expect(calls.at(-1).has('mo_hinh')).toBe(false);
+  expect(calls.at(-1).has('committed_pole_type')).toBe(false);
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc', exact: true }).click();
+  await expect.poll(() => calls.at(-1).getAll('mo_hinh')).toEqual(['NQ', 'LK']);
+  expect(calls.at(-1).getAll('committed_pole_type')).toEqual(['DC120Kw']);
+  expect(calls.at(-1).get('created_from')).toBe('2026-01-01');
+  await expect(page.getByRole('button', { name: 'Lọc mô hình', exact: true })).toContainText('Đã chọn 2');
+  await expect(page.getByRole('button', { name: /Bộ lọc nâng cao/ })).toContainText('(3)');
+  await expect(page.getByLabel('Bộ lọc đang áp dụng')).toContainText('Mô hình: Nhượng quyền');
+  await expect(page.getByRole('button', { name: 'Bỏ lọc Mô hình: Nhượng quyền', exact: true })).toHaveCount(1);
+  await page.reload();
+  await expect.poll(() => calls.at(-1).getAll('mo_hinh')).toEqual(['NQ', 'LK']);
+  await page.getByRole('button', { name: /Bộ lọc nâng cao/ }).click();
+  await expect(page.getByRole('button', { name: 'Mô hình đầu tư', exact: true })).toContainText('Đã chọn 2');
+  await page.getByRole('button', { name: 'Bỏ lọc Mô hình: Nhượng quyền', exact: true }).click();
+  await expect.poll(() => calls.at(-1).getAll('mo_hinh')).toEqual(['LK']);
+  await expect(page.getByRole('button', { name: 'Mô hình đầu tư', exact: true })).toContainText('Đã chọn 1');
+  await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).click();
+  await expect.poll(() => calls.at(-1).has('mo_hinh')).toBe(false);
+  await expect(page.getByRole('button', { name: 'Mô hình đầu tư', exact: true })).toContainText('Tất cả');
+  expect(errors).toEqual([]);
+});
+
+test('quick model changes update the advanced model draft without losing other draft fields', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { calls, errors } = await setup(page);
+  await page.goto('/admin/proposals/trinh-ky?tab=history');
+  await expect(page.getByText('FILTER-1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Bộ lọc nâng cao/ }).click();
+  await select(page, 'Mô hình đầu tư', 'Liên kết');
+  await select(page, 'Loại trụ chốt', 'DC60Kw');
+  await select(page, 'Lọc mô hình', 'Nhượng quyền');
+  await expect.poll(() => calls.at(-1).getAll('mo_hinh')).toEqual(['NQ']);
+  expect(calls.at(-1).has('committed_pole_type')).toBe(false);
+  await page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).click();
+  const dropdown = page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).locator('..');
+  await expect(dropdown.getByText('Nhượng quyền', { exact: true }).locator('..').locator('..').locator('input')).toBeChecked();
+  await expect(dropdown.getByText('Liên kết', { exact: true }).locator('..').locator('..').locator('input')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Mô hình đầu tư', exact: true }).click();
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc', exact: true }).click();
+  await expect.poll(() => calls.at(-1).getAll('committed_pole_type')).toEqual(['DC60Kw']);
+  expect(calls.at(-1).getAll('mo_hinh')).toEqual(['NQ']);
   expect(errors).toEqual([]);
 });

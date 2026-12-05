@@ -32,19 +32,27 @@ const ProposalSignatureFilters = ({ applied, options, optionsLoading, optionsErr
   const [error, setError] = useState('');
   const advancedSignature = JSON.stringify(Object.fromEntries(Object.entries(applied)
     .filter(([key]) => key !== 'search' && !QUICK_KEYS.includes(key))));
+  const modelSignature = JSON.stringify(applied.mo_hinh || []);
 
   useEffect(() => {
     setDraft(current => ({ ...current, ...draftFromFilters(applied) }));
     setError('');
   }, [advancedSignature, resetSignal]);
 
-  const fields = useMemo(() => SIGNATURE_MULTI_FILTERS.filter(spec => !QUICK_KEYS.includes(spec.key)), []);
+  useEffect(() => {
+    setDraft(current => ({ ...current, mo_hinh: JSON.parse(modelSignature) }));
+  }, [modelSignature]);
+
+  const fields = useMemo(() => SIGNATURE_MULTI_FILTERS.filter(spec => !QUICK_KEYS.includes(spec.key))
+    .flatMap(spec => spec.key === 'committed_pole_type'
+      ? [{ ...SIGNATURE_MULTI_FILTERS.find(item => item.key === 'mo_hinh'), label: 'Mô hình đầu tư' }, spec]
+      : [spec]), []);
   const count = fields.filter(spec => applied[spec.key]?.length).length
     + SIGNATURE_DATE_RANGES.filter(({ prefix }) => applied[`${prefix}_from`] || applied[`${prefix}_to`] || applied[`${prefix}_missing`]).length;
   const update = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   const apply = () => {
     const result = validateSignatureDraft({ ...draft, search: applied.search,
-      ...Object.fromEntries(QUICK_KEYS.map(key => [key, applied[key]])) });
+      ...Object.fromEntries(QUICK_KEYS.filter(key => key !== 'mo_hinh').map(key => [key, applied[key]])) });
     if (result.error) { setError(result.error); return; }
     setError('');
     onApply(result.filters);
@@ -61,7 +69,7 @@ const ProposalSignatureFilters = ({ applied, options, optionsLoading, optionsErr
         {optionsLoading && <div role="status" className="text-sm">Đang tải lựa chọn bộ lọc...</div>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {fields.map(spec => <Fragment key={spec.key}>
-            {['signing_phase', 'region', 'committed_pole_type'].includes(spec.key) && <h3 className="col-span-full font-semibold text-sm">
+            {['signing_phase', 'region', 'mo_hinh'].includes(spec.key) && <h3 className="col-span-full font-semibold text-sm">
               {spec.key === 'signing_phase' ? 'Trình ký và chủ tịch' : spec.key === 'region' ? 'Địa lý và nhân sự' : 'Mô hình và loại trụ'}
             </h3>}
             <label className="block text-sm space-y-1">
