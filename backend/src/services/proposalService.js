@@ -34,7 +34,7 @@ exports.getAllProposals = async (includeCommitted = false, includeOnDetails = fa
        ORDER BY p.created_at DESC
        LIMIT 20000`
   );
-  return proposals;
+  return includeOnDetails ? require('./mapWorkflowStatusTimeService').attachMapStatusTimes(proposals) : proposals;
 };
 
 exports.getProposalById = async (id, includeCommitted = false, includeOnDetails = false) => {
@@ -65,7 +65,9 @@ exports.getProposalById = async (id, includeCommitted = false, includeOnDetails 
     [id]
   );
   if (proposals.length === 0) return null;
-  return proposals[0];
+  if (!includeOnDetails) return proposals[0];
+  const [proposal] = await require('./mapWorkflowStatusTimeService').attachMapStatusTimes(proposals);
+  return proposal;
 };
 
 exports.getProposalFullById = async (id) => {

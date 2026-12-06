@@ -383,7 +383,7 @@ const ChargingStationWorklist = ({ stage }) => {
                 <Badge size="sm" variant={CS_STATUS_VARIANT[value]}>
                   {CS_STATUS_LABELS[value] || value}
                 </Badge>
-                <WorkflowStatusElapsed value={row.status_started_at} estimated={row.status_started_estimated} />
+                <WorkflowStatusElapsed status={value} value={row.status_started_at} estimated={row.status_started_estimated} />
                 {row.workflow_override?.completed && (
                   <span className="block text-xs text-info">
                     Hoàn tất bằng ghi đè

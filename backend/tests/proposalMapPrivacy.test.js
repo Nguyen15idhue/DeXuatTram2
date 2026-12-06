@@ -91,9 +91,14 @@ test('map queries load committed data only for privileged callers', async () => 
     for (const sql of queries.slice(2)) assert.match(sql, /p\.chot_so_luong_tru/);
     for (const sql of queries.slice(0, 2)) assert.doesNotMatch(sql, /on_workflow_status/);
     for (const sql of queries.slice(2)) assert.match(sql, /on_workflow_status/);
-    const onData = { ...proposal, on_workflow_status: 'ONBOARDING', on_contract_status: 'DONE' };
-    assert.equal(Object.hasOwn(forMap(onData, null), 'on_workflow_status'), false);
+    const onData = { ...proposal, on_workflow_status: 'ONBOARDING', on_contract_status: 'DONE',
+      status_started_at: '2026-12-01T10:00:00+07:00', status_started_estimated: false,
+      map_status_started_at: '2026-12-02T10:00:00+07:00', map_status_started_estimated: true };
+    for (const key of ['on_workflow_status', 'on_contract_status', 'status_started_at', 'status_started_estimated', 'map_status_started_at', 'map_status_started_estimated']) {
+      assert.equal(Object.hasOwn(forMap(onData, null), key), false, key);
+    }
     assert.equal(forMap(onData, { role: 'CTV' }).on_workflow_status, 'ONBOARDING');
+    assert.equal(forMap(onData, { role: 'CTV' }).map_status_started_at, onData.map_status_started_at);
   } finally {
     pool.query = oldQuery;
   }
@@ -127,11 +132,12 @@ test('map endpoints enforce current account role and session for both list and i
     return [user ? [user] : []];
   };
   let includeCommitted, includeOnDetails;
-  proposalService.getAllProposals = async (flag, onDetails) => { includeCommitted = flag; includeOnDetails = onDetails; return [proposal]; };
+  const withStatusTime = { ...proposal, map_status_started_at: '2026-12-01T10:00:00+07:00', map_status_started_estimated: false };
+  proposalService.getAllProposals = async (flag, onDetails) => { includeCommitted = flag; includeOnDetails = onDetails; return [withStatusTime]; };
   proposalService.getProposalById = async (id, flag, onDetails) => {
     includeCommitted = flag;
     includeOnDetails = onDetails;
-    return id === '10' ? proposal : null;
+    return id === '10' ? withStatusTime : null;
   };
   const app = express();
   app.use('/api/proposals', router);
@@ -152,6 +158,8 @@ test('map endpoints enforce current account role and session for both list and i
         const canSeeGroups = isAdmin || id === 9 || id === 10;
         assert.equal(includeCommitted, canSeeGroups);
         assert.equal(includeOnDetails, !!id);
+        assert.equal(Object.hasOwn(item, 'map_status_started_at'), !!id);
+        assert.equal(Object.hasOwn(item, 'map_status_started_estimated'), !!id);
         assert.equal(Object.hasOwn(item, 'chot_so_luong_tru'), false);
         if (isAdmin) {
           assert.equal(item.address, proposal.address);

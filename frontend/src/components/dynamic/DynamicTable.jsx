@@ -724,7 +724,7 @@ const toDisplayValue = (val) => {
                         {colIdx === 0 && depth > 0 ? <div style={{ paddingLeft: depth * 24 }}>{cell}</div> : cell}
                         {entity === 'station_proposals' && Object.hasOwn(row, 'status_started_at')
                           && (key === 'proposal_status' || (key === 'status' && !row.proposal_status))
-                          && <WorkflowStatusElapsed value={row.status_started_at} estimated={row.status_started_estimated} />}
+                          && <WorkflowStatusElapsed status={row.proposal_status || row.status} value={row.status_started_at} estimated={row.status_started_estimated} />}
                         {typeof cellFooter === 'function' ? cellFooter(row, key) : null}
                       </td>
                       {pinActions && colIdx === pinAfterIdx && (

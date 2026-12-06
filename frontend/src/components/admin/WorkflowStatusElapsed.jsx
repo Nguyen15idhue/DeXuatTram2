@@ -15,13 +15,18 @@ const subscribe = listener => {
   };
 };
 
-const WorkflowStatusElapsed = ({ value, estimated }) => {
+const ElapsedTime = ({ value, estimated }) => {
   const [now, setNow] = useState(Date.now);
   useEffect(() => subscribe(setNow), []);
   const duration = formatWorkflowElapsed(value, now);
   return <div className="text-xs text-base-content/60">
     {duration ? `${estimated ? 'Ước tính: ' : ''}${duration}` : 'Không rõ thời gian'}
   </div>;
+};
+
+const WorkflowStatusElapsed = ({ value, estimated, status }) => {
+  if (['ACTIVE', 'OPERATING', 'CANCELLED', 'ARCHIVED'].includes(status)) return null;
+  return <ElapsedTime value={value} estimated={estimated} />;
 };
 
 export default WorkflowStatusElapsed;

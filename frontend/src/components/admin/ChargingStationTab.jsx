@@ -309,7 +309,7 @@ const ChargingStationTab = ({ stage }) => {
       render: (value, row) => (
         <div className="flex flex-col gap-1 items-start">
           <Badge variant={CS_STATUS_VARIANT[value]} size="sm" className="whitespace-normal h-auto py-1">{CS_STATUS_LABELS[value] || value}</Badge>
-          <WorkflowStatusElapsed value={row.status_started_at} estimated={row.status_started_estimated} />
+          <WorkflowStatusElapsed status={value} value={row.status_started_at} estimated={row.status_started_estimated} />
           {row.sub_status && (
             <span className="text-[11px] text-base-content/60">{CS_SUB_STATUS_LABELS[row.sub_status]}</span>
           )}
