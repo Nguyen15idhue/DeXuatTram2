@@ -53,7 +53,9 @@ exports.list = async (req, res) => {
       dateFrom: date_from,
       dateTo: date_to
     });
-    res.json({ success: true, data: result.requests, pagination: result.pagination });
+    const data = await require('../services/workflowStatusTimeService')
+      .attachProposalStatusTimes(result.requests, { idKey: 'proposal_id', statusKey: 'proposal_status' });
+    res.json({ success: true, data, pagination: result.pagination });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     console.error('Admin list proposal requests error:', error);

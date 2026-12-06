@@ -13,6 +13,45 @@ const portion = { id: 11, export_id: 8, export_item_id: 9, quantity: 1, pole_nam
 const input = (root, label) => root.locator('.form-control').filter({ hasText: label }).locator('input');
 const select = (root, label) => root.locator('.form-control').filter({ hasText: label }).locator('select');
 
+test('general ON table displays the estimated time in its current workflow status', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-06T12:00:00+07:00') });
+  await setup(page);
+  await page.route('**/api/admin/charging-stations?**', route => route.fulfill({
+    json: { success: true, data: [{ ...station, status_started_at: '2026-12-05T11:00:00+07:00', status_started_estimated: true }],
+      pagination: { page: 1, total: 1, totalPages: 1 } }
+  }));
+  await page.goto('/admin/on-tram/thong-tin-chung?tab=all');
+  await expect(page.getByRole('row').filter({ hasText: 'TEST-501' })).toContainText('Ước tính: 1 ngày');
+});
+
+test('ON workflow tables hide elapsed time only for the specified terminal status labels', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00+07:00'));
+  await setup(page);
+  const rows = [
+    ['INSTALLING', 'NOT_INSTALLED'],
+    ['CONFIGURING', 'NOT_CONFIGURED'],
+    ['OPERATING', 'ACTIVE'],
+    ['OPERATING', 'CONFIGURING'],
+    ['CANCELLED', null]
+  ].map(([status, sub_status], index) => ({
+    ...station, id: 510 + index, ma_tram: `TIME-${index}`, status, sub_status,
+    status_started_at: '2026-12-05T11:00:00+07:00', status_started_estimated: true
+  }));
+  await page.route('**/api/admin/charging-stations?**', route => route.fulfill({
+    json: { success: true, data: rows, pagination: { page: 1, total: rows.length, totalPages: 1 } }
+  }));
+  for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'lap-tru']) {
+    await page.goto(`/admin/on-tram/${stage}?tab=all`);
+    for (let index = 0; index < rows.length; index++) {
+      const row = page.getByRole('row').filter({ hasText: `TIME-${index}` });
+      await expect(row).toBeVisible();
+      const elapsed = row.getByText('Ước tính: 1 ngày', { exact: true });
+      if (index < 2) await expect(elapsed).toBeVisible();
+      else await expect(elapsed).toHaveCount(0);
+    }
+  }
+});
+
 for (const stage of ['thong-tin-chung', 'khoi-tao-hop-dong', 'xay-dung-ha-tang', 'giao-tru', 'lap-tru', 'nghiem-thu', 'on-tram']) {
   test(`exports ON Excel with active filters on ${stage}`, async ({ page }) => {
     await setup(page, 'CTV');

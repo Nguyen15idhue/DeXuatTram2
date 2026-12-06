@@ -18,6 +18,7 @@ import useMediaQuery from '../hooks/useMediaQuery';
 import { formatDistanceM, haversineM, measureTotalM } from '../utils/formatDistance';
 import { normalizeClusterOptions } from '../utils/mapCluster';
 import { useAuth } from '../contexts/AuthContext';
+import { formatWorkflowElapsed, parseWorkflowTime } from '../utils/workflowElapsed';
 
 const EMPTY_PAIRS = [];
 
@@ -272,19 +273,40 @@ function getProposalStatusDate(item) {
   if (!item) return null;
   const fmt = (value) => {
     if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
-    return date.toLocaleDateString('vi-VN');
+    const timestamp = parseWorkflowTime(value);
+    if (timestamp === null) return String(value).slice(0, 10);
+    return new Date(timestamp).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
   };
   if (item.status === 'APPROVED') {
     const value = item.approved_at || item.reviewed_at;
-    return value ? { label: 'Ngày duyệt BCĐX', value: fmt(value) } : null;
+    const elapsed = formatWorkflowElapsed(value);
+    return value ? { label: 'Ngày duyệt BCĐX', value: `${fmt(value)}${elapsed ? ` (${elapsed})` : ''}` } : null;
   }
   if (item.status === 'DEPLOYING') {
     const value = item.contract_date || item.reviewed_at;
     return { label: 'Ngày ký Hợp đồng', value: value ? fmt(value) : 'chưa ký' };
   }
   return null;
+}
+
+function getDetailedMapProposalStatus(item) {
+  if (item.status !== 'DEPLOYING') return getStatusLabel(item.status, 'proposal');
+  if (item.on_workflow_status === 'ONBOARDING') {
+    return item.on_contract_status === 'DONE' ? 'Đang xây dựng hạ tầng' : 'Đang ký hợp đồng';
+  }
+  const labels = {
+    DELIVERING: 'Đang giao trụ', INSTALLING: 'Đang lắp đặt',
+    ACCEPTANCE: 'Đang nghiệm thu', CONFIGURING: 'Đang cấu hình',
+    OPERATING: 'Đang hoạt động', CANCELLED: 'Đã hủy'
+  };
+  return labels[item.on_workflow_status] || getStatusLabel(item.status, 'proposal');
+}
+
+function updateMapStatusElapsed(element) {
+  const duration = formatWorkflowElapsed(element.dataset.startedAt);
+  element.textContent = duration
+    ? ` (${element.dataset.estimated === 'true' ? 'Ước tính: ' : ''}${duration})`
+    : ' (Không rõ thời gian)';
 }
 
 function createProposalPopupContent(item, user) {
@@ -301,6 +323,7 @@ function createProposalPopupContent(item, user) {
     p.appendChild(strong);
     p.appendChild(document.createTextNode(value || '_'));
     div.appendChild(p);
+    return p;
   };
 
   addRow('Mã đề xuất', item.ma_de_xuat);
@@ -318,7 +341,15 @@ function createProposalPopupContent(item, user) {
   statusSpan.textContent = getMapStatusLabel(mapStatus, 'proposal');
   statusP.appendChild(statusSpan);
   div.appendChild(statusP);
-  addRow('Trạng thái đề xuất', getMapStatusLabel(item.status, 'proposal'));
+  const detail = addRow('Trạng thái đề xuất', user ? getDetailedMapProposalStatus(item) : getMapStatusLabel(mapStatus, 'proposal'));
+  if (user) {
+    const elapsed = document.createElement('span');
+    elapsed.dataset.mapStatusElapsed = '';
+    elapsed.dataset.startedAt = item.map_status_started_at || '';
+    elapsed.dataset.estimated = String(!!item.map_status_started_estimated);
+    updateMapStatusElapsed(elapsed);
+    detail.appendChild(elapsed);
+  }
   const statusDate = getProposalStatusDate(item);
   if (statusDate) addRow(statusDate.label, statusDate.value);
   if (canShowProposalMapField(item, user, 'mo_hinh_dau_tu')) addRow('Mô hình', MO_HINH_LABELS[item.mo_hinh_dau_tu] || item.mo_hinh_dau_tu || '');
@@ -440,6 +471,7 @@ const MapView = ({
   const [boundaries, setBoundaries] = useState(null);
   const [configVersion, setConfigVersion] = useState(0);
   const mountedRef = useRef(true);
+  const mapRootRef = useRef(null);
   const [searchText, setSearchText] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -450,6 +482,13 @@ const MapView = ({
   const [focusFly, setFocusFly] = useState(null);
   const searchTimerRef = useRef(null);
   const searchReqRef = useRef(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      mapRootRef.current?.querySelectorAll('[data-map-status-elapsed]').forEach(updateMapStatusElapsed);
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const q = searchText.trim();
@@ -1016,7 +1055,7 @@ const MapView = ({
   ];
 
   return (
-    <div style={{ flex: 1, height: '100%', width: '100%', position: 'relative' }}>
+    <div ref={mapRootRef} style={{ flex: 1, height: '100%', width: '100%', position: 'relative' }}>
       <MapCanvas
         renderer={config.renderer}
         center={center}

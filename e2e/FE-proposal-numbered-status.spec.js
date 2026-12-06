@@ -34,6 +34,7 @@ test('proposal edit displays a concurrent status conflict without closing the fo
 });
 
 test('proposal page numbers status labels without changing API codes or other pages', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00+07:00'));
   const errors = [];
   const proposalQueries = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -46,7 +47,8 @@ test('proposal page numbers status labels without changing API codes or other pa
     { id: 1, key: 'ma_de_xuat', field_key: 'ma_de_xuat', label: 'Mã đề xuất', type: 'text', visible: true },
     { id: 2, key: 'status', field_key: 'status', label: 'Trạng thái', type: 'select', options, visible: true, filterable: true }
   ];
-  const record = { id: 77, ma_de_xuat: 'DX-77', status: 'PENDING', user_id: 1, owner_name: 'Fixture', custom_data: {}, permissions: { canEdit: true } };
+  const record = { id: 77, ma_de_xuat: 'DX-77', status: 'PENDING', user_id: 1, owner_name: 'Fixture', custom_data: {},
+    status_started_at: '2026-12-06T10:00:00+07:00', status_started_estimated: false, permissions: { canEdit: true } };
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -60,11 +62,21 @@ test('proposal page numbers status labels without changing API codes or other pa
     else if (path.endsWith('/admin/proposals') || path.endsWith('/my-proposals')) {
       if (path.endsWith('/admin/proposals')) proposalQueries.push(url.searchParams);
       data = [{ ...record, status: url.searchParams.has('signed_approval_only') ? 'APPROVED' : 'PENDING' }];
+      if (path.endsWith('/admin/proposals') && !url.searchParams.has('signed_approval_only')) {
+        data.push(
+          ...[['ACTIVE', 78], ['CANCELLED', 79], ['ARCHIVED', 80], ['APPROVED', 81]]
+            .map(([status, id]) => ({ ...record, id, ma_de_xuat: `DX-${id}`, status }))
+        );
+      }
     }
-    else if (path.endsWith('/admin/proposal-requests')) data = [{
-      id: 3, proposal_id: 77, ma_de_xuat: 'DX-77', proposal_status: 'GRADING', previous_status: 'PENDING',
-      description: 'Fixture request', created_at: '2026-11-11T00:00:00Z'
-    }];
+    else if (path.endsWith('/admin/proposal-requests')) data = [
+      { id: 3, proposal_id: 77, ma_de_xuat: 'DX-77', proposal_status: 'GRADING', previous_status: 'PENDING',
+        status_started_at: '2026-12-05T11:00:00+07:00', status_started_estimated: true,
+        description: 'Fixture request', created_at: '2026-11-11T00:00:00Z' },
+      { id: 4, proposal_id: 79, ma_de_xuat: 'DX-79', status: 'OPEN', proposal_status: 'CANCELLED',
+        status_started_at: '2026-12-05T11:00:00+07:00', status_started_estimated: true,
+        description: 'Cancelled proposal request', created_at: '2026-11-11T00:00:00Z' }
+    ];
     else if (path.endsWith('/filter-options')) data = { owners: [], managers: [], workScopes: [] };
     else if (path.includes('/countdown') || path.endsWith('/assistant/status')) data = {};
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
@@ -74,6 +86,14 @@ test('proposal page numbers status labels without changing API codes or other pa
   await page.addInitScript(() => localStorage.setItem('token', 'ui-test-token'));
   await page.goto('/admin/proposals');
   await expect(page.locator('tbody').getByText('1. Mới đề xuất', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('row').filter({ hasText: 'DX-77' }).getByText('2 giờ', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'DX-81' }).getByText('2 giờ', { exact: true })).toBeVisible();
+  for (const id of [78, 79, 80]) {
+    const row = page.getByRole('row').filter({ hasText: `DX-${id}` });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('2 giờ', { exact: true })).toHaveCount(0);
+    await expect(row.getByText('Không rõ thời gian', { exact: true })).toHaveCount(0);
+  }
   expect(proposalQueries.at(-1).get('prioritize_workflow')).toBe('1');
   const columnFilter = page.getByLabel('Lọc trạng thái quy trình');
   await columnFilter.click();
@@ -94,7 +114,9 @@ test('proposal page numbers status labels without changing API codes or other pa
   await expect(page.locator('.popup-detail').getByText('1. Mới đề xuất', { exact: true })).toBeVisible();
   await page.goto('/admin/proposals?tab=requests');
   await expect(page.locator('tbody').getByText('2. Đang đánh giá quy hoạch và pháp lý', { exact: true })).toBeVisible();
+  await expect(page.locator('tbody').getByText('Ước tính: 1 ngày', { exact: true })).toBeVisible();
   await expect(page.locator('tbody').getByText('1. Mới đề xuất', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'DX-79' }).getByText('Ước tính: 1 ngày', { exact: true })).toHaveCount(0);
   await page.goto('/admin/proposals?tab=completed');
   await expect(page.locator('tbody').getByText('14. Đã duyệt BCĐX', { exact: true })).toBeVisible();
   const completedQuery = proposalQueries.findLast(query => query.get('signed_approval_only') === '1');

@@ -8,6 +8,7 @@ import { getNumberedProposalStatusOptions } from '../../utils/proposalStatus';
 import SearchableMultiSelect from '../ui/SearchableMultiSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import usePersonalTablePreferences from '../../hooks/usePersonalTablePreferences';
+import WorkflowStatusElapsed from '../admin/WorkflowStatusElapsed';
 
 const SERVER_FILTER_DEBOUNCE_MS = 500;
 
@@ -721,6 +722,9 @@ const toDisplayValue = (val) => {
                     <Fragment key={key}>
                       <td style={{ ...widthStyle(col), ...fp.style, ...rowStyle, ...extraCellStyle }} className={fp.className}>
                         {colIdx === 0 && depth > 0 ? <div style={{ paddingLeft: depth * 24 }}>{cell}</div> : cell}
+                        {entity === 'station_proposals' && Object.hasOwn(row, 'status_started_at')
+                          && (key === 'proposal_status' || (key === 'status' && !row.proposal_status))
+                          && <WorkflowStatusElapsed status={row.proposal_status || row.status} value={row.status_started_at} estimated={row.status_started_estimated} />}
                         {typeof cellFooter === 'function' ? cellFooter(row, key) : null}
                       </td>
                       {pinActions && colIdx === pinAfterIdx && (

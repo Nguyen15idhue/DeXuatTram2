@@ -4,6 +4,63 @@ const baseURL = new URL(process.env.E2E_BASE_URL || 'http://127.0.0.1:5174').ori
 test.use({ baseURL });
 
 for (const renderer of ['leaflet', 'maplibre']) {
+test(`${renderer}: map shows and updates elapsed time for detailed proposal and ON progress`, async ({ page }) => {
+  test.setTimeout(120000);
+  await page.clock.install({ time: new Date('2026-12-06T12:00:00+07:00') });
+  const proposal = { id: 501, user_id: 1, latitude: 21.03, longitude: 105.85,
+    status: 'APPROVED', ma_de_xuat: 'DX-TEST', approved_at: '2026-11-12T10:00:00+07:00',
+    map_pole_summary: '' };
+  await page.addInitScript(() => localStorage.setItem('token', 'map-workflow-test'));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path === '/api/auth/me') data = { user: { id: 1, role: 'CTV', full_name: 'Tester' } };
+    if (path === '/api/proposals') data = [proposal];
+    if (path === '/api/map-configs') data = { renderer, tile_provider_id: 'leaflet-osm',
+      default_mode: 'satellite', tile_mode: 'direct', center_lat: 21.03, center_lng: 105.85,
+      default_zoom: 16, show_boundaries: 0, show_province_labels: 0, show_cluster: 0 };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.route(/^https?:\/\//, route => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  for (const [status, onStatus, contractStatus, expected] of [
+    ['APPROVED', null, null, 'Đã duyệt BCĐX'],
+    ['GRADING', null, null, 'Đang đánh giá quy hoạch và pháp lý'],
+    ['RE_GDTTKD_EVALUATING', null, null, 'GĐTTKD xem xét lại'],
+    ['DEPLOYING', 'ONBOARDING', 'DOING', 'Đang ký hợp đồng'],
+    ['DEPLOYING', 'ONBOARDING', 'DONE', 'Đang xây dựng hạ tầng'],
+    ['DEPLOYING', 'INSTALLING', 'DONE', 'Đang lắp đặt']
+  ]) {
+    Object.assign(proposal, { status, on_workflow_status: onStatus, on_contract_status: contractStatus,
+      map_status_started_at: status === 'RE_GDTTKD_EVALUATING' ? null : status === 'APPROVED' ? '2026-12-05T12:01:00+07:00' : '2026-12-04T12:00:00+07:00',
+      map_status_started_estimated: status === 'GRADING' });
+    await page.goto('/map');
+    await page.waitForFunction(expected => window.__mapRuntime?.id === expected, renderer, { timeout: 45000 });
+    await page.evaluate(() => {
+      const runtime = window.__mapRuntime;
+      if (runtime.id === 'leaflet') runtime.map.setView([21.03, 105.85], 16, { animate: false });
+      else runtime.setView([21.03, 105.85], 16);
+    });
+    const map = page.locator(renderer === 'leaflet' ? '.leaflet-container' : '.maplibregl-canvas').first();
+    const popup = page.locator('.leaflet-popup-content, .maplibregl-popup-content').last();
+    await expect(async () => {
+      const box = await map.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(popup).toContainText('DX-TEST', { timeout: 3000 });
+    }).toPass({ timeout: 30000, intervals: [1000] });
+    const timeLabel = status === 'RE_GDTTKD_EVALUATING' ? 'Không rõ thời gian'
+      : `${status === 'GRADING' ? 'Ước tính: ' : ''}${status === 'APPROVED' ? '23 giờ' : '2 ngày'}`;
+    await expect(popup).toContainText(`Trạng thái đề xuất: ${expected} (${timeLabel})`);
+    if (status === 'APPROVED') {
+      await page.clock.fastForward(60000);
+      await expect(popup).toContainText(`Trạng thái đề xuất: ${expected} (1 ngày)`);
+    }
+    if (status === 'APPROVED') await expect(popup).toContainText(/Ngày duyệt BCĐX: 12\/11\/2026 \(\d+ (?:ngày|giờ)\)/);
+    else await expect(popup).not.toContainText('Ngày duyệt BCĐX');
+  }
+});
+}
+
+for (const renderer of ['leaflet', 'maplibre']) {
   for (const { role, department, status } of [
     ...['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT'].map(role => ({ role, department: '' })),
     { role: 'SALES', department: 'Ban Tổng Giám đốc' },

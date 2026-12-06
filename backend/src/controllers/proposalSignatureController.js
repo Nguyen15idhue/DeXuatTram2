@@ -45,7 +45,7 @@ exports.list = async (req, res) => {
     });
     res.json({
       success: true,
-      data: result.proposals,
+      data: await require('../services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
       pagination: result.pagination,
       meta: result.meta,
       summary: result.summary

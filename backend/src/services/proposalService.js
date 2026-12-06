@@ -6,7 +6,7 @@ const addressEnrichment = require('./addressEnrichment');
 const proximityService = require('./proximityService');
 const fileService = require('./fileService');
 
-exports.getAllProposals = async (includeCommitted = false) => {
+exports.getAllProposals = async (includeCommitted = false, includeOnDetails = false) => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
             p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
@@ -24,6 +24,7 @@ exports.getAllProposals = async (includeCommitted = false) => {
             JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
             ${includeCommitted ? 'p.chot_so_luong_tru,' : ''}
             COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
+            ${includeOnDetails ? ', cs.status AS on_workflow_status, cs.contract_status AS on_contract_status' : ''}
       FROM station_proposals p
        LEFT JOIN users u ON p.user_id = u.id
        LEFT JOIN users gdkv ON gdkv.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED)
@@ -33,10 +34,10 @@ exports.getAllProposals = async (includeCommitted = false) => {
        ORDER BY p.created_at DESC
        LIMIT 20000`
   );
-  return proposals;
+  return includeOnDetails ? require('./mapWorkflowStatusTimeService').attachMapStatusTimes(proposals) : proposals;
 };
 
-exports.getProposalById = async (id, includeCommitted = false) => {
+exports.getProposalById = async (id, includeCommitted = false, includeOnDetails = false) => {
   const [proposals] = await pool.query(
     `SELECT p.id, p.latitude, p.longitude, p.address, p.status, p.owner_name, p.owner_phone,
             p.created_at, p.approved_at, p.user_id, u.parent_id AS owner_parent_id,
@@ -54,6 +55,7 @@ exports.getProposalById = async (id, includeCommitted = false) => {
             JSON_EXTRACT(p.custom_data, '$.loai_tru_lk') AS loai_tru_lk,
             ${includeCommitted ? 'p.chot_so_luong_tru,' : ''}
             COALESCE(cs.contract_signed_date, cs.contract_effective_date) AS contract_date
+            ${includeOnDetails ? ', cs.status AS on_workflow_status, cs.contract_status AS on_contract_status' : ''}
       FROM station_proposals p
       LEFT JOIN users u ON p.user_id = u.id
       LEFT JOIN users gdkv ON gdkv.id = CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.sales_quan_ly.id')) AS UNSIGNED)
@@ -63,7 +65,9 @@ exports.getProposalById = async (id, includeCommitted = false) => {
     [id]
   );
   if (proposals.length === 0) return null;
-  return proposals[0];
+  if (!includeOnDetails) return proposals[0];
+  const [proposal] = await require('./mapWorkflowStatusTimeService').attachMapStatusTimes(proposals);
+  return proposal;
 };
 
 exports.getProposalFullById = async (id) => {

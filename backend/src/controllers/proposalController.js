@@ -5,7 +5,7 @@ const { forMap, canViewMapPoleGroups } = require('../services/proposalMapDisplay
 exports.getAll = async (req, res) => {
   try {
     const showPoleGroups = await canViewMapPoleGroups(req.user);
-    const proposals = await proposalService.getAllProposals(showPoleGroups);
+    const proposals = await proposalService.getAllProposals(showPoleGroups, !!req.user);
     res.set('Cache-Control', 'private, no-store');
     res.json({ success: true, data: proposals.map(p => forMap(p, req.user, showPoleGroups)) });
   } catch (error) {
@@ -17,7 +17,7 @@ exports.getAll = async (req, res) => {
 exports.getById = async (req, res) => {
   try {
     const showPoleGroups = await canViewMapPoleGroups(req.user);
-    const proposal = await proposalService.getProposalById(req.params.id, showPoleGroups);
+    const proposal = await proposalService.getProposalById(req.params.id, showPoleGroups, !!req.user);
     if (!proposal) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
     }

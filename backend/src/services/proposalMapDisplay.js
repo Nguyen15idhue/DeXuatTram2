@@ -130,6 +130,12 @@ function forMap(item, user, showPoleGroups = isPrivilegedMapUser(user)) {
     delete result.loai_tru_lk;
   }
   if (!user) {
+    delete result.on_workflow_status;
+    delete result.on_contract_status;
+    delete result.status_started_at;
+    delete result.status_started_estimated;
+    delete result.map_status_started_at;
+    delete result.map_status_started_estimated;
     for (const key of ['owner_name', 'owner_phone', 'gdkv_name', 'gdkv_phone', 'gdkv_chuc_vu', 'phu_trach_name', 'phu_trach_phone', 'ptr_chuc_vu']) {
       delete result[key];
     }

@@ -11,6 +11,7 @@ import ChargingStationNeedBadge from './ChargingStationNeedBadge';
 import ChargingStationTable from './ChargingStationTable';
 import ChargingStationExportButton from './ChargingStationExportButton';
 import ChargingStationFilters from './ChargingStationFilters';
+import WorkflowStatusElapsed from './WorkflowStatusElapsed';
 import { getChargingFilterQuery } from '../../utils/chargingStationFilters';
 import {
   CS_CONTRACT_VARIANT,
@@ -182,6 +183,7 @@ const ChargingStationContractTabs = () => {
           <Badge variant={CS_STATUS_VARIANT[value]} size="sm" className="h-auto whitespace-normal py-1">
             {CS_STATUS_LABELS[value] || value}
           </Badge>
+          <WorkflowStatusElapsed status={value} value={row.status_started_at} estimated={row.status_started_estimated} />
           {row.sub_status && (
             <span className="text-[11px] text-base-content/60">{CS_SUB_STATUS_LABELS[row.sub_status] || row.sub_status}</span>
           )}
