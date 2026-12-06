@@ -83,7 +83,8 @@ exports.getAll = async (req, res) => {
     const proposals = await Promise.all(result.proposals.map(async (proposal) => ({
       ...proposal, permissions: await permissionsFor(proposal, req.user, approvalUsers)
     })));
-    res.json({ success: true, data: proposals, pagination: result.pagination });
+    const data = await require('../services/workflowStatusTimeService').attachProposalStatusTimes(proposals);
+    res.json({ success: true, data, pagination: result.pagination });
   } catch (error) {
     console.error('Admin get proposals error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });

@@ -3,6 +3,47 @@ const { test, expect } = require('@playwright/test');
 const baseURL = new URL(process.env.E2E_BASE_URL || 'http://127.0.0.1:5174').origin;
 test.use({ baseURL });
 
+test('map shows detailed proposal and ON progress to signed-in users and approval age', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00+07:00'));
+  const proposal = { id: 501, user_id: 1, latitude: 21.03, longitude: 105.85,
+    status: 'APPROVED', ma_de_xuat: 'DX-TEST', approved_at: '2026-11-12T10:00:00+07:00',
+    map_pole_summary: '' };
+  await page.addInitScript(() => localStorage.setItem('token', 'map-workflow-test'));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path === '/api/auth/me') data = { user: { id: 1, role: 'CTV', full_name: 'Tester' } };
+    if (path === '/api/proposals') data = [proposal];
+    if (path === '/api/map-configs') data = { renderer: 'leaflet', tile_provider_id: 'leaflet-osm',
+      default_mode: 'satellite', tile_mode: 'direct', center_lat: 21.03, center_lng: 105.85,
+      default_zoom: 16, show_boundaries: 0, show_province_labels: 0, show_cluster: 0 };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.route(/^https?:\/\//, route => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  for (const [status, onStatus, contractStatus, expected] of [
+    ['APPROVED', null, null, 'Đã duyệt BCĐX'],
+    ['GRADING', null, null, 'Đang đánh giá quy hoạch và pháp lý'],
+    ['DEPLOYING', 'ONBOARDING', 'DOING', 'Đang ký hợp đồng'],
+    ['DEPLOYING', 'ONBOARDING', 'DONE', 'Đang xây dựng hạ tầng'],
+    ['DEPLOYING', 'INSTALLING', 'DONE', 'Đang lắp đặt']
+  ]) {
+    Object.assign(proposal, { status, on_workflow_status: onStatus, on_contract_status: contractStatus });
+    await page.goto('/map');
+    await page.waitForFunction(() => window.__mapRuntime?.id === 'leaflet', { timeout: 45000 });
+    await page.evaluate(() => window.__mapRuntime.map.setView([21.03, 105.85], 16, { animate: false }));
+    const map = page.locator('.leaflet-container').first();
+    const popup = page.locator('.leaflet-popup-content').last();
+    await expect(async () => {
+      const box = await map.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(popup).toContainText('DX-TEST', { timeout: 3000 });
+    }).toPass({ timeout: 30000, intervals: [1000] });
+    await expect(popup).toContainText(`Trạng thái đề xuất: ${expected}`);
+    if (status === 'APPROVED') await expect(popup).toContainText(/Ngày duyệt BCĐX: 12\/11\/2026 \(\d+ (?:ngày|giờ)\)/);
+    else await expect(popup).not.toContainText('Ngày duyệt BCĐX');
+  }
+});
+
 for (const renderer of ['leaflet', 'maplibre']) {
   for (const { role, department, status } of [
     ...['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT'].map(role => ({ role, department: '' })),

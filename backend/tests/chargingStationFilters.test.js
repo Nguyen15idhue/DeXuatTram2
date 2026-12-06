@@ -67,6 +67,8 @@ test('real SQL applies progress, combined filters and dates before pagination', 
     created = true;
     for (const table of tables) await db.query(`CREATE TABLE \`${database}\`.\`${table}\` LIKE \`${original.name}\`.\`${table}\``);
     await db.query(`USE \`${database}\``);
+    const [statusColumns] = await db.query("SHOW COLUMNS FROM charging_stations LIKE 'status_started_at'");
+    if (!statusColumns.length) await db.query('ALTER TABLE charging_stations ADD COLUMN status_started_at DATETIME NULL');
     await db.query(`INSERT INTO station_proposals(id,user_id,latitude,longitude,owner_name,owner_phone,status,custom_data,chot_so_luong_tru,created_at,tong_gia_tri_chot)
       VALUES(1,11,10,106,'Fixture','0000000000','DEPLOYING',?,?,'2026-11-15 12:00:00',100),
             (2,12,10,106,'Fixture','0000000000','ACTIVE',?,NULL,'2026-11-16 12:00:00',NULL),
@@ -92,6 +94,9 @@ test('real SQL applies progress, combined filters and dates before pagination', 
     await db.query(`INSERT INTO charging_station_deployments(id,charging_station_id,export_item_id,quantity,stage,installation_status,acceptance_status,on_quantity)
       VALUES(1,1,1,1,'OPERATING','DONE','PASSED',1)`);
     await db.query(`INSERT INTO charging_station_invoices(charging_station_id,proposal_id,invoice_type,amount) VALUES(1,1,'DEPOSIT',30)`);
+    await db.query(`INSERT INTO charging_station_activity_logs
+      (charging_station_id,action,from_status,to_status,created_at)
+      VALUES(1,'status_changed','DELIVERING','INSTALLING','2026-11-18 10:00:00')`);
     const ids = async query => {
       const where = [], params = [];
       filters.append(where, params, filters.validate(query));
@@ -137,7 +142,11 @@ test('real SQL applies progress, combined filters and dates before pagination', 
       const exported = await stationService.listChargingStationsForExport({ stage, tab: 'all', user, filters: selected });
       assert.deepEqual(list.items.map(row => Number(row.id)), exported.map(row => Number(row.id)), stage);
       assert.equal(list.pagination.total, exported.length, stage);
-      if (stage === 'thong-tin-chung') assert.deepEqual(exported.map(row => Number(row.id)), [1]);
+      if (stage === 'thong-tin-chung') {
+        assert.deepEqual(exported.map(row => Number(row.id)), [1]);
+        assert.equal(list.items[0].status_started_at, '2026-11-18T10:00:00+07:00');
+        assert.equal(Number(list.items[0].status_started_estimated), 0);
+      }
     }
     await db.query(`INSERT INTO warehouse_exports(id,exporter_user_id,export_date,charging_station_id,destination_type,transport_status)
       VALUES(2,11,'2026-11-16 00:00:00',1,'STATION','RETURNED'),

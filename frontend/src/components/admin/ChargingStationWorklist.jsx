@@ -7,6 +7,7 @@ import { Badge, Button, Dialog, FilterBar, Input, PageHeader, Pagination } from 
 import ChargingStationTable from "./ChargingStationTable";
 import ChargingStationExportButton from "./ChargingStationExportButton";
 import ChargingStationFilters from "./ChargingStationFilters";
+import WorkflowStatusElapsed from "./WorkflowStatusElapsed";
 import { getChargingFilterQuery } from "../../utils/chargingStationFilters";
 import ChargingStationFulfillment from "./ChargingStationFulfillment";
 import ChargingStationGroupedProgress from "./ChargingStationGroupedProgress";
@@ -382,6 +383,7 @@ const ChargingStationWorklist = ({ stage }) => {
                 <Badge size="sm" variant={CS_STATUS_VARIANT[value]}>
                   {CS_STATUS_LABELS[value] || value}
                 </Badge>
+                <WorkflowStatusElapsed value={row.status_started_at} estimated={row.status_started_estimated} />
                 {row.workflow_override?.completed && (
                   <span className="block text-xs text-info">
                     Hoàn tất bằng ghi đè

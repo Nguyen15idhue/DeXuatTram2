@@ -643,7 +643,22 @@ const listChargingStations = async ({
        ${proposalPersonValueSql('nguoi_phu_trach')} AS responsible_value,
        JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_phu_trach.label')) AS responsible_label,
        ${proposalPersonValueSql('nguoi_giao_phu_trach')} AS director_value,
-       JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_giao_phu_trach.label')) AS director_label`)}
+       JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.nguoi_giao_phu_trach.label')) AS director_label,
+       DATE_FORMAT(COALESCE(cs.status_started_at,
+         IF(BINARY status_log.to_status = BINARY cs.status, status_log.created_at, NULL),
+         cs.created_at), '%Y-%m-%dT%H:%i:%s+07:00') AS status_started_at,
+       IF(cs.status_started_at IS NOT NULL OR
+         (BINARY status_log.to_status = BINARY cs.status AND status_log.created_at IS NOT NULL), 0, 1)
+         AS status_started_estimated`,
+       ` LEFT JOIN charging_station_activity_logs status_log ON status_log.id = (
+          SELECT sl.id FROM charging_station_activity_logs sl
+           WHERE sl.charging_station_id = cs.id
+             AND sl.action IN ('created', 'historical_import', 'status_changed', 'status_rolled_back',
+               'manual_cancelled', 'manual_restored', 'auto_cancelled', 'installation_completed',
+               'acceptance_passed', 'acceptance_failed', 'manual_marked_active', 'configuration_completed')
+             AND (sl.action = 'created' OR NOT (BINARY sl.from_status <=> BINARY sl.to_status))
+           ORDER BY sl.created_at DESC, sl.id DESC LIMIT 1
+        )`)}
      ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     [...params, safeLimit, offset]
   );
