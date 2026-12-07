@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useAuth } from '../../../../features/identity/AuthContext';
 import { dynamicService, adminProposalService, stationService, adminUserService } from '../../../../services/api';
 import FileViewer from '../../../../components/dynamic/FileViewer';
 import ErrorMessage from '../../../../components/ErrorMessage';

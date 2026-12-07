@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Download, Play, RefreshCw, RotateCcw, Square } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { crmFullSyncService } from '../../services/api';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import Toast from '../ui/Toast';

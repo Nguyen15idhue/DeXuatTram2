@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Send, X, Sparkles, RefreshCw, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { api, API_URL } from '../../services/api';
 import MarkdownText from './MarkdownText';
 

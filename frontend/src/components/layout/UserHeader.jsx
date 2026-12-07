@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { Map, User, Settings, Menu, LogOut, Users } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import { getAdminPanelRedirect } from '../../utils/adminPanelRedirect';

@@ -10,7 +10,7 @@ import {
   Link2, ImagePlus, PlayCircle as YoutubeIcon, Video, Undo2, Redo2, X, Save,
   Trash2, Upload, Eye, Code2,
 } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { api, API_URL } from '../../services/api';
 import { adminHelpApi } from '../../services/helpApi';
 import { VideoBlock, Gallery } from '../help/HelpMedia';

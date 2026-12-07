@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalSignatureService } from '../../services/api';
 import { ensureDocumentResponse } from '../../utils/proposalDocuments';
 import Dialog from '../ui/Dialog';

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalApprovalService, proposalReportService } from '../../services/api';
 import { documentFile, ensureDocumentResponse, fileName, getDocumentSigners, isDocumentAwaitingConversion, isUnsupportedSigningFile, reportDocumentName } from '../../utils/proposalDocuments';
 import ProposalDocumentConversionList from './ProposalDocumentConversionList';

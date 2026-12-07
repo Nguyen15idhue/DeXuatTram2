@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import { importJobService, proposalLogService } from "../../../services/api";
 import { History, ChevronLeft, ChevronRight, Search } from "lucide-react";
 

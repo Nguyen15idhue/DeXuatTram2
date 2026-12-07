@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import PageHeader from "../../../components/ui/PageHeader";
 import CrmFullSyncPanel from "../../../components/admin/CrmFullSyncPanel";
 

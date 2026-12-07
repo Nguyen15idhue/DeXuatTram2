@@ -35,7 +35,7 @@ import {
   Eye,
   WifiOff,
 } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { GUIDE, resolveFlowStep } from "../../help/guideData";
 import { helpApi, clearHelpCache } from "../../services/helpApi";
 import { VideoBlock, Gallery } from "../../components/help/HelpMedia";

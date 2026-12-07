@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { profileService, api } from '../../services/api';
-import DynamicForm from '../../components/dynamic/DynamicForm';
-import Toast from '../../components/Toast';
-import ErrorMessage from '../../components/ErrorMessage';
+import { useAuth } from '../AuthContext';
+import { profileService, api } from '../../../services/api';
+import DynamicForm from '../../../components/dynamic/DynamicForm';
+import Toast from '../../../components/Toast';
+import ErrorMessage from '../../../components/ErrorMessage';
 import { User, Mail, Phone, Shield, CheckCircle, Camera, Lock, Pencil, X } from 'lucide-react';
 
 const ProfilePage = () => {

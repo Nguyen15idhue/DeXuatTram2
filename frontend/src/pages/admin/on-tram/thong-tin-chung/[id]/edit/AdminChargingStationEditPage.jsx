@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useAuth } from "../../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../../features/identity/AuthContext";
 import { chargingStationService } from "../../../../../../services/api";
 import {
   Button,

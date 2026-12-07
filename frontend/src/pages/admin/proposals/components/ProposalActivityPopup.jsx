@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { X, History, ArrowDownUp } from "lucide-react";
 import { proposalLogService } from "../../../../services/api";
-import { useAuth } from "../../../../contexts/AuthContext";
+import { useAuth } from "../../../../features/identity/AuthContext";
 import useMapStatuses from "../../../../hooks/useMapStatuses";
 import { getStatusLabel } from "../../../../utils/mapStatuses";
 import { useNumberedProposalStatuses } from "../../../../contexts/ProposalStatusContext";

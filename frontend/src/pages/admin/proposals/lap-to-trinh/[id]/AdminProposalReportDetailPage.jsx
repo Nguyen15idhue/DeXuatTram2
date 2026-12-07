@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileText, Pencil } from "lucide-react";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import { proposalReportService } from "../../../../../services/api";
 import {
   formatProposalCost,

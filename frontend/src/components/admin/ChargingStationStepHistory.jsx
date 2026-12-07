@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { chargingStationService } from '../../services/api';
 import { Button, Pagination } from '../ui';
 import { CS_CONTRACT_LABELS, CS_FLOW_LABELS, CS_STATUS_LABELS, CS_SUB_STATUS_LABELS } from '../../utils/chargingStation';

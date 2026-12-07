@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import {
   formatSignedTime,
   getSignerBoxMinHeightRatio,

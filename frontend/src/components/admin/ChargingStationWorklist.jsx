@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { chargingStationService } from "../../services/api";
 import useDebouncedValue from "../../hooks/useDebouncedValue";
 import { Badge, Button, Dialog, FilterBar, Input, PageHeader, Pagination } from "../ui";

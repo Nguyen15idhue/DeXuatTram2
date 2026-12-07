@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../../services/api';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import SearchableMultiSelect from '../../../components/ui/SearchableMultiSelect';
 

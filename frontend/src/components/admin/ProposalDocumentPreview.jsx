@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, Eye, FileText } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import FileViewer from '../dynamic/FileViewer';
 
 const ProposalDocumentPreview = ({ file, height = '60vh' }) => {

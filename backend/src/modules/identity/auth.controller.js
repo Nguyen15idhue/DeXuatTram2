@@ -1,5 +1,5 @@
-const authService = require('../services/authService');
-const { isLeadPortalUser } = require('../utils/leadPortal');
+const authService = require('./auth.service');
+const { isLeadPortalUser } = require('../../utils/leadPortal');
 
 exports.register = async (req, res) => {
   try {

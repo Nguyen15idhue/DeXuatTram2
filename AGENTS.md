@@ -303,9 +303,10 @@ frontend/src/
 │   └── (common)    MapView (export MapLayerSwitcher/ADMIN_LABEL_OPTIONS), MapFilterPanel, LocationMapModal, MarkerIcon (export MapBadge), Toast, Pagination, ErrorMessage,
 │                   Loading, EmptyState, ConfirmDialog, FormInput, DuplicateCheckPanel, RoleRoute,
 │                   RouteFallback
+├── features/
+│   └── identity/   AuthContext, pages/LoginPage, RegisterPage, ProfilePage
 ├── pages/
-│   ├── auth/       LoginPage, RegisterPage
-│   ├── user/       MapPage, MyProposalsPage, GuestProposalPage, ProfilePage
+│   ├── user/       MapPage, MyProposalsPage, GuestProposalPage
 │   └── admin/      AdminDashboard, AdminUsersPage, AdminStationsPage, AdminProposalsPage,
 │                   AdminProposalsDanhGiaQuyHoachPage, AdminProposalsReviewPage,
 │                   AdminProposalsDanhGiaLayoutPage, AdminProposalsLapToTrinhPage,
@@ -319,7 +320,6 @@ frontend/src/
 ├── hooks/          useFieldOptions, useDataList, useDataListMap, useMapConfig,
 │                   useDebouncedValue, useMediaQuery
 ├── layouts/        PublicLayout, GuestLayout, UserLayout, AdminLayout
-├── contexts/       AuthContext
 ├── utils/          mapHelpers, mapStatuses, mapTile, mapStyles, mapModes, tileProviders,
 │                   tileProviderCatalog, formatNumber, dataListCache, dataListLabel, provinceData,
 │                   proposalGrading, proposalReview, proposalDesign, proposalReport, proposalApproval,
@@ -332,8 +332,9 @@ frontend/src/
 backend/src/
 ├── app.js              entry point + middleware stack
 ├── config/             swagger.js
+├── modules/identity/   auth.routes, auth.controller, auth.service
 ├── middlewares/        auth.js (JWT), rateLimits.js, validators.js
-├── routes/             auth, stations, proposals, myProposals, adminProposals, adminUsers, adminLeads, adminReports,
+├── routes/             stations, proposals, myProposals, adminProposals, adminUsers, adminLeads, adminReports,
 │                       dashboard, excel, mapUtils, mapConfigs, tiles, geocode, adminGeocodeConfig,
 │                       fieldDefinitions, forms, formFields, views, viewFields, dynamicEngine,
 │                       files, dataLists, dataListsPublic, formulas,
@@ -343,7 +344,7 @@ backend/src/
 │                       helpPublic, adminHelp, adminHelpVideos, adminAssistant, assistant,
 │                       adminDocuments
 ├── controllers/        (matching routes)
-├── services/           auth, station, proposal, myProposal, adminProposal, adminUser, dashboard, leadService,
+├── services/           station, proposal, myProposal, adminProposal, adminUser, dashboard, leadService,
 │                       leadAssignmentService, journeyActivityService, journeySyncService, leadProposalService,
 │                       reportService, reportBuilderService,
 │                       map, mapConfig, proximity, fieldDefinition, form, formField, view,

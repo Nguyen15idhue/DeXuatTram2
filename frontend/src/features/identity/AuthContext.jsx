@@ -5,7 +5,7 @@ import {
   useEffect,
   useCallback,
 } from "react";
-import { authService, resetAuthExpiredFlag } from "../services/api";
+import { authService, resetAuthExpiredFlag } from "../../services/api";
 
 const AuthContext = createContext(null);
 

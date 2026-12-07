@@ -41,7 +41,7 @@ async function main() {
       const reactUrl = source.match(/from "([^"]*\/react\.js[^"]*)"/)[1];
       const domUrl = source.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
       const [{ default: React }, { default: ReactDOM }, { AuthProvider }, { default: Modal, PREVIEW_STATUS_FILTER }, { EMPTY_MAP_FILTERS }] = await Promise.all([
-        import(reactUrl), import(domUrl), import('/src/contexts/AuthContext.jsx'),
+        import(reactUrl), import(domUrl), import('/src/features/identity/AuthContext.jsx'),
         import('/src/components/LocationMapModal.jsx'), import('/src/components/MapFilterPanel.jsx')
       ]);
       window.previewDefaults = { preview: PREVIEW_STATUS_FILTER.proposals, normal: EMPTY_MAP_FILTERS.proposalStatuses };

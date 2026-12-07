@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   adminProposalService,

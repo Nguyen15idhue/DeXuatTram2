@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useAuth } from "../../../../contexts/AuthContext";
+import { useAuth } from "../../../../features/identity/AuthContext";
 import { supplierService, warehouseService } from "../../../../services/api";
 import {
   Badge,

@@ -6,7 +6,7 @@ import {
   adminUserService,
   adminProposalService,
 } from "../../services/api";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { useNavigate } from "react-router-dom";
 import FieldRenderer from "../dynamic/FieldRenderer";
 import DynamicField from "../dynamic/DynamicField";

@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const pool = require('../utils/db');
-const { JWT_SECRET } = require('../middlewares/auth');
+const pool = require('../../utils/db');
+const { JWT_SECRET } = require('../../middlewares/auth');
 
 exports.findByEmail = async (email) => {
   const [users] = await pool.query('SELECT * FROM users WHERE email = ?', [email]);

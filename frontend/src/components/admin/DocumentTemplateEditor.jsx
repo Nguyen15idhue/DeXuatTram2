@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { documentService, fieldDefinitionService, adminUserService } from '../../services/api';
 import { X, Save, Eye, GripVertical, Plus, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import Toast from '../Toast';

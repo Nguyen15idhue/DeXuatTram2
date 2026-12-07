@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { api, API_URL, chargingFinanceService } from '../../../services/api';
 import { Badge, Button, DataTable, Dialog, FilterBar, Input, Pagination, Select, Toast } from '../../../components/ui';
 import PageHeader from '../../../components/ui/PageHeader';

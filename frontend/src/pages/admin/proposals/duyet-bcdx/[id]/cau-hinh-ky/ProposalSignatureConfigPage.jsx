@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Crosshair, FileText, Plus, Send, Trash2 } from "lucide-react";
 import PageHeader from "../../../../../../components/ui/PageHeader";
 import ProposalDocumentPages from "../../../../../../components/admin/ProposalDocumentPages";
-import { useAuth } from "../../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../../features/identity/AuthContext";
 import {
   proposalApprovalService,
   proposalReportService,

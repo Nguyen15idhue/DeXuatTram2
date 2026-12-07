@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileText, Save } from "lucide-react";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import { proposalGradingService } from "../../../../../services/api";
 import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalGradingModal from "../../../../../components/admin/ProposalGradingModal";

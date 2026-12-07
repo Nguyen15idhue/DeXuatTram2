@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Save, Trash2, X } from "lucide-react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import { api } from "../../../services/api";
 
 const ENDPOINT = "/admin/business-calendar";

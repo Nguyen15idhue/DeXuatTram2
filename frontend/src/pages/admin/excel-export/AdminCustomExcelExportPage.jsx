@@ -8,7 +8,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import { excelService } from "../../../services/api";
 import PageHeader from "../../../components/ui/PageHeader";
 

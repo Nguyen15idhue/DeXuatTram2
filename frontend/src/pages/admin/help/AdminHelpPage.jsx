@@ -3,7 +3,7 @@ import {
   Plus, Search, Pencil, Trash2, Eye, Upload, Archive, RefreshCw, BookOpen, Film,
   Table as TableIcon, LayoutGrid, Bot,
 } from 'lucide-react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import useDebouncedValue from '../../../hooks/useDebouncedValue';
 import { adminHelpApi, clearHelpCache } from '../../../services/helpApi';
 import { VideoBlock, Gallery } from '../../../components/help/HelpMedia';

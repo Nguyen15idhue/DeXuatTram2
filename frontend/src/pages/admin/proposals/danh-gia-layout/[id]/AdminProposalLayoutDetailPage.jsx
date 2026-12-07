@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileText } from "lucide-react";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import { proposalLayoutService } from "../../../../../services/api";
 import {
   getLegalDocFiles,

@@ -15,7 +15,7 @@ import ProposalTableFieldValue from "../../../../../components/admin/ProposalTab
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
 import { PROPOSAL_PROCESS_FIELD_KEYS } from "../../../../../utils/proposalProgress";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import { proposalReviewService } from "../../../../../services/api";
 import useFieldOptions from "../../../../../hooks/useFieldOptions";
 import {

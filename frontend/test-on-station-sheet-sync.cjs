@@ -56,7 +56,7 @@ async function main() {
       const reactUrl = main.match(/from "([^"]*\/react\.js[^"]*)"/)[1];
       const domUrl = main.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
       const [{ default: React }, { default: ReactDOM }, { AuthProvider }, { default: SyncButton }] = await Promise.all([
-        import(reactUrl), import(domUrl), import('/src/contexts/AuthContext.jsx'),
+        import(reactUrl), import(domUrl), import('/src/features/identity/AuthContext.jsx'),
         import('/src/components/admin/OnStationSheetSyncButton.jsx'),
       ]);
       const host = document.createElement('div');

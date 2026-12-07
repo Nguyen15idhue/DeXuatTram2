@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { Map, ClipboardList, User, Settings, LogOut, X, BookOpen, Users } from 'lucide-react';
 import { getAdminPanelRedirect } from '../../utils/adminPanelRedirect';
 import { isLeadPortal } from '../../utils/leadAccess';

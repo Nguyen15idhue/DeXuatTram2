@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../features/identity/AuthContext';
 import RouteFallback from '../components/RouteFallback';
 
 const PublicLayout = () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { geocodeService } from '../../services/api';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import Toast from '../Toast';
 import { MapPinned, Save, Wifi } from 'lucide-react';
 

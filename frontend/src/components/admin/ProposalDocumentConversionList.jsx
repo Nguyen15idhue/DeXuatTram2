@@ -1,4 +1,4 @@
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { reportDocumentName } from '../../utils/proposalDocuments';
 
 const LABELS = { PENDING: 'Chưa chuyển đổi', PROCESSING: 'Đang chuyển PDF', READY: 'PDF sẵn sàng', FAILED: 'Chuyển PDF thất bại' };

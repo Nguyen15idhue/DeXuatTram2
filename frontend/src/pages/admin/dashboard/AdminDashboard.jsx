@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
 import { dashboardService } from "../../../services/api";
 import ErrorMessage from "../../../components/ErrorMessage";
 import { Users, Zap, ClipboardList, TrendingUp, Clock } from "lucide-react";

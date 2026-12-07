@@ -18,7 +18,7 @@ import {
   ProposalStatusBadge,
 } from "../../../../../components/admin/ProposalTableBadges";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import {
   API_URL,
   api,

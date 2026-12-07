@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import MapView from '../../components/MapView';
 import MapFilterPanel, { EMPTY_MAP_FILTERS } from '../../components/MapFilterPanel';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalService, stationService, formService } from '../../services/api';
 import DynamicForm from '../../components/dynamic/DynamicForm';
 import LocationMapModal, { PREVIEW_STATUS_FILTER } from '../../components/LocationMapModal';

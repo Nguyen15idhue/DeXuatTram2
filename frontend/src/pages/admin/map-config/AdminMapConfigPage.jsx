@@ -7,7 +7,7 @@ import { buildMapStyle } from '../../../utils/mapStyles';
 import { listRenderers } from '../../../components/map/renderers';
 import MapCanvas from '../../../components/map/MapCanvas';
 import { CLUSTER_DEFAULTS, CLUSTER_LIMITS, normalizeClusterOptions } from '../../../utils/mapCluster';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import Toast from '../../../components/Toast';
 import GeocodeConfigPanel from '../../../components/admin/GeocodeConfigPanel';
 import { API_URL } from '../../../services/api';

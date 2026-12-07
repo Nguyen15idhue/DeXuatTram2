@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../features/identity/AuthContext';
 
 const RoleRoute = ({ allowed, accessCheck, children, redirectTo = '/admin' }) => {
   const { user, loading, isAuthenticated } = useAuth();

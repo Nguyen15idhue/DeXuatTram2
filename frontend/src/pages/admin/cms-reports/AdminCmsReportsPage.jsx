@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle, Play, RefreshCw } from 'lucide-react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { cmsReportService, cmsVehicleService, cmsCustomerService } from '../../../services/api';
 import PageHeader from '../../../components/ui/PageHeader';
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalSignatureService } from '../../services/api';
 import { documentFile, fileName, getDocumentSigners, reportDocumentName } from '../../utils/proposalDocuments';
 import ProposalDocumentPreview from './ProposalDocumentPreview';

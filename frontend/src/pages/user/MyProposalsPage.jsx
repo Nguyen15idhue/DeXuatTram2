@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { myProposalService, excelService, proposalService, formService } from '../../services/api';
 import DynamicTable from '../../components/dynamic/DynamicTable';

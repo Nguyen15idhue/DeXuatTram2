@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
-import ErrorMessage from '../../components/ErrorMessage';
+import { useAuth } from '../AuthContext';
+import ErrorMessage from '../../../components/ErrorMessage';
 import { UserPlus } from 'lucide-react';
 
 const RegisterPage = () => {

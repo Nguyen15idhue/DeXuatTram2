@@ -69,7 +69,7 @@ async function main() {
       const domUrl = main.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
       const routerUrl = app.match(/from "([^"]*react-router-dom[^"]*)"/)[1];
       const [{ default: React }, { default: ReactDOM }, { MemoryRouter, Routes, Route }, { AuthProvider }, { default: Proposals }, { default: ReportModal }, { default: Signing }] = await Promise.all([
-        import(reactUrl), import(domUrl), import(routerUrl), import('/src/contexts/AuthContext.jsx'),
+        import(reactUrl), import(domUrl), import(routerUrl), import('/src/features/identity/AuthContext.jsx'),
         import('/src/pages/admin/AdminProposalsPage.jsx'),
         import('/src/components/admin/ProposalReportUpdateModal.jsx'),
         import('/src/pages/admin/ProposalSignatureConfigPage.jsx'),

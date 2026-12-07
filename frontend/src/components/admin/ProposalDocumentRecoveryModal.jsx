@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalSignatureService as service } from '../../services/api';
 import { ensureDocumentResponse } from '../../utils/proposalDocuments';
 import ProposalDocumentPages from './ProposalDocumentPages';

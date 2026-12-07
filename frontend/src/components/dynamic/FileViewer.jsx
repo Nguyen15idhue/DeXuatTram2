@@ -13,7 +13,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import PdfPageViewer from "../common/PdfPageViewer";
 import { downloadFile, openFileInNewTab } from "../../utils/filePreviewActions";
 

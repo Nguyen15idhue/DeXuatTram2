@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, MapPinned } from "lucide-react";
-import { useAuth } from "../../../../contexts/AuthContext";
+import { useAuth } from "../../../../features/identity/AuthContext";
 import { proposalRequestService } from "../../../../services/api";
 import DynamicForm from "../../../../components/dynamic/DynamicForm";
 import ProposalLocationMapButton from "../../../../components/admin/ProposalLocationMapButton";

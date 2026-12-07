@@ -6,7 +6,7 @@ import useDataListMap from '../../hooks/useDataListMap';
 import { useNumberedProposalStatuses } from '../../contexts/ProposalStatusContext';
 import { getNumberedProposalStatusOptions } from '../../utils/proposalStatus';
 import SearchableMultiSelect from '../ui/SearchableMultiSelect';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import usePersonalTablePreferences from '../../hooks/usePersonalTablePreferences';
 import WorkflowStatusElapsed from '../admin/WorkflowStatusElapsed';
 

@@ -1,8 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth } = require('../middlewares/auth');
-const { validateRegister, validateLogin } = require('../middlewares/validators');
-const authController = require('../controllers/authController');
+const { requireAuth } = require('../../middlewares/auth');
+const { validateRegister, validateLogin } = require('../../middlewares/validators');
+const authController = require('./auth.controller');
 
 /**
  * @swagger

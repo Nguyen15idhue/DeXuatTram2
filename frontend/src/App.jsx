@@ -6,7 +6,7 @@ import {
   Navigate,
   useLocation,
 } from "react-router-dom";
-import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { AuthProvider, useAuth } from "./features/identity/AuthContext";
 
 import PublicLayout from "./layouts/PublicLayout";
 import GuestLayout from "./layouts/GuestLayout";
@@ -29,8 +29,8 @@ import RouteFallback from "./components/RouteFallback";
 import { isOnStationFullManager } from "./utils/chargingFulfillment";
 import { canAccessRefund } from "./utils/refundAccess";
 
-const LoginPage = lazy(() => import("./pages/auth/LoginPage"));
-const RegisterPage = lazy(() => import("./pages/auth/RegisterPage"));
+const LoginPage = lazy(() => import("./features/identity/pages/LoginPage"));
+const RegisterPage = lazy(() => import("./features/identity/pages/RegisterPage"));
 
 const MapPage = lazy(() => import("./pages/user/MapPage"));
 const MyProposalsPage = lazy(() => import("./pages/user/MyProposalsPage"));
@@ -40,7 +40,7 @@ const GuestProposalPage = lazy(
 const EvReportGuestPage = lazy(
   () => import("./pages/public/nhu-cau-sac-xe/EvReportGuestPage"),
 );
-const ProfilePage = lazy(() => import("./pages/user/ProfilePage"));
+const ProfilePage = lazy(() => import("./features/identity/pages/ProfilePage"));
 const HelpPage = lazy(() => import("./pages/public/HelpPage"));
 
 const AdminDashboard = lazy(
