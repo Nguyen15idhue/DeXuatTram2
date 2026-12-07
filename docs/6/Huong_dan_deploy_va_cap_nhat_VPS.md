@@ -50,6 +50,35 @@ git pull && ./update.sh
 
 `.env` do `deploy.sh` tạo và **bị gitignore** — không commit, không bị `git pull` ghi đè.
 
+### 1.1 Redis và email chuẩn bị cho bảo mật
+
+Đây chỉ là hạ tầng chuẩn bị: **chưa có refresh token, blacklist, OTP hay CAPTCHA đăng nhập**. Redis hoặc SMTP không hoạt động không làm đổi luồng đăng nhập hiện tại. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên trong tương lai.
+
+1. Tạo mật khẩu Redis riêng cho từng môi trường bằng `node -p "require('crypto').randomBytes(32).toString('hex')"` hoặc `openssl rand -hex 32`. Ghi 64 ký tự hex vào `REDIS_PASSWORD` trong `.env` gốc, không chia sẻ hoặc commit. Giữ `REDIS_ENABLED=false` nếu chưa muốn kết nối.
+2. Với Gmail, bật xác minh hai bước và tạo [mật khẩu ứng dụng](https://support.google.com/accounts/answer/185833?hl=vi). Tính năng có thể không khả dụng tùy chính sách tài khoản. Trong `.env` gốc đặt `MAIL_ENABLED=true`, `SMTP_USER` và `MAIL_FROM` là địa chỉ Gmail, `SMTP_PASSWORD` là mật khẩu ứng dụng; giữ `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`. Cổng 587 dùng `SMTP_SECURE=false` và bắt buộc STARTTLS. Không dùng mật khẩu đăng nhập Gmail thông thường. Cần outbound TCP 465 hoặc 587; Google có thể giới hạn hoặc chặn gửi, và có thể thu hồi mật khẩu ứng dụng khi đổi mật khẩu tài khoản.
+3. Sau khi cấu hình Redis, đặt `REDIS_ENABLED=true`, build lại backend để cài dependency, rồi khởi động profile riêng. Local dùng:
+
+   ```bash
+   docker compose -f docker-compose.yml --profile security up -d redis
+   docker compose -f docker-compose.yml up -d --build backend
+   docker compose -f docker-compose.yml exec backend node scripts/test-redis.js
+   docker compose -f docker-compose.yml exec backend node scripts/test-mail.js
+   ```
+
+   Trên VPS, sau khi cập nhật `.env`, chạy `./update.sh` để build backend rồi:
+
+   ```bash
+   docker compose -f docker-compose.simple.yml --profile security up -d redis
+   docker compose -f docker-compose.simple.yml exec backend node scripts/test-redis.js
+   docker compose -f docker-compose.simple.yml exec backend node scripts/test-mail.js
+   ```
+
+   Lệnh thử email hỏi địa chỉ nhận qua terminal và gửi thư thử; SMTP chấp nhận không đảm bảo thư tới hộp nhận, cần kiểm tra Inbox/Spam. Không chạy thử gửi thư khi chưa có người nhận đồng ý. `update.sh` không tự bật profile Redis. Thay `.env` sau khi container đã chạy cần recreate backend/Redis tương ứng để nạp cấu hình mới; thao tác này làm gián đoạn service liên quan.
+4. Redis không mở cổng host, dùng ACL và mạng nội bộ không mã hóa. Mật khẩu vẫn có thể bị người có quyền Docker/host xem; hạn chế quyền Docker và bảo vệ `.env`. Redis không lưu đĩa: restart mất dữ liệu; giới hạn 128 MB `noeviction`. Chưa triển khai TLS, replication hay high availability.
+5. `LOGIN_TURNSTILE_SECRET_KEY` và `VITE_LOGIN_TURNSTILE_SITE_KEY` là tên dành riêng cho đăng nhập về sau, hiện chưa được sử dụng. Không thay các biến CAPTCHA form khách hiện có. Vite cần site key tại lúc build khi chức năng đăng nhập được triển khai; đặt biến runtime Nginx không thay nội dung bundle.
+
+Nếu chạy Node trực tiếp, dùng `REDIS_HOST`/`REDIS_PORT` của Redis có thể truy cập từ máy đó; Redis Compose ở trên không publish cổng host. Các script kiểm tra trong container dùng cấu hình môi trường của backend. Không ghi secret, nội dung thư hoặc địa chỉ nhận vào log ứng dụng.
+
 ---
 
 ## 2. Yêu cầu VPS

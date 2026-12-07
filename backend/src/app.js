@@ -207,6 +207,9 @@ app.get('/health', (req, res) => {
 
 // Start server
 app.listen(PORT, '0.0.0.0', () => {
+  require('./platform/redis/client').startRedis().catch(() => {
+    console.error('[Redis] Không thể khởi tạo; kiểm tra cấu hình và kết nối');
+  });
   require('./workers/proposalDocumentRecoveryWorker').start().catch(error => {
     console.error('[ProposalRecoveryWorker] start error:', error);
   });
