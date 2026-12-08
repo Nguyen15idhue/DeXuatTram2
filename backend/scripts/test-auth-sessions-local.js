@@ -88,7 +88,10 @@ async function main() {
     const challengeMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '270-auth-password-change-challenges.sql'), 'utf8');
     docker(mysqlArgs, challengeMigration);
     docker(mysqlArgs, challengeMigration);
-    console.log('[AuthSessionTest] Migrations 269 và 270 chạy lặp thành công bằng MySQL CLI.');
+    const otpMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '271-email-otp-and-browser-trust.sql'), 'utf8');
+    docker(mysqlArgs, otpMigration);
+    docker(mysqlArgs, otpMigration);
+    console.log('[AuthSessionTest] Migrations 269–271 chạy lặp thành công bằng MySQL CLI.');
   } finally {
     if (containerId && /^[a-f0-9]{64}$/.test(containerId)) docker(['stop', '--time', '5', containerId]);
   }

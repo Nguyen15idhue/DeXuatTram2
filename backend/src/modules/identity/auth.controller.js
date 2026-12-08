@@ -43,6 +43,9 @@ exports.register = async (req, res) => {
 
 exports.login = async (req, res) => {
   try {
+    if (require('./emailOtpConfig').isEmailOtpEnabled()) {
+      return res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Vui lòng tải lại trang và đăng nhập bằng OTP email.' });
+    }
     const identifier = req.body.email || req.body.identifier || req.body.phone || '';
     const { password, remember } = req.body;
 

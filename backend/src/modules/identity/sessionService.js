@@ -74,6 +74,7 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     );
     const session = rows[0];
     if (!session || session.revoked_at || !session.is_unexpired) return { error: 'SESSION_INVALID' };
+    if (require('./emailOtpConfig').isEmailOtpEnabled() && !session.otp_verified_at) return { error: 'SESSION_INVALID' };
     if (!users.length || users[0].status !== 'ACTIVE' || users[0].token_version !== session.token_version) {
       await connection.query(
         "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'account_changed' WHERE id = ?",
@@ -139,6 +140,7 @@ async function lockValidSession(connection, parsed, id, userId, tokenVersion) {
   );
   const session = rows[0];
   if (!session || session.revoked_at || !session.is_unexpired ||
+      (require('./emailOtpConfig').isEmailOtpEnabled() && !session.otp_verified_at) ||
       !users.length || users[0].status !== 'ACTIVE' ||
       users[0].token_version !== tokenVersion || session.token_version !== tokenVersion ||
       !sameHash(parsed.hash, session.refresh_hash)) {
@@ -234,7 +236,8 @@ async function assertActiveSession(id, userId, tokenVersion) {
     `SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.user_id = ? AND s.token_version = ?
        AND u.token_version = s.token_version AND u.status = 'ACTIVE'
-       AND s.revoked_at IS NULL AND s.expires_at > UTC_TIMESTAMP(3)`,
+       AND s.revoked_at IS NULL AND s.expires_at > UTC_TIMESTAMP(3)
+       ${require('./emailOtpConfig').isEmailOtpEnabled() ? 'AND s.otp_verified_at IS NOT NULL' : ''}`,
     [id, userId, tokenVersion]
   );
   if (!rows.length) throw new SessionError('SESSION_INVALID');

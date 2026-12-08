@@ -8,12 +8,19 @@ import PageHeader from '../../../components/ui/PageHeader';
 import SearchableSelect from '../../../components/ui/SearchableSelect';
 import Dialog from '../../../components/ui/Dialog';
 import Pagination from '../../../components/Pagination';
+import TrustedBrowsers from '../../../features/identity/TrustedBrowsers';
 
 const STATES = { ACTIVE: 'Còn hiệu lực', REVOKED: 'Đã thu hồi / vô hiệu', EXPIRED: 'Hết hạn' };
+const AUTH_METHODS = {
+  PASSWORD_OTP: 'Mật khẩu + OTP',
+  PASSWORD_TRUSTED: 'Mật khẩu + trình duyệt tin cậy',
+  PASSWORD: 'Mật khẩu',
+};
 const REASONS = {
   logout: 'Đăng xuất',
   account_changed: 'Tài khoản hoặc mật khẩu đã thay đổi',
   refresh_reuse: 'Phát hiện dùng lại refresh token',
+  browser_revoked: 'Đã quên trình duyệt tin cậy',
   admin_revoke: 'SUPER_ADMIN thu hồi phiên',
   admin_revoke_all: 'SUPER_ADMIN thu hồi tất cả',
 };
@@ -186,13 +193,17 @@ export default function AdminSessionsPage() {
       {loading ? <p role="status">Đang tải phiên đăng nhập...</p> : !listError && <div className="overflow-x-auto">
         <table className="table table-zebra w-full">
           <thead><tr>
-            <th>Tài khoản</th><th>Phiên</th><th>Tạo lúc</th><th>Hoạt động gần nhất</th>
+            <th>Tài khoản</th><th>Phiên</th><th>Đăng nhập</th><th>Tạo lúc</th><th>Hoạt động gần nhất</th>
             <th>Hết hạn không hoạt động</th><th>Trạng thái</th><th>Thu hồi</th><th>Thao tác</th>
           </tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}>
             <td><div className="font-medium">{row.full_name}</div><div>{row.email}</div><small>{row.role} · #{row.user_id}</small></td>
             <td><code>{row.id.slice(0, 8)}…</code>{row.is_current && <div className="badge badge-info">Phiên hiện tại</div>}
               <div>{row.remember ? 'Ghi nhớ · 30 ngày' : 'Thông thường · 7 ngày'}</div></td>
+            <td><div>{AUTH_METHODS[row.auth_method] || '—'}</div>
+              {row.otp_verified_at && <div className="text-sm">Xác thực OTP: {formatDate(row.otp_verified_at)}</div>}
+              {row.has_browser != null && <div className="text-sm">{row.has_browser ? 'Có liên kết trình duyệt' : 'Không liên kết trình duyệt'}</div>}
+            </td>
             <td>{formatDate(row.created_at)}</td><td>{formatDate(row.last_activity_at)}</td><td>{formatDate(row.expires_at)}</td>
             <td>{STATES[row.status]}</td>
             <td>{formatDate(row.revoked_at)}<div className="text-sm">{REASONS[row.revoke_reason] || row.revoke_reason || ''}</div></td>
@@ -205,13 +216,14 @@ export default function AdminSessionsPage() {
               </button>
             </div></td>
           </tr>)}
-          {!rows.length && <tr><td colSpan={8} className="text-center">Không có phiên phù hợp. Tài khoản dùng JWT cũ có thể không xuất hiện trong bảng.</td></tr>}
+          {!rows.length && <tr><td colSpan={9} className="text-center">Không có phiên phù hợp. Tài khoản dùng JWT cũ có thể không xuất hiện trong bảng.</td></tr>}
           </tbody>
         </table>
       </div>}
       {pagination && <Pagination page={page} totalPages={pagination.totalPages} total={pagination.total}
         pageSize={limit} onPageChange={value => { if (!controlsDisabled) setPage(value); }}
         onPageSizeChange={value => { if (!controlsDisabled) { setLimit(value); setPage(1); } }} />}
+      {user?.role === 'SUPER_ADMIN' && userId && <TrustedBrowsers key={userId} userId={userId} />}
       <Dialog isOpen={Boolean(confirmation)} portal title={confirmation?.all ? 'Đăng xuất tất cả phiên' : 'Thu hồi phiên đăng nhập'}
         onClose={() => { if (!mutation.current) setConfirmation(null); }}>
         <p>Bạn xác nhận {confirmation?.all ? 'đăng xuất tất cả phiên của' : 'thu hồi phiên đã chọn của'} <strong>{confirmation?.full_name}</strong>?</p>

@@ -26,29 +26,31 @@ async function transaction(work) {
 }
 
 async function createChallenge(user) {
+  return transaction(connection => createChallengeInTransaction(connection, user));
+}
+
+async function createChallengeInTransaction(connection, user, otpVerified = false) {
   const id = createSessionId();
   const token = createRefreshToken(id);
   const hash = parseRefreshToken(token).hash;
-  const expiresAt = await transaction(async connection => {
-    const [users] = await connection.query('SELECT status, token_version, password FROM users WHERE id = ? FOR UPDATE', [user.id]);
-    const current = users[0];
-    if (!current || current.status !== 'ACTIVE' || current.token_version !== user.token_version || current.password !== user.password) {
-      throw new PasswordChangeError('ACCOUNT_CHANGED');
-    }
-    if (!(await getPasswordStatus(user.id, connection, true)).expired) throw new PasswordChangeError('ACCOUNT_CHANGED');
-    await connection.query(
-      `INSERT INTO auth_password_change_challenges (id, user_id, token_version, secret_hash, created_at, expires_at)
-       VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE))`,
-      [id, user.id, user.token_version, hash]
-    );
-    const [rows] = await connection.query(
-      "SELECT DATE_FORMAT(expires_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc FROM auth_password_change_challenges WHERE id = ?",
-      [id]
-    );
-    const expiry = new Date(rows[0].expires_at_utc);
-    if (Number.isNaN(expiry.getTime())) throw new Error('Invalid challenge expiry');
-    return expiry;
-  });
+  const [users] = await connection.query('SELECT status, token_version, password FROM users WHERE id = ? FOR UPDATE', [user.id]);
+  const current = users[0];
+  if (!current || current.status !== 'ACTIVE' || current.token_version !== user.token_version || current.password !== user.password) {
+    throw new PasswordChangeError('ACCOUNT_CHANGED');
+  }
+  if (!(await getPasswordStatus(user.id, connection, true)).expired) throw new PasswordChangeError('ACCOUNT_CHANGED');
+  await connection.query(
+    `INSERT INTO auth_password_change_challenges (id, user_id, token_version, secret_hash, created_at, expires_at)
+     VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE))`,
+    [id, user.id, user.token_version, hash]
+  );
+  if (otpVerified) await connection.query('UPDATE auth_password_change_challenges SET otp_verified_at=UTC_TIMESTAMP(3) WHERE id=?', [id]);
+  const [rows] = await connection.query(
+    "SELECT DATE_FORMAT(expires_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc FROM auth_password_change_challenges WHERE id = ?",
+    [id]
+  );
+  const expiresAt = new Date(rows[0].expires_at_utc);
+  if (Number.isNaN(expiresAt.getTime())) throw new Error('Invalid challenge expiry');
   return { id, token, expiresAt };
 }
 
@@ -72,6 +74,7 @@ async function changePassword(token, expectedId, newPassword) {
     const user = users[0];
     const challenge = rows[0];
     if (!user || user.status !== 'ACTIVE' || !challenge || challenge.consumed_at || !challenge.is_unexpired ||
+        (require('./emailOtpConfig').isEmailOtpEnabled() && !challenge.otp_verified_at) ||
         user.token_version !== challenge.token_version || !sameHash(parsed.hash, challenge.secret_hash)) {
       throw new PasswordChangeError('CHALLENGE_INVALID');
     }
@@ -93,4 +96,4 @@ async function deleteExpiredChallenges(limit = 100) {
   return result.affectedRows;
 }
 
-module.exports = { PasswordChangeError, createChallenge, changePassword, deleteExpiredChallenges };
+module.exports = { PasswordChangeError, createChallenge, createChallengeInTransaction, changePassword, deleteExpiredChallenges };

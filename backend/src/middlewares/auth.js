@@ -58,7 +58,8 @@ const requireAuth = async (req, res, next) => {
   }
 
   try {
-    if (isSessionEnabled() && !decoded.sessionId && (await getLegacyTransition()).expired) {
+    if (!decoded.sessionId && (require('../modules/identity/emailOtpConfig').isEmailOtpEnabled() ||
+        (isSessionEnabled() && (await getLegacyTransition()).expired))) {
       return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập cũ đã hết thời gian chuyển tiếp' });
     }
     if (decoded.sessionId) {

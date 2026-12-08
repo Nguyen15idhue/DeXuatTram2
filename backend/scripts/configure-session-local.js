@@ -16,6 +16,7 @@ if (url.origin !== origin || url.username || url.password || url.protocol !== 'h
 const filename = path.resolve(__dirname, '../../.env');
 const original = fs.readFileSync(filename, 'utf8');
 const parsed = dotenv.parse(original);
+const enableOtp = process.argv.includes('--enable-email-otp');
 if (!parsed.JWT_SECRET) throw new Error('Cần giữ JWT_SECRET hiện có để chuyển tiếp JWT cũ');
 if (parsed.ACCESS_TOKEN_SECRET &&
     (!/^[0-9a-f]{64}$/i.test(parsed.ACCESS_TOKEN_SECRET) ||
@@ -33,6 +34,16 @@ const updates = {
   VITE_API_URL: '/api',
   ACCESS_TOKEN_SECRET: parsed.ACCESS_TOKEN_SECRET || randomBytes(32).toString('hex'),
 };
+if (enableOtp) {
+  const { getMailConfig } = require('../src/integrations/mail/smtp');
+  if (!getMailConfig(parsed)) throw new Error('Cần bật cấu hình SMTP trước khi bật OTP');
+  const secret = parsed.OTP_HMAC_SECRET || randomBytes(32).toString('hex');
+  if (!/^[a-f0-9]{64}$/i.test(secret) || [parsed.JWT_SECRET, updates.ACCESS_TOKEN_SECRET].some(value =>
+    value.toLowerCase() === secret.toLowerCase())) throw new Error('OTP_HMAC_SECRET không hợp lệ; không tự ghi đè khóa');
+  Object.assign(updates, {
+    AUTH_EMAIL_OTP_ENABLED: 'true', AUTH_BROWSER_TRUST_ENABLED: 'true', OTP_HMAC_SECRET: secret,
+  });
+}
 const seen = new Set();
 const newline = original.includes('\r\n') ? '\r\n' : '\n';
 const lines = original.split(/\r?\n/).flatMap(line => {

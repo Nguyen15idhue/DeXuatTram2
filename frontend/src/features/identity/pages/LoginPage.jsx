@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import ErrorMessage from '../../../components/ErrorMessage';
@@ -12,9 +12,28 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const { login, logout, sessionState, sessionMessage, retrySession, changeExpiredPassword } = useAuth();
+  const [otpCode, setOtpCode] = useState('');
+  const [trustBrowser, setTrustBrowser] = useState(false);
+  const [clock, setClock] = useState(Date.now());
+  const { login, logout, sessionState, sessionMessage, retrySession, changeExpiredPassword,
+    verifyOtp, resendOtp, cancelOtp, abandonOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    setOtpCode('');
+    setTrustBrowser(false);
+    if (sessionState?.status === 'otp' || sessionState?.status === 'challenge') setPassword('');
+    if (sessionState?.status !== 'otp') return undefined;
+    setClock(Date.now());
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [sessionState?.generation]);
+
+  const navigateAfterLogin = () => {
+    const returnTo = location.state?.returnTo;
+    navigate(typeof returnTo === 'string' && /^\/xem-tep\/[1-9]\d*$/.test(returnTo) ? returnTo : '/map');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -24,15 +43,42 @@ const LoginPage = () => {
     try {
       const result = await login(identifier, password, remember);
       if (result.success) {
-        const returnTo = location.state?.returnTo;
-        navigate(typeof returnTo === 'string' && /^\/xem-tep\/[1-9]\d*$/.test(returnTo) ? returnTo : '/map');
+        navigateAfterLogin();
       } else {
-        if (result.code === 'PASSWORD_CHANGE_REQUIRED') setPassword('');
-        else setError(result.message);
+        if (result.code !== 'PASSWORD_CHANGE_REQUIRED' && result.code !== 'OTP_REQUIRED') setError(result.message);
       }
     } catch (cause) {
       setError(cause instanceof TypeError ? 'Không kết nối được server. Vui lòng thử lại sau.' : cause.message || 'Đăng nhập thất bại.');
     } finally {
+      setPassword('');
+      setLoading(false);
+    }
+  };
+
+  const handleOtp = async (action, e) => {
+    e?.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const expected = sessionState;
+      if (action === 'verify' && !/^\d{6}$/.test(otpCode)) {
+        setError('Vui lòng nhập mã OTP gồm 6 chữ số.');
+        return;
+      }
+      if (action === 'restart') {
+        await abandonOtp(expected);
+        return;
+      }
+      const result = action === 'verify' ? await verifyOtp(expected, otpCode, trustBrowser)
+        : action === 'resend' ? await resendOtp(expected) : await cancelOtp(expected);
+      if (result.success && action === 'verify') navigateAfterLogin();
+      else if (!result.success && !['OTP_REQUIRED', 'PASSWORD_CHANGE_REQUIRED'].includes(result.code)) {
+        setError(result.message || 'Không thể xử lý yêu cầu OTP.');
+      }
+    } catch (cause) {
+      setError(cause.message || 'Không thể xử lý yêu cầu OTP.');
+    } finally {
+      setOtpCode('');
       setLoading(false);
     }
   };
@@ -68,6 +114,9 @@ const LoginPage = () => {
     }
   };
   const challenge = sessionState?.status === 'challenge';
+  const otp = sessionState?.status === 'otp';
+  const expiresSeconds = otp ? Math.max(0, Math.ceil((Date.parse(sessionState.expiresAt) - clock) / 1000)) : 0;
+  const resendSeconds = otp ? Math.max(0, Math.ceil((Date.parse(sessionState.resendAt) - clock) / 1000)) : 0;
   const needsLogout = !!sessionState?.pendingLogout ||
     (sessionState?.status === 'uncertain' && !!sessionState.sessionId);
 
@@ -75,13 +124,33 @@ const LoginPage = () => {
     <div className="card bg-base-100 shadow-xl w-full max-w-md">
       <div className="card-body p-6 sm:p-8">
         <h2 className="card-title text-2xl font-bold justify-center mb-2">
-          {challenge ? 'Đổi mật khẩu hết hạn' : 'Đăng nhập'}
+          {challenge ? 'Đổi mật khẩu hết hạn' : otp ? 'Xác thực email' : 'Đăng nhập'}
         </h2>
 
         {error && <ErrorMessage message={error} />}
         {location.state?.message && <div role="status" className="alert alert-success mb-3">{location.state.message}</div>}
+        {otp && location.state?.otpMessage && <div role="status" className="mb-3">{location.state.otpMessage}</div>}
 
-        {challenge ? (
+        {otp ? (
+          <form onSubmit={(e) => handleOtp('verify', e)}>
+            <p className="mb-2">Mã xác thực gửi đến {sessionState.maskedEmail}</p>
+            <p className="mb-3" role="status">{expiresSeconds ? `Mã còn hiệu lực ${expiresSeconds} giây` : 'Mã đã hết hạn'}</p>
+            <label className="form-control mb-3">
+              <span className="label-text mb-1">Mã OTP</span>
+              <input className="input input-bordered w-full" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric" autoComplete="one-time-code" maxLength={6} required />
+            </label>
+            {sessionState.trustEnabled !== false && <label className="label cursor-pointer justify-start gap-2 mb-4">
+              <input type="checkbox" className="checkbox checkbox-sm" checked={trustBrowser} onChange={(e) => setTrustBrowser(e.target.checked)} />
+              <span className="label-text">Tin cậy trình duyệt này</span>
+            </label>}
+            <button type="submit" className="btn btn-primary w-full" disabled={loading || !expiresSeconds}>Xác thực</button>
+            <button type="button" className="btn btn-outline w-full mt-2" disabled={loading || resendSeconds > 0}
+              onClick={() => handleOtp('resend')}>{resendSeconds ? `Gửi lại sau ${resendSeconds} giây` : 'Gửi lại mã'}</button>
+            <button type="button" className="btn btn-ghost w-full mt-2" disabled={loading} onClick={() => handleOtp('cancel')}>Hủy yêu cầu</button>
+            <button type="button" className="btn btn-ghost w-full" disabled={loading} onClick={() => handleOtp('restart')}>Bắt đầu lại</button>
+          </form>
+        ) : challenge ? (
           <form onSubmit={handlePasswordChange}>
             <p className="mb-3">Mật khẩu đã hết hạn. Vui lòng đặt mật khẩu mới rồi đăng nhập lại.</p>
             <label className="form-control mb-3">

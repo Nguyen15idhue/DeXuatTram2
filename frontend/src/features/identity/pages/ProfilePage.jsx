@@ -6,6 +6,7 @@ import DynamicForm from '../../../components/dynamic/DynamicForm';
 import Toast from '../../../components/Toast';
 import ErrorMessage from '../../../components/ErrorMessage';
 import AuthenticatedImage from '../../../components/common/AuthenticatedImage';
+import TrustedBrowsers from '../TrustedBrowsers';
 import { User, Mail, Phone, Shield, CheckCircle, Camera, Lock, Pencil, X } from 'lucide-react';
 
 const ProfilePage = () => {
@@ -318,6 +319,7 @@ const ProfilePage = () => {
                   )}
                 </div>
               </div>
+              <TrustedBrowsers />
             </>
           )}
         </div>

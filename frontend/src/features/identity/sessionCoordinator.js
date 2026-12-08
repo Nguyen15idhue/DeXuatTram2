@@ -4,6 +4,7 @@ const ACTIVITY_INTERVAL_MS = 60 * 1000;
 const TOKEN_MARGIN_MS = 30 * 1000;
 const LOCK_WAIT_MS = 15000;
 const REQUEST_TIMEOUT_MS = 20000;
+const MAIL_REQUEST_TIMEOUT_MS = 45000;
 
 export class SessionCoordinatorError extends Error {
   constructor(code, message) {
@@ -32,9 +33,14 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw new SessionCoordinatorError('INVALID_STATE', 'Dữ liệu phiên thử nghiệm không hợp lệ.');
     }
     if (!state || typeof state.generation !== 'string' ||
-        !['active', 'signed_out', 'uncertain', 'challenge'].includes(state.status) ||
+        !['active', 'signed_out', 'uncertain', 'challenge', 'otp'].includes(state.status) ||
         (state.status === 'active' && !/^[0-9a-f]{32}$/.test(state.sessionId)) ||
-        (state.status === 'challenge' && !/^[0-9a-f]{32}$/.test(state.challengeId))) {
+        (state.status === 'challenge' && !/^[0-9a-f]{32}$/.test(state.challengeId)) ||
+        (state.status === 'otp' && (!/^[0-9a-f]{32}$/.test(state.challengeId) ||
+          !Number.isSafeInteger(state.otpGeneration) || state.otpGeneration < 1 ||
+          (state.trustEnabled !== undefined && typeof state.trustEnabled !== 'boolean') ||
+          typeof state.maskedEmail !== 'string' || !Number.isFinite(Date.parse(state.expiresAt)) ||
+          !Number.isFinite(Date.parse(state.resendAt))))) {
       throw new SessionCoordinatorError('INVALID_STATE', 'Dữ liệu phiên thử nghiệm không hợp lệ.');
     }
     return state;
@@ -81,9 +87,9 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     }
   }
 
-  async function post(path, body, accessToken) {
+  async function post(path, body, accessToken, timeout = REQUEST_TIMEOUT_MS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await request(`/api/auth/session/${path}`, {
         method: 'POST',
@@ -137,11 +143,56 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     return credential.token;
   }
 
+  function acceptOtp(data) {
+    if (!data || !/^[0-9a-f]{32}$/.test(data.challengeId || '') ||
+        !Number.isSafeInteger(data.generation) || data.generation < 1 ||
+        (data.trustEnabled !== undefined && typeof data.trustEnabled !== 'boolean') ||
+        typeof data.maskedEmail !== 'string' || !Number.isFinite(Date.parse(data.expiresAt)) ||
+        !Number.isFinite(Date.parse(data.resendAt))) {
+      throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả chứng thực OTP không hợp lệ.');
+    }
+    writeState(newState('otp', {
+      challengeId: data.challengeId, otpGeneration: data.generation,
+      maskedEmail: data.maskedEmail, expiresAt: data.expiresAt, resendAt: data.resendAt,
+      trustEnabled: data.trustEnabled !== false,
+    }));
+  }
+
+  function acceptAuthResult(result) {
+    if ((result.payload?.code === 'OTP_REQUIRED' && result.status === 403) ||
+        (result.payload?.code === 'OTP_SEND_FAILED' && result.status === 503)) {
+      acceptOtp(result.payload.data);
+      return result.payload;
+    }
+    if (result.payload?.code === 'PASSWORD_CHANGE_REQUIRED' && result.payload?.data?.challengeId) {
+      const challengeId = result.payload.data.challengeId;
+      if (!/^[0-9a-f]{32}$/.test(challengeId)) {
+        throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả chứng thực đổi mật khẩu không hợp lệ.');
+      }
+      writeState(newState('challenge', { challengeId }));
+      return result.payload;
+    }
+    if (result.status >= 200 && result.status < 300 && result.payload?.success === true) {
+      const sessionId = result.payload.data?.sessionId;
+      if (!/^[0-9a-f]{32}$/.test(sessionId || '')) {
+        throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả ID phiên không hợp lệ.');
+      }
+      const active = newState('active', { sessionId, lastActivity: 0 });
+      const token = acceptCredential(result.payload.data, active);
+      writeState(active);
+      return { ...result.payload, data: { ...result.payload.data, accessToken: token } };
+    }
+    return null;
+  }
+
   async function authenticate(path, body) {
     return withLock(async () => {
       const current = readState();
       if (current?.status === 'active') {
         throw new SessionCoordinatorError('SESSION_ACTIVE', 'Hãy đăng xuất phiên hiện tại trước khi đổi tài khoản.');
+      }
+      if (current?.status === 'otp') {
+        throw new SessionCoordinatorError('CHALLENGE_ACTIVE', 'Hãy hoàn tất hoặc hủy yêu cầu OTP hiện tại.');
       }
       if (current?.pendingLogout || (current?.status === 'uncertain' && current.sessionId)) {
         throw new SessionCoordinatorError('LOGOUT_UNCONFIRMED', 'Server chưa xác nhận đăng xuất. Hãy thử đăng xuất lại.');
@@ -149,30 +200,44 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       const attempt = newState('uncertain');
       credential = null;
       writeState(attempt);
-      const result = await post(path, body);
-      if (result.payload?.code === 'PASSWORD_CHANGE_REQUIRED' && result.payload?.data?.challengeId) {
-        const challengeId = result.payload.data.challengeId;
-        if (!/^[0-9a-f]{32}$/.test(challengeId)) {
-          throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả chứng thực đổi mật khẩu không hợp lệ.');
-        }
-        writeState(newState('challenge', { challengeId }));
-        return result.payload;
-      }
+      const result = await post(path, body, undefined, MAIL_REQUEST_TIMEOUT_MS);
+      const accepted = acceptAuthResult(result);
+      if (accepted) return accepted;
       if (result.status >= 400 && result.status < 500) {
         writeState(newState('signed_out'));
         return result.payload;
       }
-      if (result.status >= 200 && result.status < 300 && result.payload?.success === true) {
-        const sessionId = result.payload.data?.sessionId;
-        if (!/^[0-9a-f]{32}$/.test(sessionId || '')) {
-          throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả ID phiên không hợp lệ.');
-        }
-        const active = newState('active', { sessionId, lastActivity: 0 });
-        const token = acceptCredential(result.payload.data, active);
-        writeState(active);
-        return { ...result.payload, data: { ...result.payload.data, accessToken: token } };
-      }
       throw new SessionCoordinatorError('UNCERTAIN', 'Không xác định được kết quả đăng nhập. Vui lòng đăng nhập lại.');
+    });
+  }
+
+  function assertOtp(expected) {
+    const current = readState();
+    if (!expected || expected.status !== 'otp' || current?.status !== 'otp' ||
+        current.generation !== expected.generation || current.challengeId !== expected.challengeId ||
+        current.otpGeneration !== expected.otpGeneration) {
+      throw new SessionCoordinatorError('CHALLENGE_CHANGED', 'Yêu cầu OTP đã thay đổi ở tab khác.');
+    }
+    return current;
+  }
+
+  async function otpAction(action, expected, extra = {}) {
+    return withLock(async () => {
+      const current = assertOtp(expected);
+      const result = await post(`otp/${action}`, {
+        challengeId: current.challengeId, generation: current.otpGeneration, ...extra,
+        ...(action === 'verify' && current.trustEnabled === false ? { trustBrowser: false } : {}),
+      }, undefined, action === 'resend' ? MAIL_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+      assertOtp(current);
+      if (action === 'cancel' && result.status === 200 && result.payload?.success === true) {
+        writeState(newState('signed_out'));
+        return result.payload;
+      }
+      if (action === 'verify' || action === 'resend') {
+        const accepted = acceptAuthResult(result);
+        if (accepted) return accepted;
+      }
+      return result.payload;
     });
   }
 
@@ -277,7 +342,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     });
   }
 
-  async function logout(expected) {
+  async function logout(expected, { alreadyRevoked = false } = {}) {
     return withLock(async () => {
       const current = readState();
       if (!expected || !current || current.status !== expected.status ||
@@ -298,7 +363,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       writeState(newState('signed_out', { pendingLogout: sessionId }));
       try {
         const result = await post('logout', { sessionId });
-        if (result.status === 200 && result.payload?.success === true) {
+        if ((result.status === 200 && result.payload?.success === true) || (alreadyRevoked && result.status === 401)) {
           writeState(newState('signed_out'));
           return { success: true };
         }
@@ -332,6 +397,13 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
   return {
     login: (identifier, password, remember) => authenticate('login', { email: identifier, password, remember }),
     register: (full_name, email, phone, password) => authenticate('register', { full_name, email, phone, password }),
+    verifyOtp: (expected, code, trustBrowser) => otpAction('verify', expected, { code, trustBrowser }),
+    resendOtp: expected => otpAction('resend', expected),
+    cancelOtp: expected => otpAction('cancel', expected),
+    abandonOtp: expected => withLock(async () => {
+      assertOtp(expected);
+      writeState(newState('signed_out'));
+    }),
     refresh,
     activity,
     logout,

@@ -1,4 +1,5 @@
 const pool = require('../../utils/db');
+const { isEmailOtpEnabled } = require('./emailOtpConfig');
 
 class SessionAdminError extends Error {
   constructor(status, message) {
@@ -29,6 +30,10 @@ const STATE_SQL = `CASE
 const utc = column => `DATE_FORMAT(${column}, '%Y-%m-%dT%H:%i:%s.%fZ')`;
 
 async function list(query, actor) {
+  const otpEnabled = isEmailOtpEnabled();
+  const stateSql = otpEnabled
+    ? `CASE WHEN s.otp_verified_at IS NULL THEN 'REVOKED' ELSE (${STATE_SQL}) END`
+    : STATE_SQL;
   const page = integer(query.page ?? 1, 'Trang', { max: 1000000 });
   const limit = integer(query.limit ?? 20, 'Số dòng', { max: 100 });
   const status = query.status ?? 'ACTIVE';
@@ -58,7 +63,7 @@ async function list(query, actor) {
     params.push(term, term);
   }
   if (status !== 'ALL') {
-    where.push(`(${STATE_SQL}) = ?`);
+    where.push(`(${stateSql}) = ?`);
     params.push(status);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -71,7 +76,9 @@ async function list(query, actor) {
        ${utc('s.expires_at')} AS expires_at, ${utc('s.revoked_at')} AS revoked_at,
        CASE WHEN s.revoked_at IS NULL AND (u.status <> 'ACTIVE' OR s.token_version <> u.token_version)
          THEN 'account_changed' ELSE s.revoke_reason END AS revoke_reason,
-       ${STATE_SQL} AS status
+       ${stateSql} AS status
+       ${otpEnabled ? `,s.auth_method,${utc('s.otp_verified_at')} AS otp_verified_at,
+         (s.browser_key_id IS NOT NULL) AS has_browser` : ''}
      ${from} ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit]
   );

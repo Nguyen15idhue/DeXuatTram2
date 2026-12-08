@@ -52,7 +52,7 @@ git pull && ./update.sh
 
 ### 1.1 Redis và email chuẩn bị cho bảo mật
 
-Redis/SMTP chỉ là hạ tầng chuẩn bị, chưa có OTP hay CAPTCHA đăng nhập. Access/refresh token dùng MySQL khi bật cấu hình phiên ở mục 1.2, không phụ thuộc Redis hoặc SMTP. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên.
+Redis là hạ tầng chuẩn bị; SMTP được dùng cho OTP email khi bật riêng tính năng ở mục 1.4. Chưa có CAPTCHA đăng nhập. Access/refresh token dùng MySQL khi bật cấu hình phiên ở mục 1.2, không phụ thuộc Redis; chỉ luồng OTP phụ thuộc SMTP. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên.
 
 1. Tạo mật khẩu Redis riêng cho từng môi trường bằng `node -p "require('crypto').randomBytes(32).toString('hex')"` hoặc `openssl rand -hex 32`. Ghi 64 ký tự hex vào `REDIS_PASSWORD` trong `.env` gốc, không chia sẻ hoặc commit. Giữ `REDIS_ENABLED=false` nếu chưa muốn kết nối.
 2. Với Gmail, bật xác minh hai bước và tạo [mật khẩu ứng dụng](https://support.google.com/accounts/answer/185833?hl=vi). Tính năng có thể không khả dụng tùy chính sách tài khoản. Trong `.env` gốc đặt `MAIL_ENABLED=true`, `SMTP_USER` và `MAIL_FROM` là địa chỉ Gmail, `SMTP_PASSWORD` là mật khẩu ứng dụng; giữ `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`. Cổng 587 dùng `SMTP_SECURE=false` và bắt buộc STARTTLS. Không dùng mật khẩu đăng nhập Gmail thông thường. Cần outbound TCP 465 hoặc 587; Google có thể giới hạn hoặc chặn gửi, và có thể thu hồi mật khẩu ứng dụng khi đổi mật khẩu tài khoản.
@@ -117,6 +117,8 @@ Rollback phải được diễn tập: giữ image và secret cũ, không xóa b
 
 Kiểm thử cấu hình: `node --test backend\tests\sessionConfig.test.js frontend\vite.session.test.js`. MySQL cô lập: `npm --prefix backend run test:auth:integration`. Browser bản build Docker: `npx playwright test FE-session-deployment --project=chromium --workers=1`, chỉ chạy loopback, cần `E2E_BASE_URL`, `SESSION_TEST_EMAIL`, `SESSION_TEST_PASSWORD` của tài khoản fixture riêng, không dùng tài khoản thật trong test.
 
+Khi bật OTP theo mục 1.4, JWT legacy và phiên chưa qua OTP bị chặn ngay, không chờ cutoff 30 ngày. Không tắt cờ để quay về password-only sau khi DB đã ghi mốc OTP.
+
 ### 1.3 Quản lý phiên và kế hoạch nghiệm thu local
 
 **Màn hình quản lý phiên:** đăng nhập SUPER_ADMIN → Hệ thống → Quản lý phiên (`/admin/sessions`). Sidebar chỉ hiện khi frontend bật phiên mới. API `/api/admin/auth-sessions` chỉ được gắn khi backend bật phiên mới; cả API và route frontend chặn mọi role khác, kể cả ADMIN.
@@ -127,7 +129,7 @@ Kiểm thử cấu hình: `node --test backend\tests\sessionConfig.test.js front
 - Thu hồi tất cả dùng phiên bản tài khoản từ danh sách. Xung đột trả 409 và phải kiểm tra lại trước khi xác nhận lần nữa. Backend khóa tài khoản và kiểm tra lại quyền/phiên người thực hiện; thao tác ghi không tự gửi lại khi lỗi mạng.
 - Có xác nhận trước thao tác; nếu bao gồm phiên đang dùng thì cảnh báo và đưa về đăng nhập, đồng bộ các tab cùng phiên. Thu hồi áp dụng với yêu cầu tiếp theo, không thu hồi dữ liệu đã tải hoặc hoàn tác yêu cầu đã bắt đầu. Không đổi mật khẩu hoặc khóa tài khoản; đăng nhập mới sau thao tác vẫn được phép.
 - Không có migration mới. Dùng schema 268–270 hiện có. `revoke_reason` lưu loại thu hồi; log vận hành `[SessionAdmin]` ghi ID người thực hiện/tài khoản và số phiên, không ghi token. Chưa có nhật ký bảo mật lâu dài theo từng người thực hiện trong DB.
-- Đây là danh sách phiên còn được lưu, không phải lịch sử đăng nhập hoặc danh sách thiết bị vật lý. “Còn hiệu lực” không có nghĩa đang online; trạng thái phản ánh tài khoản, phiên bản token, thu hồi và hạn DB tại lúc tải. Worker có thể dọn phiên hết hạn. Chưa thu thập IP/trình duyệt, chưa giới hạn thiết bị và chưa có OTP.
+- Đây là danh sách phiên còn được lưu, không phải lịch sử đăng nhập hoặc danh sách thiết bị vật lý. “Còn hiệu lực” không có nghĩa đang online; trạng thái phản ánh tài khoản, phiên bản token, thu hồi và hạn DB tại lúc tải. Worker có thể dọn phiên hết hạn. Chưa thu thập IP/User-Agent hoặc giới hạn thiết bị; OTP/browser trust được bổ sung riêng ở mục 1.4.
 
 **Nguyên tắc nghiệm thu:**
 
@@ -192,9 +194,17 @@ Test chỉ chấp nhận loopback có origin trùng cấu hình phiên của `st
 
 Test tự cleanup theo ID/email fixture, gồm file PDF cache do Word preview tạo ra. Nếu bị cưỡng bức dừng hoặc cleanup báo lỗi, phải đối chiếu fixture của đúng lượt rồi dọn; không xóa tài khoản/file bằng wildcard. Không cần rebuild Docker cho thay đổi chỉ gồm test/tài liệu.
 
-**Điều kiện chuyển sang bước thiết bị/OTP:** kiểm thử tự động đạt, hoàn thành ma trận nghiệp vụ/tệp bằng các role thực tế cần dùng, không còn lỗi chặn đăng nhập/refresh/thu hồi hoặc rò dữ liệu khi đổi tài khoản. Chưa bật giới hạn thiết bị/OTP và chưa triển khai VPS trong đợt này.
+**Điều kiện trước VPS/giới hạn thiết bị:** kiểm thử tự động đạt, hoàn thành ma trận nghiệp vụ/tệp bằng các role thực tế cần dùng, không còn lỗi chặn đăng nhập/refresh/thu hồi hoặc rò dữ liệu khi đổi tài khoản. OTP local được triển khai riêng dưới đây; chưa giới hạn thiết bị hoặc triển khai VPS.
 
-Kế hoạch chi tiết và các giá trị **đề xuất chờ duyệt**: [OTP email và trình duyệt tin cậy](./Ke_hoach_OTP_email_va_trinh_duyet_tin_cay.md). Có thể duyệt kế hoạch trước khi hoàn tất các ca nghiệp vụ còn lại, nhưng chưa bật bắt buộc cho toàn bộ tài khoản.
+### 1.4 OTP email và trình duyệt tin cậy trên local
+
+Code OTP đã bổ sung migration `271` và dùng trực tiếp phiên thông thường/DB local hiện tại, không yêu cầu cờ thử hoặc tên DB `auth_session_test_*`. Cấu hình riêng `AUTH_EMAIL_OTP_ENABLED`, `AUTH_BROWSER_TRUST_ENABLED`, `OTP_HMAC_SECRET` và SMTP phải hợp lệ. Không tự bật trên VPS khi cập nhật code.
+
+Quy trình backup, áp dụng riêng migration, helper cấu hình, build/recreate và chuyển đổi một lần: [hướng dẫn OTP mục 11](./Ke_hoach_OTP_email_va_trinh_duyet_tin_cay.md#11-triển-khai-otp-và-sử-dụng-trên-local). Việc thu hồi toàn bộ phiên/JWT cũ cần xác nhận rõ; script chuyển đổi không chạy lại khi restart. Sau khi DB ghi mốc OTP, thiếu/tắt cấu hình OTP phải lỗi startup, không fallback password-only.
+
+Browser mới: nhập mật khẩu → OTP email → tùy chọn tin cậy 30 ngày. Cookie proof HttpOnly, grant riêng mỗi tài khoản, không fingerprint hoặc suy loại thiết bị. Logout giữ trust; Profile/SUPER_ADMIN thu hồi grant sẽ hủy phiên liên kết. Đăng xuất tất cả và đổi password/email/status vô hiệu grant phiên bản cũ. Quản lý phiên bổ sung phương thức đăng nhập và liên kết browser, không trả secret/hash.
+
+Kiểm thử tự động dùng MySQL tạm và SMTP capture, không gửi email thật. Người dùng tự đăng nhập kiểm tra Inbox/Spam trên local; kết quả giả lập không chứng minh SMTP giao thư thật. Chưa nghiệm thu toàn bộ nghiệp vụ, proxy HTTPS, khôi phục backup và giới hạn thiết bị trên production.
 
 ## 2. Yêu cầu VPS
 

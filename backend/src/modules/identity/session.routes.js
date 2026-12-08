@@ -9,6 +9,8 @@ const { getPasswordStatus } = require('./passwordPolicy');
 const pool = require('../../utils/db');
 const { signAccessToken, ACCESS_LIFETIME_SECONDS } = require('./accessTokens');
 const { parseRefreshToken } = require('./refreshTokens');
+const { isEmailOtpEnabled } = require('./emailOtpConfig');
+const otp = require('./emailOtpService');
 
 const COOKIE_NAME = 'tmt_refresh';
 const CHALLENGE_COOKIE_NAME = 'tmt_password_change';
@@ -32,6 +34,10 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     sameSite: 'strict',
     path: COOKIE_PATH,
   };
+  const browserCookieOptions = { ...cookieOptions, path: '/' };
+  const localCookies = parsedOrigin.protocol === 'http:';
+  const otpCookieName = localCookies ? 'tmt_login_local' : '__Host-tmt_login';
+  const browserCookieName = localCookies ? 'tmt_browser_local' : '__Host-tmt_browser';
   const router = express.Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -56,6 +62,12 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   const accessToken = ({ id, userId, tokenVersion }) =>
     signAccessToken({ userId, sessionId: id, tokenVersion }, secret);
   const fail = (res, error) => {
+    if (error instanceof otp.OtpError) {
+      if (error.challengeToken) {
+        res.cookie(otpCookieName, error.challengeToken, { ...browserCookieOptions, maxAge: 30 * 60000 });
+      }
+      return res.status(error.status).json({ success: false, code: error.code, message: error.message, ...(error.data ? { data: error.data } : {}) });
+    }
     if (error instanceof sessions.SessionError) {
       if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
         return res.status(403).json({ success: false, code: error.code, message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
@@ -75,6 +87,16 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   const requireSession = (req, res, next) => {
     if (!req.user.sessionId) return res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ' });
     return next();
+  };
+  const otpRequired = (res, result) => {
+    res.cookie(otpCookieName, result.token, { ...browserCookieOptions, maxAge: 30 * 60000 });
+    return res.status(403).json({ success: false, code: 'OTP_REQUIRED', message: 'Vui lòng nhập mã OTP đã gửi tới email.', data: result.data });
+  };
+  const finishSession = (res, session, status = 200) => {
+    setCookie(res, session.token, session.expiresAt);
+    return res.status(status).json({ success: true, data: {
+      accessToken: accessToken(session), sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS,
+    } });
   };
 
   /**
@@ -130,6 +152,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         return res.status(400).json({ success: false, code: 'INVALID_CREDENTIALS', message: 'Email/Số điện thoại hoặc mật khẩu không đúng' });
       }
       if (user.status !== 'ACTIVE') return res.status(403).json({ success: false, code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị khóa' });
+      if (isEmailOtpEnabled()) {
+        const trusted = await otp.authenticateTrusted(user, readCookie(req, browserCookieName), remember, enforcePasswordPolicy);
+        if (trusted) return finishSession(res, trusted);
+        return otpRequired(res, await otp.begin(user, remember));
+      }
       if (enforcePasswordPolicy && (await getPasswordStatus(user.id)).expired) {
         const challenge = await passwordChanges.createChallenge(user);
         const maxAge = challenge.expiresAt.getTime() - Date.now();
@@ -202,6 +229,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         return res.status(400).json({ success: false, message: 'Email đã được sử dụng' });
       }
       const user = await authService.createUser(full_name, email, phone, password, connection);
+      if (isEmailOtpEnabled()) {
+        await connection.commit();
+        const [created] = await pool.query('SELECT * FROM users WHERE id=?', [user.id]);
+        return otpRequired(res, await otp.begin(created[0], remember));
+      }
       const session = await sessions.createSessionInTransaction(connection, user.id, 0, remember, enforcePasswordPolicy);
       const token = accessToken({ id: session.id, userId: user.id, tokenVersion: 0 });
       await connection.commit();
@@ -214,6 +246,127 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     } finally {
       if (connection) connection.release();
     }
+  });
+
+  router.use('/otp', (req, res, next) => {
+    if (!isEmailOtpEnabled()) return res.status(404).json({ success: false, message: 'OTP chưa được bật' });
+    next();
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/otp/verify:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Xác minh OTP một lần bằng challenge cookie
+   *     description: Cần Origin và X-TMT-Session. Body gồm challengeId, generation, code và trustBrowser; không cấp phiên trước khi xác minh.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [challengeId, generation, code, trustBrowser]
+   *             properties:
+   *               challengeId:
+   *                 type: string
+   *               generation:
+   *                 type: integer
+   *                 minimum: 1
+   *               code:
+   *                 type: string
+   *                 pattern: '^[0-9]{6}$'
+   *               trustBrowser:
+   *                 type: boolean
+   *     responses:
+   *       200:
+   *         description: Đã tạo access token và refresh cookie
+   *       403:
+   *         description: Cần đổi mật khẩu hết hạn sau xác minh
+   *       400:
+   *         description: Mã sai hoặc hết hạn
+   */
+  router.post('/otp/verify', sessionPasswordLimiter, async (req, res) => {
+    try {
+      const result = await otp.verify(req.body?.challengeId, readCookie(req, otpCookieName),
+        req.body?.generation, req.body?.code, req.body?.trustBrowser,
+        readCookie(req, browserCookieName), enforcePasswordPolicy);
+      res.clearCookie(otpCookieName, browserCookieOptions);
+      if (result.passwordChallenge) {
+        const challenge = result.passwordChallenge;
+        res.cookie(CHALLENGE_COOKIE_NAME, challenge.token, { ...cookieOptions, maxAge: 10 * 60000 });
+        return res.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED',
+          message: 'Mật khẩu đã hết hạn. Vui lòng đổi mật khẩu.', data: { challengeId: challenge.id } });
+      }
+      if (result.browserToken) res.cookie(browserCookieName, result.browserToken, { ...browserCookieOptions, maxAge: 30 * 86400000 });
+      return finishSession(res, result);
+    } catch (error) { return fail(res, error); }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/otp/resend:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Gửi lại OTP với cooldown và generation
+   *     description: Cần challenge cookie, Origin chính xác và X-TMT-Session là 1.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [challengeId, generation]
+   *             properties:
+   *               challengeId:
+   *                 type: string
+   *               generation:
+   *                 type: integer
+   *                 minimum: 1
+   *     responses:
+   *       403:
+   *         description: OTP_REQUIRED kèm generation mới
+   *       429:
+   *         description: Chưa hết thời gian chờ hoặc hết ngân sách
+   *       503:
+   *         description: SMTP chưa xác nhận gửi thư
+   */
+  router.post('/otp/resend', sessionPasswordLimiter, async (req, res) => {
+    try {
+      return otpRequired(res, await otp.resend(req.body?.challengeId, readCookie(req, otpCookieName), req.body?.generation));
+    } catch (error) { return fail(res, error); }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/otp/cancel:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Hủy challenge OTP của browser hiện tại
+   *     description: Cần challenge cookie, Origin chính xác và X-TMT-Session là 1.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [challengeId, generation]
+   *             properties:
+   *               challengeId:
+   *                 type: string
+   *               generation:
+   *                 type: integer
+   *                 minimum: 1
+   *     responses:
+   *       200:
+   *         description: Đã hủy
+   */
+  router.post('/otp/cancel', sessionPasswordLimiter, async (req, res) => {
+    try {
+      await otp.cancel(req.body?.challengeId, readCookie(req, otpCookieName), req.body?.generation);
+      res.clearCookie(otpCookieName, browserCookieOptions);
+      return res.json({ success: true });
+    } catch (error) { return fail(res, error); }
   });
 
   /**

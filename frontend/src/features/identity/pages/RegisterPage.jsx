@@ -34,6 +34,10 @@ const RegisterPage = () => {
     try {
       const result = await register(formData.full_name, formData.email, formData.phone, formData.password);
       if (result.success) navigate('/map');
+      else if (result.code === 'OTP_REQUIRED' || result.code === 'OTP_SEND_FAILED' || result.code === 'PASSWORD_CHANGE_REQUIRED') {
+        setFormData(previous => ({ ...previous, password: '', confirmPassword: '' }));
+        navigate('/login', { state: { otpMessage: result.message } });
+      }
       else setError(result.message);
     } catch (cause) {
       setError(cause.message || 'Đăng ký thất bại.');
@@ -51,6 +55,7 @@ const RegisterPage = () => {
 
         {error && <ErrorMessage message={error} />}
         {(sessionState?.status === 'active' || sessionState?.pendingLogout ||
+          sessionState?.status === 'otp' || sessionState?.status === 'challenge' ||
           (sessionState?.status === 'uncertain' && sessionState.sessionId)) && (
           <p className="mb-3">Hãy chuyển sang trang đăng nhập để khôi phục phiên hoặc xác nhận đăng xuất.</p>
         )}
@@ -134,7 +139,7 @@ const RegisterPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading || sessionState?.status === 'active' || !!sessionState?.pendingLogout ||
+              disabled={loading || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
                 (sessionState?.status === 'uncertain' && !!sessionState.sessionId)}
             >
               <UserPlus size={18} />

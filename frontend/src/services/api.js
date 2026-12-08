@@ -89,6 +89,11 @@ let authExpiredNotified = false;
 
 export const resetAuthExpiredFlag = () => { authExpiredNotified = false; };
 
+export const trustedBrowserService = {
+  list: (token, userId) => api.getWithAuth(`/auth/trusted-browsers${userId ? `?user_id=${encodeURIComponent(userId)}` : ''}`, token),
+  revoke: (token, id, version) => api.postWithAuth(`/auth/trusted-browsers/${encodeURIComponent(id)}/revoke`, { expected_version: version }, token),
+};
+
 const handleUnauthorized = (response) => {
   if (sessionMode) return;
   if (response.status === 401) {

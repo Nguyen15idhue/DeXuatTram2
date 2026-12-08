@@ -3,6 +3,7 @@ if (!process.env.TZ) process.env.TZ = 'Asia/Ho_Chi_Minh';
 const { isLocalSessionEnabled } = require('./modules/identity/localSessionConfig');
 const { validateSessionConfig } = require('./modules/identity/sessionConfig');
 const sessionConfig = validateSessionConfig();
+require('./modules/identity/emailOtpConfig').getEmailOtpConfig();
 const localSessionConfig = isLocalSessionEnabled() ? sessionConfig : null;
 const express = require('express');
 const cors = require('cors');
@@ -148,6 +149,9 @@ if (sessionConfig) {
   const { createSessionRoutes } = require('./modules/identity/session.routes');
   app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
   app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessionAdmin.routes'));
+  if (require('./modules/identity/emailOtpConfig').isEmailOtpEnabled()) {
+    app.use('/api/auth/trusted-browsers', adminLimiter, require('./modules/identity/trustedBrowser.routes'));
+  }
 }
 if (localSessionConfig) {
   app.post(['/api/auth/login', '/api/auth/register'], (req, res) =>
@@ -222,6 +226,7 @@ app.get('/health', (req, res) => {
 
 // Start server
 async function startServer() {
+  await require('./modules/identity/emailOtpConfig').initializeEmailOtpPolicy();
   if (sessionConfig && !localSessionConfig) {
     await require('./modules/identity/legacyTransition').initializeSessionPolicy();
   }

@@ -319,3 +319,56 @@ Gửi email thật là kiểm chứng thủ công có giới hạn; không đưa
 5. Hoàn tất các ca gửi thư thật, trust và thu hồi ở mục 10.6.
 
 Không cần Redis cho bản đầu, không mở cổng backend/MySQL ra ngoài, không cần bật CAPTCHA thử nghiệm. Không dùng `update.sh` hoặc thao tác VPS cho đợt local này.
+
+## 11. Triển khai OTP và sử dụng trên local
+
+Phần trên giữ lịch sử thiết kế; mục này mô tả code đã triển khai. Không dùng cohort/danh sách ID mở khóa. Chưa triển khai VPS, chưa nghiệm thu toàn bộ nghiệp vụ và chưa chứng minh thư thật tới Inbox bằng các kiểm thử giả lập SMTP.
+
+### Cấu hình và chuyển đổi
+
+1. Backup DB và `.env`, kiểm tra đúng `station_management` local và các migration 268–270. Áp dụng riêng `database/271-email-otp-and-browser-trust.sql`, rồi ghi checksum SHA-256 vào `schema_migrations` theo cơ chế hiện có. Không chạy mọi migration pending.
+2. Tại thư mục gốc chạy:
+
+   ```powershell
+   node backend\scripts\configure-session-local.js --apply --origin=http://localhost:5173 --enable-email-otp
+   ```
+
+   Helper giữ khóa JWT/access cũ, chỉ sinh `OTP_HMAC_SECRET` khi thiếu; bật `AUTH_EMAIL_OTP_ENABLED`/`AUTH_BROWSER_TRUST_ENABLED`, giữ các cờ thử nghiệm `false`. SMTP phải có cấu hình hợp lệ. Không in hoặc commit khóa.
+3. Build rồi recreate riêng frontend/backend, không xóa MySQL/volumes:
+
+   ```powershell
+   docker compose -f docker-compose.simple.yml build backend frontend
+   docker compose -f docker-compose.simple.yml up -d --no-deps backend frontend
+   ```
+
+4. Chỉ sau khi đã đồng ý đăng xuất toàn bộ local, chạy một lần:
+
+   ```powershell
+   docker exec station-backend node scripts/activate-email-otp-local.js --apply
+   ```
+
+   Thao tác tăng `token_version` các tài khoản, thu hồi phiên đang lưu và ghi `legacy_revoked_at` cùng transaction. Chạy lại không tăng phiên bản/thu hồi thêm. Script chỉ chấp nhận origin loopback và phiên thông thường đã bật OTP; không tự chạy khi build/startup. Ngay khi bật OTP, middleware đã từ chối JWT legacy và phiên chưa qua OTP.
+
+Không tắt cờ OTP để xử lý sự cố SMTP: DB lưu mốc áp dụng và backend sẽ từ chối khởi động password-only. Khôi phục kết nối SMTP/cấu hình hoặc thực hiện quy trình phục hồi có kiểm soát; không bỏ xác minh.
+
+### Đăng nhập và kiểm tra
+
+- Mở đúng `http://localhost:5173/login`, không chuyển lẫn sang `127.0.0.1`.
+- Nhập mật khẩu, nhận mã email 6 số rồi xác nhận. “Tin cậy trình duyệt này trong 30 ngày” không tự được chọn. Nếu mật khẩu hết hạn, xác minh OTP trước rồi đổi mật khẩu và đăng nhập lại.
+- Gửi lại cần đợi 60 giây; mã cũ mất hiệu lực, số lần nhập sai không reset. Ngân sách tối đa 5 thư/giờ, 10 thư/ngày và 20 mã sai/giờ/tài khoản; giới hạn 5 mã sai/challenge. Các bucket tính theo giờ/ngày UTC của DB.
+- Lỗi SMTP trả lỗi thật, không cấp phiên. Tài khoản mới đã được tạo nhưng gửi thư lỗi vẫn tồn tại; gửi lại từ bước OTP hoặc đăng nhập lại sau cooldown, không đăng ký trùng.
+- Profile có **Trình duyệt tin cậy**. Quên browser thu hồi grant và phiên liên kết, có thể đăng xuất chính mình. SUPER_ADMIN xem/thu hồi cho tài khoản khác tại quản lý phiên; ADMIN không được quyền này.
+- Cookie local: `tmt_login_local` (challenge, tối đa 30 phút), `tmt_browser_local` (browser proof) và refresh cookie hiện có. Xem ở DevTools → Application → Cookies; HttpOnly không đọc bằng JavaScript. HTTPS dùng `__Host-tmt_login`/`__Host-tmt_browser`, Secure/SameSite Strict.
+- Access token chỉ trong bộ nhớ; không tìm trong Local Storage. Không chụp/chia sẻ cookie, mã OTP, token hoặc khóa cấu hình.
+- Chưa có giới hạn số máy, fingerprint, IP/User-Agent hoặc tự thay email/khôi phục email bị mất. Email sai cần quy trình hỗ trợ; không bỏ OTP.
+
+### Kiểm thử không gửi email thật
+
+```powershell
+node --test backend\tests\emailOtpConfig.test.js frontend\src\features\identity\sessionCoordinator.test.js
+npm --prefix backend run test:auth:integration
+```
+
+Integration dùng MySQL tạm, fake accounts và SMTP capture trong bộ nhớ; kiểm tra migration lặp, counter/consume/trust/thu hồi và các đường phiên. Không áp dụng fixture lên DB đang dùng. Các bài browser giả lập không chứng minh giao thư SMTP thật; người dùng kiểm tra hộp thư khi tự đăng nhập trên local.
+
+Đã chạy integration với cả `RUN_AUTH_SESSION_BROWSER_TEST=1` và `RUN_AUTH_MEDIA_BROWSER_TEST=1`: OTP/trust qua browser và route thật, cùng hồi quy phiên/ảnh/PDF/ZIP, đều đạt; migration 269–271 chạy lặp qua MySQL CLI đạt. Unit cấu hình OTP/coordinator và frontend production build đạt. Docker local đã backup, áp dụng riêng 271, bật cấu hình thường, build/recreate hai service ứng dụng và chuyển đổi phiên cũ một lần; chạy lại script không thu hồi thêm. MySQL giữ nguyên volume, health backend 200. Browser profile sạch mở được giao diện local, gọi đúng `/api/auth/session/login`; tài khoản giả không tồn tại bị từ chối `INVALID_CREDENTIALS` (400). Không đăng nhập tài khoản thật hoặc gửi thư thật trong kiểm thử tự động; việc nhận thư Inbox/Spam vẫn để người dùng tự xác nhận.

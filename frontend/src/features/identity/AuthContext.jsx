@@ -381,9 +381,14 @@ export const SessionAuthProvider = ({ children }) => {
     authenticate(() => coordinator.login(identifier, password, remember));
   const register = (fullName, email, phone, password) =>
     authenticate(() => coordinator.register(fullName, email, phone, password));
-  const logout = async () => {
+  const verifyOtp = (expected, code, trustBrowser) =>
+    authenticate(() => coordinator.verifyOtp(expected, code, trustBrowser));
+  const resendOtp = (expected) => coordinator.resendOtp(expected);
+  const cancelOtp = (expected) => coordinator.cancelOtp(expected);
+  const abandonOtp = (expected) => coordinator.abandonOtp(expected);
+  const logout = async (options) => {
     try {
-      const result = await coordinator.logout(account?.session || sessionState);
+      const result = await coordinator.logout(account?.session || sessionState, options);
       if (!result.success) setSessionMessage(result.message);
       else setSessionMessage("");
       return result;
@@ -417,6 +422,7 @@ export const SessionAuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       user, token, loading, login, register, logout, retrySession, changeExpiredPassword,
+      verifyOtp, resendOtp, cancelOtp, abandonOtp,
       sessionState, sessionMessage, localSessionTest: true,
       updateUser: (data) => setAccount((previous) => previous
         ? { ...previous, user: { ...previous.user, ...data } } : previous),

@@ -77,6 +77,138 @@ function fixture() {
   };
 }
 
+test('mail requests have a bounded longer timeout without retrying other mutations', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cases = [
+    { action: coordinator => coordinator.login('user', 'password', false), mail: true },
+    { action: coordinator => coordinator.register('user', 'user@example.test', '', 'password'), mail: true },
+    { action: (coordinator, state) => coordinator.resendOtp(state), mail: true, otp: true },
+    { action: (coordinator, state) => coordinator.verifyOtp(state, '123456', false), otp: true },
+    { action: (coordinator, state) => coordinator.cancelOtp(state), otp: true },
+  ];
+  for (const item of cases) {
+    const values = new Map();
+    const state = {
+      status: 'otp', generation: 'state', challengeId: 'b'.repeat(32), otpGeneration: 1,
+      maskedEmail: 'x***@example.test', expiresAt: '2027-01-01T00:10:00Z', resendAt: '2027-01-01T00:00:00Z',
+    };
+    if (item.otp) values.set(STORAGE_KEY, JSON.stringify(state));
+    let signal;
+    let calls = 0;
+    const coordinator = createSessionCoordinator({
+      storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+      locks: { request: (_name, _options, callback) => callback() },
+      newGeneration: () => 'new-state',
+      fetch: (_url, options) => {
+        calls += 1;
+        signal = options.signal;
+        return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      },
+    });
+    const result = item.action(coordinator, state).catch(error => error);
+    t.mock.timers.tick(20000);
+    assert.equal(signal.aborted, !item.mail);
+    if (item.mail) {
+      t.mock.timers.tick(24999);
+      assert.equal(signal.aborted, false);
+      t.mock.timers.tick(1);
+      assert.equal(signal.aborted, true);
+    }
+    assert.equal((await result).code, 'NETWORK_ERROR');
+    assert.equal(calls, 1);
+  }
+});
+
+test('OTP send failure retains safe metadata, resend rotates generation and stale tabs cannot verify', async () => {
+  const values = new Map();
+  let serial = Promise.resolve();
+  let sequence = 0;
+  const calls = [];
+  const meta = generation => ({
+    challengeId: 'd'.repeat(32), generation, maskedEmail: 't***@example.test',
+    expiresAt: '2027-01-01T00:10:00.000Z', resendAt: '2027-01-01T00:00:00.000Z',
+  });
+  const options = {
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, callback) => {
+      const task = serial.then(callback);
+      serial = task.catch(() => {});
+      return task;
+    } },
+    newGeneration: () => `state-${++sequence}`,
+    fetch: async (url, request) => {
+      const body = JSON.parse(request.body);
+      calls.push({ url, body });
+      if (url.endsWith('/login')) return new Response(JSON.stringify({ success: false, code: 'OTP_SEND_FAILED', data: meta(1) }), { status: 503 });
+      if (url.endsWith('/otp/resend')) return new Response(JSON.stringify({ success: false, code: 'OTP_REQUIRED', data: meta(2) }), { status: 403 });
+      return new Response(JSON.stringify({ success: true, data: { sessionId: 'a'.repeat(32), accessToken: 'secret-token', expiresIn: 900 } }));
+    },
+  };
+  const first = createSessionCoordinator(options);
+  const second = createSessionCoordinator(options);
+  assert.equal((await first.login('user', 'password', false)).code, 'OTP_SEND_FAILED');
+  const stale = first.getState();
+  assert.equal(stale.otpGeneration, 1);
+  assert.ok(!JSON.stringify(stale).includes('password'));
+  assert.equal((await second.resendOtp(stale)).code, 'OTP_REQUIRED');
+  await assert.rejects(first.verifyOtp(stale, '123456', true), { code: 'CHALLENGE_CHANGED' });
+  const current = second.getState();
+  assert.equal(current.otpGeneration, 2);
+  assert.equal((await second.verifyOtp(current, '012345', false)).success, true);
+  assert.deepEqual(calls.at(-1).body, { challengeId: meta(1).challengeId, generation: 2, code: '012345', trustBrowser: false });
+  assert.ok(!values.get(STORAGE_KEY).includes('secret-token'));
+});
+
+test('OTP verify can enter expired-password flow and cancel checks current challenge', async () => {
+  const f = fixture();
+  const state = {
+    status: 'otp', generation: 'otp-state', challengeId: f.challengeId, otpGeneration: 3,
+    maskedEmail: 'x***@example.test', expiresAt: '2027-01-01T00:10:00Z', resendAt: '2027-01-01T00:00:00Z',
+  };
+  const coordinator = f.make();
+  f.storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  await assert.rejects(coordinator.cancelOtp({ ...state, otpGeneration: 2 }), { code: 'CHALLENGE_CHANGED' });
+  assert.equal((await coordinator.cancelOtp(state)).success, true);
+  assert.equal(coordinator.getState().status, 'signed_out');
+
+  const verifier = createSessionCoordinator({
+    storage: f.storage, locks: { request: (_name, _options, callback) => callback() },
+    newGeneration: () => 'next', fetch: async () => new Response(JSON.stringify({
+      success: false, code: 'PASSWORD_CHANGE_REQUIRED', data: { challengeId: f.challengeId },
+    }), { status: 403 }),
+  });
+  f.storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  assert.equal((await verifier.verifyOtp(state, '000001', false)).code, 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal(verifier.getState().status, 'challenge');
+});
+
+test('OTP send failure retains disabled browser trust and verification cannot opt in', async () => {
+  const values = new Map();
+  const requests = [];
+  const metadata = {
+    challengeId: 'e'.repeat(32), generation: 1, maskedEmail: 'x***@example.test',
+    expiresAt: '2027-01-01T00:10:00Z', resendAt: '2027-01-01T00:00:00Z', trustEnabled: false,
+  };
+  const coordinator = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _options, callback) => callback() },
+    newGeneration: () => 'state',
+    fetch: async (url, options) => {
+      requests.push({ url, body: JSON.parse(options.body) });
+      if (url.endsWith('/login')) return new Response(JSON.stringify({
+        success: false, code: 'OTP_SEND_FAILED', data: metadata,
+      }), { status: 503 });
+      return new Response(JSON.stringify({
+        success: true, data: { sessionId: 'f'.repeat(32), accessToken: 'secret', expiresIn: 900 },
+      }));
+    },
+  });
+  assert.equal((await coordinator.login('user', 'password', false)).code, 'OTP_SEND_FAILED');
+  assert.equal(coordinator.getState().trustEnabled, false);
+  assert.equal((await coordinator.verifyOtp(coordinator.getState(), '012345', true)).success, true);
+  assert.equal(requests.at(-1).body.trustBrowser, false);
+});
+
 test('keeps access tokens in memory and serializes refresh across tabs', async () => {
   const f = fixture();
   const first = f.make();
