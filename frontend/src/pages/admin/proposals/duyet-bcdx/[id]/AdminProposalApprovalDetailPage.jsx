@@ -18,6 +18,8 @@ import {
   ProposalStatusBadge,
 } from "../../../../../components/admin/ProposalTableBadges";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
+import AuthenticatedFileLink from "../../../../../components/common/AuthenticatedFileLink";
+import AuthenticatedDownloadButton from "../../../../../components/common/AuthenticatedDownloadButton";
 import { useAuth } from "../../../../../features/identity/AuthContext";
 import {
   API_URL,
@@ -706,7 +708,7 @@ const AdminProposalApprovalDetailPage = () => {
                 || String(file.name || file.original_name || '').toLowerCase().endsWith('.doc');
               if (isPdf || isDocx) {
                 const viewUrl = file.id
-                  ? `${API_URL}/files/${file.id}/preview?token=${encodeURIComponent(token || '')}`
+                  ? `${API_URL}/files/${file.id}/preview`
                   : file.url;
                 return (
                   <div key={file.id || file.name || index} className="space-y-2">
@@ -715,16 +717,15 @@ const AdminProposalApprovalDetailPage = () => {
                         {file.name || `Tệp #${file.id || index + 1}`}
                       </span>
                       {file.id && (
-                        <a
+                        <AuthenticatedFileLink
                           className="btn btn-ghost btn-xs gap-1"
-                          href={`${API_URL}/files/${file.id}/download?token=${encodeURIComponent(token || '')}`}
-                          target="_blank"
-                          rel="noreferrer"
+                          file={fileDetails}
+                          download
                           title="Tải xuống file"
                         >
                           <Download size={14} />
                           <span className="hidden sm:inline">Tải xuống</span>
-                        </a>
+                        </AuthenticatedFileLink>
                       )}
                     </div>
                     {approvalDocument?.conversion_status === "READY"
@@ -754,12 +755,7 @@ const AdminProposalApprovalDetailPage = () => {
                           />
                         </div>
                       ) : (
-                        <iframe
-                          src={viewUrl}
-                          title={file.name || `Tệp #${file.id || index + 1}`}
-                          className="w-full rounded border"
-                          style={{ height: '70vh' }}
-                        />
+                        <FileViewer file={fileDetails} inline inlineHeight="70vh" />
                       )}
                   </div>
                 );
@@ -782,16 +778,15 @@ const AdminProposalApprovalDetailPage = () => {
                         <span className="hidden sm:inline">Toàn màn hình</span>
                       </button>
                       {file.id && (
-                        <a
+                        <AuthenticatedFileLink
                           className="btn btn-ghost btn-xs gap-1"
-                          href={`${API_URL}/files/${file.id}/download?token=${encodeURIComponent(token || '')}`}
-                          target="_blank"
-                          rel="noreferrer"
+                          file={fileDetails}
+                          download
                           title="Tải xuống file"
                         >
                           <Download size={14} />
                           <span className="hidden sm:inline">Tải xuống</span>
-                        </a>
+                        </AuthenticatedFileLink>
                       )}
                     </div>
                   }
@@ -865,14 +860,15 @@ const AdminProposalApprovalDetailPage = () => {
             <XCircle size={16} /> Từ chối duyệt
           </button>
         )}
-        <a
+        <AuthenticatedDownloadButton
           className="btn btn-outline btn-primary gap-2"
-          href={`${API_URL}/admin/proposal-approvals/${proposal.id}/download-all-files?token=${encodeURIComponent(token || "")}`}
-          download
+          endpoint={`/admin/proposal-approvals/${proposal.id}/download-all-files`}
+          filename="bcdx.zip"
+          contentTypes={['application/zip', 'application/octet-stream']}
           title="Tải toàn bộ ảnh và file của BCĐX (ZIP)"
         >
           <Download size={16} /> Tải toàn bộ file (ZIP)
-        </a>
+        </AuthenticatedDownloadButton>
         <button
           type="button"
           className="btn btn-ghost gap-2"

@@ -251,9 +251,14 @@ test('preserves a non-whole-year legacy expiry unless a new term is entered', as
 
 test('contract detail displays every attachment and saved dates and note', async ({ page }) => {
   const errors = [];
+  const fileRequests = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/files/101/preview') {
+      fileRequests.push({ url: route.request().url(), authorization: route.request().headers().authorization });
+      return route.fulfill({ contentType: 'application/pdf', body: Buffer.from('%PDF-1.4 test') });
+    }
     let data = {};
     if (pathname.endsWith('/auth/me')) data = { user: { id: 1, role: 'SUPER_ADMIN' } };
     else if (pathname.endsWith('/charging-stations/501')) data = {
@@ -271,6 +276,13 @@ test('contract detail displays every attachment and saved dates and note', async
   await page.goto('/admin/on-tram/khoi-tao-hop-dong/501');
   await expect(page.getByRole('button', { name: 'contract.pdf', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'annex.docx', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'contract.pdf', exact: true }).click();
+  await expect(page.locator('iframe[title="contract.pdf"]')).toHaveAttribute('src', /^blob:/);
+  expect(fileRequests.length).toBeGreaterThan(0);
+  for (const request of fileRequests) {
+    expect(request.authorization).toBe('Bearer contract-detail-test');
+    expect(new URL(request.url).searchParams.has('token')).toBe(false);
+  }
   await expect(page.locator('div').filter({ has: page.locator('dt', { hasText: 'Ngày hiệu lực hợp đồng' }) }).filter({ hasText: '12/11/2026' }).last()).toBeVisible();
   await expect(page.getByText('12/11/2027', { exact: true })).toBeVisible();
   await expect(page.getByText('Hợp đồng và phụ lục', { exact: true })).toBeVisible();

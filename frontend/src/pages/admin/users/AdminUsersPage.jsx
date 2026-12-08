@@ -236,7 +236,7 @@ const CreateUserModal = ({ token, isSuperAdmin, isSales, isNpp, createRoleAllowl
 };
 
 const AdminUsersPage = () => {
-  const { token, user: currentUser, isSuperAdmin, isSales } = useAuth();
+  const { token, user: currentUser, isSuperAdmin, isSales, logout } = useAuth();
   const isNpp = currentUser?.role === 'NPP';
   const isBranchManager = isSales || isNpp;
   const navigate = useNavigate();
@@ -482,11 +482,20 @@ const [viewMode, setViewMode] = useState('table');
   const handleChangePassword = async () => {
     if (pwModal.id === currentUser.id && !pwOld) { setPwError('Vui lòng nhập mật khẩu hiện tại'); return; }
     if (!pw1 || pw1.length < 6) { setPwError('Mật khẩu phải có ít nhất 6 ký tự'); return; }
+    if (pwModal.id === currentUser.id && pw1 === pwOld) { setPwError('Mật khẩu mới phải khác mật khẩu hiện tại'); return; }
     if (pw1 !== pw2) { setPwError('Nhập lại mật khẩu chưa khớp'); return; }
     try {
       setPwLoading(true);
       const res = await adminUserService.changePassword(pwModal.id, pw1, token, pwModal.id === currentUser.id ? pwOld : undefined);
       if (res.success) {
+        if (pwModal.id === currentUser.id) {
+          const result = await logout();
+          const message = result?.success === false
+            ? `Đổi mật khẩu thành công. ${result.message}`
+            : 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.';
+          navigate('/login', { replace: true, state: { message } });
+          return;
+        }
         setPwModal({ open: false, id: null, name: '' });
         setToast({ message: 'Đổi mật khẩu thành công', type: 'success' });
       } else {

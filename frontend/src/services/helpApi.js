@@ -1,7 +1,10 @@
 import { API_URL, api } from './api';
+import { assertSessionToken, sessionMode } from '../features/identity/sessionRequest';
 
 const _cache = new Map();
 const _pending = new Map();
+let _cacheToken;
+let _cacheGeneration = 0;
 
 const CACHE_TTL = 60 * 1000;
 
@@ -20,14 +23,37 @@ function cacheSet(key, data) {
 }
 
 export function clearHelpCache() {
+  _cacheGeneration += 1;
   _cache.clear();
+  _pending.clear();
+  _cacheToken = undefined;
 }
 
 function dedup(key, loader) {
   if (_pending.has(key)) return _pending.get(key);
-  const p = loader().finally(() => _pending.delete(key));
+  const generation = _cacheGeneration;
+  const p = loader(generation).finally(() => {
+    if (_pending.get(key) === p) _pending.delete(key);
+  });
   _pending.set(key, p);
   return p;
+}
+
+function prepareCache(token) {
+  assertSessionToken(token);
+  const current = token || null;
+  if (_cacheToken !== current) {
+    clearHelpCache();
+    _cacheToken = current;
+  }
+}
+
+function cacheCurrent(key, data, generation) {
+  if (generation !== _cacheGeneration) {
+    throw new Error('Phiên hoặc nội dung hướng dẫn đã thay đổi. Vui lòng tải lại.');
+  }
+  cacheSet(key, data);
+  return data;
 }
 
 async function fetchOk(endpoint, token) {
@@ -42,17 +68,18 @@ async function fetchOk(endpoint, token) {
 
 export const helpApi = {
   getCategories(token) {
+    prepareCache(token);
     const key = `cats:${token ? 'auth' : 'guest'}`;
     const hit = cacheGet(key);
     if (hit) return Promise.resolve(hit);
-    return dedup(key, async () => {
+    return dedup(key, async (generation) => {
       const data = await fetchOk('/help/categories', token);
-      cacheSet(key, data);
-      return data;
+      return cacheCurrent(key, data, generation);
     });
   },
 
   getArticles({ category, q } = {}, token) {
+    prepareCache(token);
     const params = new URLSearchParams();
     if (category) params.set('category', category);
     if (q) params.set('q', q);
@@ -60,21 +87,20 @@ export const helpApi = {
     const key = `arts:${qs}:${token ? 'auth' : 'guest'}`;
     const hit = cacheGet(key);
     if (hit) return Promise.resolve(hit);
-    return dedup(key, async () => {
+    return dedup(key, async (generation) => {
       const data = await fetchOk(`/help/articles${qs ? `?${qs}` : ''}`, token);
-      cacheSet(key, data);
-      return data;
+      return cacheCurrent(key, data, generation);
     });
   },
 
   getArticle(slug, token) {
+    prepareCache(token);
     const key = `art:${slug}:${token ? 'auth' : 'guest'}`;
     const hit = cacheGet(key);
     if (hit) return Promise.resolve(hit);
-    return dedup(key, async () => {
+    return dedup(key, async (generation) => {
       const data = await fetchOk(`/help/articles/${encodeURIComponent(slug)}`, token);
-      cacheSet(key, data);
-      return data;
+      return cacheCurrent(key, data, generation);
     });
   },
 
@@ -143,6 +169,7 @@ export const adminHelpApi = {
 };
 
 export function helpFileUrl(fileId, token) {
+  if (sessionMode) throw new Error('Video nội bộ chưa hỗ trợ trong chế độ phiên thử nghiệm.');
   const base = `${API_URL}/files/${fileId}/download`;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }

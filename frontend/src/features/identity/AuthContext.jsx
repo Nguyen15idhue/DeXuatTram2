@@ -4,8 +4,12 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from "react";
 import { authService, resetAuthExpiredFlag } from "../../services/api";
+import { createSessionCoordinator, STORAGE_KEY } from "./sessionCoordinator";
+import { registerSessionCoordinator } from "./sessionRequest";
+import { sessionMode } from "./sessionMode";
 
 const AuthContext = createContext(null);
 
@@ -21,7 +25,7 @@ export const useAuth = () => {
   return context;
 };
 
-export const AuthProvider = ({ children }) => {
+const LegacyAuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [loading, setLoading] = useState(true);
@@ -162,5 +166,284 @@ export const AuthProvider = ({ children }) => {
     </AuthContext.Provider>
   );
 };
+
+export const SessionAuthProvider = ({ children }) => {
+  const [coordinator] = useState(() => createSessionCoordinator({
+    storage: window.localStorage,
+    locks: navigator.locks,
+    fetch: window.fetch.bind(window),
+    newGeneration: () => crypto.randomUUID(),
+  }));
+  const [account, setAccount] = useState(null);
+  const user = account?.user || null;
+  const [token, setToken] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [sessionState, setSessionState] = useState(null);
+  const [sessionMessage, setSessionMessage] = useState("");
+  const [activityMessage, setActivityMessage] = useState("");
+  const activeGeneration = useRef(null);
+  const pendingLoad = useRef(null);
+  const mounted = useRef(false);
+
+  const loadSession = useCallback(async () => {
+    const expected = coordinator.getState();
+    if (expected?.status !== "active") throw new Error("Không có phiên để khôi phục.");
+    if (pendingLoad.current?.generation === expected.generation) return pendingLoad.current.promise;
+    const isCurrent = () => {
+      const current = coordinator.getState();
+      return current?.status === "active" && current.generation === expected.generation &&
+        current.sessionId === expected.sessionId;
+    };
+    const promise = (async () => {
+      const currentToken = await coordinator.refresh(expected);
+      if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+      let response;
+      try {
+        response = await fetch("/api/auth/me", {
+          headers: { Authorization: `Bearer ${currentToken}` },
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+      } catch {
+        if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+        throw new Error("Không kết nối được server để tải thông tin tài khoản.");
+      }
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error("Server trả thông tin tài khoản không hợp lệ.");
+      }
+      if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+      if (!response.ok || data?.success !== true || !data.data?.user) {
+        throw new Error(data?.message || "Không thể tải thông tin tài khoản.");
+      }
+      if (mounted.current) {
+        setToken(currentToken);
+        setAccount({ user: data.data.user, session: expected });
+        setSessionMessage("");
+      }
+      return data.data.user;
+    })();
+    pendingLoad.current = { generation: expected.generation, promise };
+    try {
+      return await promise;
+    } finally {
+      if (pendingLoad.current?.promise === promise) pendingLoad.current = null;
+    }
+  }, [coordinator]);
+
+  useEffect(() => {
+    mounted.current = true;
+    let active = true;
+    const unregisterCoordinator = registerSessionCoordinator(coordinator);
+    const matchesGeneration = (generation) => {
+      try {
+        return coordinator.getState()?.generation === generation;
+      } catch {
+        return false;
+      }
+    };
+    const sync = (state) => {
+      if (!active) return;
+      setSessionState(state);
+      if (state?.status !== "active") {
+        activeGeneration.current = null;
+        setActivityMessage("");
+        setAccount(null);
+        setToken(null);
+        setLoading(false);
+        if (state?.pendingLogout) setSessionMessage("Server chưa xác nhận đăng xuất. Hãy thử lại.");
+        else if (state?.status === "uncertain") setSessionMessage("Không xác định được trạng thái phiên. Hãy kiểm tra kết nối.");
+        else if (state?.reason === "PASSWORD_CHANGE_REQUIRED") setSessionMessage("Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.");
+        else if (state?.reason === "SESSION_INVALID") setSessionMessage("Phiên không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+        else setSessionMessage("");
+        return;
+      }
+      if (activeGeneration.current === state.generation) {
+        setToken((previous) => coordinator.getToken() || previous);
+        return;
+      }
+      activeGeneration.current = state.generation;
+      setActivityMessage("");
+      setAccount(null);
+      setToken(null);
+      setSessionMessage("");
+      setLoading(true);
+      loadSession().catch((error) => {
+        if (active && matchesGeneration(state.generation)) {
+          setSessionMessage(error.message || "Không thể khôi phục phiên.");
+        }
+      }).finally(() => {
+        if (active && matchesGeneration(state.generation)) setLoading(false);
+      });
+    };
+    const unsubscribe = coordinator.subscribe(sync);
+    const onStorage = (event) => {
+      if (event.key === STORAGE_KEY || event.key === null) {
+        try {
+          coordinator.storageChanged();
+        } catch (error) {
+          activeGeneration.current = null;
+          setSessionState(null);
+          setAccount(null);
+          setToken(null);
+          setLoading(false);
+          setSessionMessage(error.message || "Không thể đọc trạng thái phiên.");
+        }
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    const reconcile = () => {
+      if (document.visibilityState !== "visible") return;
+      onStorage({ key: STORAGE_KEY });
+    };
+    window.addEventListener("focus", reconcile);
+    document.addEventListener("visibilitychange", reconcile);
+    try {
+      sync(coordinator.getState());
+    } catch (error) {
+      setLoading(false);
+      setSessionMessage(error.message || "Không thể đọc trạng thái phiên.");
+    }
+    return () => {
+      active = false;
+      mounted.current = false;
+      activeGeneration.current = null;
+      unsubscribe();
+      unregisterCoordinator();
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", reconcile);
+      document.removeEventListener("visibilitychange", reconcile);
+    };
+  }, [coordinator, loadSession]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    let pending = false;
+    const onActivity = (event) => {
+      if (!event.isTrusted || event.repeat || document.visibilityState !== "visible" || pending) return;
+      const expected = account.session;
+      pending = true;
+      coordinator.activity(expected).then(() => {
+        if (active && coordinator.getState()?.generation === expected.generation) setActivityMessage("");
+      }).catch((error) => {
+        if (!active) return;
+        try {
+          if (error.code === "SESSION_CHANGED") {
+            coordinator.storageChanged();
+            return;
+          }
+          const current = coordinator.getState();
+          if (current?.status === "active" && current.generation === expected.generation &&
+              current.sessionId === expected.sessionId) {
+            setActivityMessage(error.message || "Không thể ghi nhận hoạt động.");
+          }
+        } catch (stateError) {
+          setAccount(null);
+          setToken(null);
+          setSessionMessage(stateError.message || "Không thể đọc trạng thái phiên.");
+        }
+      }).finally(() => { pending = false; });
+    };
+    const options = { capture: true, passive: true };
+    for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, onActivity, options);
+    return () => {
+      active = false;
+      for (const type of ["pointerdown", "keydown", "wheel"]) document.removeEventListener(type, onActivity, options);
+    };
+  }, [coordinator, user?.id, account?.session.generation, account?.session.sessionId]);
+
+  const authenticate = async (action) => {
+    setSessionMessage("");
+    const result = await action();
+    if (!result.success) return result;
+    const current = coordinator.getState();
+    if (current?.status !== "active" || current.sessionId !== result.data?.sessionId) {
+      return { success: false, message: "Phiên đã thay đổi ở tab khác." };
+    }
+    const generation = current.generation;
+    try {
+      await loadSession();
+      if (coordinator.getState()?.generation !== generation) {
+        return { success: false, message: "Phiên đã thay đổi ở tab khác." };
+      }
+      return { success: true };
+    } catch (error) {
+      if (coordinator.getState()?.generation === generation) {
+        setSessionMessage(error.message || "Không thể tải thông tin tài khoản.");
+      }
+      return { success: false, message: error.message || "Không thể tải thông tin tài khoản." };
+    }
+  };
+  const login = (identifier, password, remember = false) =>
+    authenticate(() => coordinator.login(identifier, password, remember));
+  const register = (fullName, email, phone, password) =>
+    authenticate(() => coordinator.register(fullName, email, phone, password));
+  const logout = async () => {
+    try {
+      const result = await coordinator.logout(account?.session || sessionState);
+      if (!result.success) setSessionMessage(result.message);
+      else setSessionMessage("");
+      return result;
+    } catch (error) {
+      if (error.code === "SESSION_CHANGED") {
+        coordinator.storageChanged();
+        return { success: false, message: error.message };
+      }
+      const message = error.message || "Không thể xác nhận đăng xuất.";
+      setSessionMessage(message);
+      return { success: false, message };
+    }
+  };
+  const retrySession = async () => {
+    setLoading(true);
+    try {
+      await loadSession();
+    } catch (error) {
+      setSessionMessage(error.message || "Không thể khôi phục phiên.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  const changeExpiredPassword = async (password) => {
+    const challengeId = coordinator.getState()?.challengeId;
+    const result = await coordinator.changeExpiredPassword(challengeId, password);
+    if (result.success) setSessionMessage("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+    return result;
+  };
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  return (
+    <AuthContext.Provider value={{
+      user, token, loading, login, register, logout, retrySession, changeExpiredPassword,
+      sessionState, sessionMessage, localSessionTest: true,
+      updateUser: (data) => setAccount((previous) => previous
+        ? { ...previous, user: { ...previous.user, ...data } } : previous),
+      isAdmin,
+      isSuperAdmin: user?.role === "SUPER_ADMIN",
+      isSales: user?.role === "SALES",
+      isMkt: user?.role === "MKT",
+      isUser: user?.role === "CTV" || user?.role === "NPP",
+      canAccessPanel: ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"].includes(user?.role),
+      isAuthenticated: !!user,
+    }}>
+      {sessionMessage && (
+        <div role="status" className="alert alert-warning">
+          <span>{sessionMessage}</span>
+          {(sessionState?.pendingLogout || (sessionState?.status === "uncertain" && sessionState.sessionId)) &&
+            <button type="button" className="btn btn-sm" onClick={logout}>Thử thu hồi phiên</button>}
+        </div>
+      )}
+      {activityMessage && <div role="alert" className="alert alert-warning">{activityMessage}</div>}
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const AuthProvider = ({ children }) =>
+  sessionMode
+    ? <SessionAuthProvider>{children}</SessionAuthProvider>
+    : <LegacyAuthProvider>{children}</LegacyAuthProvider>;
 
 export default AuthContext;

@@ -5,17 +5,7 @@ import { dynamicService, adminProposalService, stationService, adminUserService 
 import FileViewer from '../../../../components/dynamic/FileViewer';
 import ErrorMessage from '../../../../components/ErrorMessage';
 import { ArrowLeft, Download, Image, Film, Music, FileText, File, Table, Eye, ExternalLink } from 'lucide-react';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-const getFileUrl = (file) => {
-  if (file.url) return file.url;
-  if (file.id) {
-    const t = localStorage.getItem('token') || '';
-    return t ? `${API_URL}/files/${file.id}/download?token=${encodeURIComponent(t)}` : `${API_URL}/files/${file.id}/download`;
-  }
-  return null;
-};
+import { downloadFile, getFileUrl, openFileInNewTab } from '../../../../utils/filePreviewActions';
 
 const getFileIcon = (file) => {
   const mime = file.mime_type || file.type || '';
@@ -37,6 +27,7 @@ const AdminRecordFilesPage = () => {
   const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [record, setRecord] = useState(null);
   const [fileFields, setFileFields] = useState([]);
   const [allFiles, setAllFiles] = useState([]);
@@ -110,34 +101,31 @@ const AdminRecordFilesPage = () => {
     setSelected(newSel);
   };
 
-  const handleDownloadSelected = () => {
-    Object.entries(selected).forEach(([idx, sel]) => {
-      if (sel) {
-        const file = allFiles[parseInt(idx)];
-        const url = getFileUrl(file);
-        if (url) {
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = file.original_name || file.name || 'download';
-          a.click();
+  const handleDownloadSelected = async () => {
+    setActionError('');
+    let completed = 0;
+    try {
+      for (const [idx, sel] of Object.entries(selected)) {
+        if (sel) {
+          await downloadFile(allFiles[Number(idx)], token);
+          completed += 1;
         }
       }
-    });
-  };
-
-  const handleDownload = (file) => {
-    const url = getFileUrl(file);
-    if (url) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file.original_name || file.name || 'download';
-      a.click();
+    } catch (cause) {
+      setActionError(`Đã tải ${completed} file. ${cause.message || 'Không thể tải file tiếp theo'}`);
     }
   };
 
-  const handleOpenNewTab = (file) => {
-    const url = getFileUrl(file);
-    if (url) window.open(url, '_blank');
+  const handleDownload = async (file) => {
+    setActionError('');
+    try { await downloadFile(file, token); }
+    catch (cause) { setActionError(cause.message || 'Không thể tải file'); }
+  };
+
+  const handleOpenNewTab = async (file) => {
+    setActionError('');
+    try { await openFileInNewTab(file, token); }
+    catch (cause) { setActionError(cause.message || 'Không thể mở file'); }
   };
 
   if (error) {
@@ -201,6 +189,7 @@ const AdminRecordFilesPage = () => {
         </div>
       </div>
 
+      {actionError && <ErrorMessage message={actionError} />}
       <div className="mb-4">
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input

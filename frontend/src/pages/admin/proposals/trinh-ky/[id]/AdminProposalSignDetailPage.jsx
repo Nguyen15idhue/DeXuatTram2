@@ -26,6 +26,8 @@ import ProposalTableFieldValue from "../../../../../components/admin/ProposalTab
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { ProposalProposerCell } from "../../../../../components/admin/ProposalLinkCells";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
+import AuthenticatedImage from "../../../../../components/common/AuthenticatedImage";
+import AuthenticatedFileLink from "../../../../../components/common/AuthenticatedFileLink";
 import ConfirmDialog from "../../../../../components/ui/ConfirmDialog";
 import Toast from "../../../../../components/Toast";
 import {
@@ -650,8 +652,8 @@ const AdminProposalSignDetailPage = () => {
                       })
                     }
                   >
-                    <img
-                      src={`${API_URL}/files/${file.id}/image?token=${encodeURIComponent(token || "")}`}
+                    <AuthenticatedImage
+                      src={`${API_URL}/files/${file.id}/image`}
                       alt={name}
                       className="h-24 object-contain rounded"
                     />
@@ -722,14 +724,13 @@ const AdminProposalSignDetailPage = () => {
               ))}
             </select>
             {activeDocument?.source_file?.id && (
-              <a
+              <AuthenticatedFileLink
                 className="link link-primary text-sm"
-                href={`${API_URL}/files/${activeDocument.source_file.id}/download?token=${encodeURIComponent(token || "")}`}
-                target="_blank"
-                rel="noreferrer"
+                file={activeDocument.source_file}
+                download
               >
                 Tải bản gốc
-              </a>
+              </AuthenticatedFileLink>
             )}
             {documents.length > 1 && (
               <button

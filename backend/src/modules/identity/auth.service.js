@@ -46,11 +46,11 @@ exports.findByIdFull = async (id) => {
   return users.length > 0 ? users[0] : null;
 };
 
-exports.createUser = async (fullName, email, phone, password) => {
+exports.createUser = async (fullName, email, phone, password, connection = pool) => {
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(password, salt);
 
-  const [result] = await pool.query(
+  const [result] = await connection.query(
     'INSERT INTO users (full_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?)',
     [fullName, email, phone || '', hashedPassword, 'CTV', 'ACTIVE']
   );
@@ -67,6 +67,22 @@ exports.generateToken = (id, email, role, tokenVersion = 0, remember = false) =>
   return jwt.sign({ id, email, role, tokenVersion }, JWT_SECRET, { expiresIn });
 };
 
+exports.generateLegacyToken = async (id, email, role, tokenVersion = 0, remember = false) => {
+  const { isSessionEnabled } = require('./sessionConfig');
+  if (!isSessionEnabled()) return exports.generateToken(id, email, role, tokenVersion, remember);
+  const { getLegacyTransition } = require('./legacyTransition');
+  const transition = await getLegacyTransition();
+  if (!transition.cutoff || transition.expired) {
+    const error = new Error('Phiên cũ đã ngừng cấp. Vui lòng tải lại trang và đăng nhập bằng phiên mới');
+    error.code = 'LEGACY_AUTH_DISABLED';
+    throw error;
+  }
+  const token = exports.generateToken(id, email, role, tokenVersion, remember);
+  const claims = jwt.verify(token, JWT_SECRET);
+  const exp = Math.min(claims.exp, Math.floor(new Date(transition.cutoff).getTime() / 1000));
+  return jwt.sign({ id, email, role, tokenVersion, exp }, JWT_SECRET);
+};
+
 exports.updateProfile = async (id, fullName, phone, customData) => {
   const customDataJson = customData ? JSON.stringify(customData) : null;
   await pool.query(
@@ -75,11 +91,15 @@ exports.updateProfile = async (id, fullName, phone, customData) => {
   );
 };
 
-exports.updatePassword = async (id, fullName, phone, newPassword) => {
+exports.updatePassword = async (id, fullName, phone, newPassword, expectedPassword, expectedVersion, customData) => {
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(newPassword, salt);
-  await pool.query(
-    'UPDATE users SET full_name = ?, phone = ?, password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?',
-    [fullName, phone || '', hashedPassword, id]
+  const [result] = await pool.query(
+    `UPDATE users SET full_name = ?, phone = ?, password = ?, token_version = token_version + 1,
+     ${customData !== undefined ? 'custom_data = ?, ' : ''}updated_at = NOW()
+     WHERE id = ? AND status = 'ACTIVE' AND token_version = ? AND BINARY password = BINARY ?`,
+    [fullName, phone || '', hashedPassword, ...(customData !== undefined ? [JSON.stringify(customData)] : []),
+      id, expectedVersion, expectedPassword]
   );
+  return result.affectedRows === 1;
 };

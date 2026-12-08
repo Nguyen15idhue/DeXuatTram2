@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../features/identity/AuthContext';
-import { reportService } from '../../services/api';
+import { downloadAuthenticatedFile, reportService } from '../../services/api';
 import Loading from '../Loading';
 import ErrorMessage from '../ErrorMessage';
 import EmptyState from '../EmptyState';
@@ -72,6 +72,20 @@ const LeadReportTab = ({ leadId, onClose }) => {
   const [sections, setSections] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const exportCsv = async () => {
+    setExportError('');
+    setExporting(true);
+    try {
+      await downloadAuthenticatedFile(`/admin/reports/export/lead/${leadId}`, token, `lead-${leadId}.csv`, ['text/csv']);
+    } catch (cause) {
+      setExportError(cause?.message || 'Không thể xuất báo cáo CSV');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -188,7 +202,8 @@ const LeadReportTab = ({ leadId, onClose }) => {
             <button
               type="button"
               className="btn btn-outline btn-sm gap-1"
-              onClick={() => window.open(`/api/admin/reports/export/lead/${leadId}?token=${encodeURIComponent(token)}`, '_blank')}
+              onClick={exportCsv}
+              disabled={exporting}
               title="Xuất CSV báo cáo 360"
             >
               <Download size={14} /> CSV
@@ -197,6 +212,7 @@ const LeadReportTab = ({ leadId, onClose }) => {
           </div>
         </div>
 
+        {exportError && <ErrorMessage message={exportError} />}
         {loading && <Loading message="Đang tải báo cáo..." />}
         {!loading && error && <ErrorMessage message={error} />}
         {!loading && !error && !data && <EmptyState title="Không có dữ liệu" />}

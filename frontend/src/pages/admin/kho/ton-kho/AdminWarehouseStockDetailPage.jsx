@@ -13,6 +13,7 @@ import {
 } from "../../../../components/ui";
 import useDebouncedValue from "../../../../hooks/useDebouncedValue";
 import WarehouseFilterBar from "../../../../components/admin/WarehouseFilterBar";
+import AuthenticatedImage from "../../../../components/common/AuthenticatedImage";
 import { comparePolesByPower, loadStockSuppliers } from "../../../../utils/warehouse";
 
 const AdminWarehouseStockDetailPage = () => {
@@ -160,8 +161,8 @@ const AdminWarehouseStockDetailPage = () => {
       render: (value, row) => (
         <div className="flex items-center gap-2">
           {row.supplier_logo && (
-            <img
-              src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${row.supplier_logo}/image?token=${token}`}
+            <AuthenticatedImage
+              src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${row.supplier_logo}/image`}
               alt={value}
               className="h-6 w-6 object-contain rounded"
             />

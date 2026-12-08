@@ -1,5 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useAuth } from '../../features/identity/AuthContext';
+import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
+import { loadPdfDocument } from '../../utils/pdfSessionLoader';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 const PdfPageItem = ({ pdf, pageNumber, pageElsRef, activePage, showPageLabel, renderPageOverlay, onError, onRendered }) => {
@@ -98,26 +100,35 @@ const ProposalDocumentPages = forwardRef(({
     if (!file?.id && !file?.previewUrl) { setLoading(false); setError('Chưa có file BCĐX'); return undefined; }
     let cancelled = false;
     let loadingTask;
+    let rangeError;
+    const controller = new AbortController();
     setLoading(true);
     (async () => {
       try {
         const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
         pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
         if (cancelled) return;
-        loadingTask = pdfjs.getDocument({
-          url: file.previewUrl || `${import.meta.env.VITE_API_URL || '/api'}/files/${file.id}/preview`,
-          httpHeaders: !file.previewUrl && token ? { Authorization: `Bearer ${token}` } : {},
+        const rawUrl = file.previewUrl || `${import.meta.env.VITE_API_URL || '/api'}/files/${file.id}/preview`;
+        const resolved = resolveFileUrl(rawUrl);
+        if (resolved.error) throw new Error(resolved.error);
+        const url = resolved.url;
+        loadingTask = await loadPdfDocument(pdfjs, url, token, controller.signal, (error) => {
+          rangeError = error;
+          setError(error.message || 'Không tải được tài liệu');
+          loadingTask?.destroy().catch((releaseError) => console.error('[ProposalDocumentPages] Failed to release PDF:', releaseError));
         });
+        if (cancelled) { loadingTask.destroy(); return; }
         const document = await loadingTask.promise;
         if (!cancelled) setPdf(document);
       } catch (error) {
-        if (!cancelled) setError(error.message || 'Không tải được tài liệu');
+        if (!cancelled) setError(rangeError?.message || error.message || 'Không tải được tài liệu');
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
+      controller.abort();
       if (loadingTask) {
         const release = () => loadingTask.destroy();
         loadingTask.promise.then(release, release).catch(error => {

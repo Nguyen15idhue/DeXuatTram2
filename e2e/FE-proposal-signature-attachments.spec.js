@@ -15,6 +15,7 @@ async function setup(page, { legacy = false, missing = false, zipError = false, 
   pdf.addPage();
   const pdfBytes = Buffer.from(await pdf.save());
   const requests = [];
+  const fileRequests = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('token', 'signature-fixture'));
@@ -22,6 +23,9 @@ async function setup(page, { legacy = false, missing = false, zipError = false, 
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     requests.push(pathname);
+    if (/\/api\/files\/\d+\/(?:download|preview|image)$/.test(pathname)) {
+      fileRequests.push({ url: request.url(), authorization: request.headers().authorization });
+    }
     if (pathname.endsWith('/signed-document')) {
       requests.push(new URL(request.url()).search);
       if (printError) return route.fulfill({ status: 403, json: { success: false, message: 'Không có quyền in BCĐX' } });
@@ -58,17 +62,17 @@ async function setup(page, { legacy = false, missing = false, zipError = false, 
     };
     await route.fulfill({ json: { success: true, data } });
   });
-  return { requests, errors };
+  return { requests, fileRequests, errors };
 }
 
 test('proposal detail previews all chairman files using actual metadata', async ({ page }) => {
-  const { requests, errors } = await setup(page);
+  const { requests, fileRequests, errors } = await setup(page);
   await page.goto('/admin/proposals/chi-tiet/501');
   await page.getByRole('button', { name: 'signed.png' }).click();
   await expect(page.getByRole('button', { name: 'Phóng to ảnh' })).toBeVisible();
   await page.locator('.legacy-modal').getByRole('button', { name: '✕', exact: true }).click();
   await page.getByRole('button', { name: 'signed.pdf' }).click();
-  await expect(page.locator('iframe[title="signed.pdf"]')).toHaveAttribute('src', /\/files\/102\/preview/);
+  await expect(page.locator('iframe[title="signed.pdf"]')).toHaveAttribute('src', /^blob:/);
   await page.locator('.legacy-modal').getByRole('button', { name: '✕', exact: true }).click();
   await page.getByRole('button', { name: 'signed.docx' }).click();
   await expect(page.getByLabel('Trình xem PDF')).toBeVisible();
@@ -76,6 +80,11 @@ test('proposal detail previews all chairman files using actual metadata', async 
   await expect.poll(() => requests.includes('/api/files/103/preview')).toBe(true);
   await page.locator('.legacy-modal').getByRole('button', { name: '✕', exact: true }).click();
   expect(errors).toEqual([]);
+  expect(fileRequests.length).toBeGreaterThanOrEqual(3);
+  for (const request of fileRequests) {
+    expect(request.authorization).toBe('Bearer signature-fixture');
+    expect(new URL(request.url).searchParams.has('token')).toBe(false);
+  }
 });
 
 test('printing targets the selected NQ/LK document without downloading a file', async ({ page }) => {

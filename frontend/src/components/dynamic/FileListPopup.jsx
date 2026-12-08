@@ -2,17 +2,8 @@ import { useState, useCallback } from 'react';
 import { useAuth } from '../../features/identity/AuthContext';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
-import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
 import FileViewer from './FileViewer';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-const getViewUrl = (file) => {
-  if (file.url) return file.url;
-  if (file.id) return `${API_URL}/files/${file.id}/download`;
-  return null;
-};
+import { downloadFile, fetchFileResponse, openFileInNewTab } from '../../utils/filePreviewActions';
 
 const getFileIcon = (file) => {
   const mime = (file.mime_type || '').toLowerCase();
@@ -48,27 +39,6 @@ const FileListPopup = ({ files = [], onClose, title = 'Danh sách file', entity,
 
   const selectedCount = Object.values(selected).filter(Boolean).length;
 
-  const fetchFileBlob = useCallback(async (file) => {
-    const viewUrl = getViewUrl(file);
-    if (!viewUrl) throw new Error('No URL');
-    const response = await fetch(viewUrl, {
-      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-    });
-    if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-    return response.blob();
-  }, [token]);
-
-  const getOriginalFileName = useCallback((file, response) => {
-    const cd = response.headers.get('content-disposition');
-    if (cd) {
-      const utf8Match = cd.match(/filename\*=UTF-8''([^\s;]+)/i);
-      if (utf8Match) return decodeURIComponent(utf8Match[1]);
-      const stdMatch = cd.match(/filename="?([^";\s]+)"?/i);
-      if (stdMatch) return decodeURIComponent(stdMatch[1]);
-    }
-    return file.original_name || file.name || 'download';
-  }, []);
-
   const handleDownloadSelected = useCallback(async () => {
     const filesToDownload = list.filter((_, i) => selected[i]);
     if (filesToDownload.length === 0) return;
@@ -77,27 +47,30 @@ const FileListPopup = ({ files = [], onClose, title = 'Danh sách file', entity,
     setActionError('');
     try {
       if (filesToDownload.length === 1) {
-        const file = filesToDownload[0];
-        const viewUrl = getViewUrl(file);
-        if (!viewUrl) return;
-        const response = await fetch(viewUrl, {
-          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-        });
-        if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-        const blob = await response.blob();
-        const fileName = getOriginalFileName(file, response);
-        saveAs(blob, fileName);
+        await downloadFile(filesToDownload[0], token);
       } else {
-        const zip = new JSZip();
-        const folder = zip.folder('files');
-        await Promise.all(filesToDownload.map(async (file) => {
+        const blobs = await Promise.all(filesToDownload.map(async (file, index) => {
           try {
-            const blob = await fetchFileBlob(file);
-            folder.file(file.original_name || file.name || `file_${Date.now()}`, blob);
-          } catch (err) {
-            console.error('Fetch file error:', err);
+            const response = await fetchFileResponse(file, token);
+            return await response.blob();
+          } catch (error) {
+            throw new Error(`Không thể tải tệp ${index + 1}: ${error.message}`);
           }
         }));
+        const zip = new JSZip();
+        const folder = zip.folder('files');
+        const names = new Set();
+        filesToDownload.forEach((file, index) => {
+          const base = String(file.original_name || file.name || `file_${index + 1}`).replace(/[\\/]/g, '_');
+          const dot = base.lastIndexOf('.');
+          const stem = dot > 0 ? base.slice(0, dot) : base;
+          const ext = dot > 0 ? base.slice(dot) : '';
+          let name = base;
+          let suffix = 2;
+          while (names.has(name.toLowerCase())) name = `${stem}_${suffix++}${ext}`;
+          names.add(name.toLowerCase());
+          folder.file(name, blobs[index]);
+        });
         const content = await zip.generateAsync({ type: 'blob' });
         saveAs(content, `tonghop_${Date.now()}.zip`);
       }
@@ -107,7 +80,7 @@ const FileListPopup = ({ files = [], onClose, title = 'Danh sách file', entity,
     } finally {
       setDownloading(false);
     }
-  }, [list, selected, fetchFileBlob, token, getOriginalFileName]);
+  }, [list, selected, token]);
 
   const handleViewFile = useCallback((file) => {
     setViewingFile(file);
@@ -116,65 +89,7 @@ const FileListPopup = ({ files = [], onClose, title = 'Danh sách file', entity,
   const handleOpenNewTab = useCallback(async (file) => {
     setActionError('');
     try {
-      const viewUrl = getViewUrl(file);
-      if (!viewUrl) return;
-      const mime = (file.mime_type || '').toLowerCase();
-      const name = (file.original_name || file.name || '').toLowerCase();
-      const ext = name.split('.').pop();
-
-      const isWord = mime.includes('word') || mime.includes('officedocument.wordprocessingml') || ext === 'doc' || ext === 'docx';
-      const isExcel = mime.includes('sheet') || mime.includes('officedocument.spreadsheetml') || mime.includes('excel') || ext === 'xls' || ext === 'xlsx' || ext === 'csv';
-
-      const response = await fetch(viewUrl, {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-      });
-      if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-
-      const wrapHtml = (title, bodyContent, styles) => `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${title}</title>
-<style>body{font-family:Arial,sans-serif;max-width:960px;margin:40px auto;padding:0 20px;color:#333}
-table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 10px;text-align:left;white-space:nowrap}
-.sheet-tab{font-weight:600;color:#fff;margin:16px 0 6px;padding:4px 10px;background:#4a6cf7;border-radius:4px;display:inline-block}
-img{max-width:100%}pre{white-space:pre-wrap;word-break:break-word;background:#1e1e1e;color:#d4d4d4;padding:16px;border-radius:8px;font-size:13px;line-height:1.5}
-${styles || ''}</style></head><body>${bodyContent}</body></html>`;
-
-      if (isWord) {
-        const buf = await response.arrayBuffer();
-        const result = await mammoth.convertToHtml({ arrayBuffer: buf });
-        const html = wrapHtml(file.original_name || 'Document', result.value);
-        const blob = new Blob([html], { type: 'text/html; charset=utf-8' });
-        const objectUrl = URL.createObjectURL(blob);
-        window.open(objectUrl, '_blank');
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-      } else if (isExcel) {
-        const buf = await response.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        let body = '';
-        wb.SheetNames.forEach(sheetName => {
-          const data = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1 });
-          body += `<div class="sheet-tab">${sheetName}</div>`;
-          body += '<table class="table">';
-          data.forEach((row, ri) => {
-            const tag = ri === 0 ? 'th' : 'td';
-            body += '<tr>';
-            row.forEach(cell => {
-              body += `<${tag}>${cell != null ? String(cell) : ''}</${tag}>`;
-            });
-            body += '</tr>';
-          });
-          body += '</table>';
-        });
-        const html = wrapHtml(file.original_name || 'Spreadsheet', body);
-        const blob = new Blob([html], { type: 'text/html; charset=utf-8' });
-        const objectUrl = URL.createObjectURL(blob);
-        window.open(objectUrl, '_blank');
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-      } else {
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        window.open(objectUrl, '_blank');
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-      }
+      await openFileInNewTab(file, token);
     } catch (err) {
       console.error('Open new tab error:', err);
       setActionError(err?.message || 'Không thể mở file trong trang mới');

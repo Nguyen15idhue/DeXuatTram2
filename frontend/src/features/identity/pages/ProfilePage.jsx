@@ -1,13 +1,16 @@
 import { useState, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { profileService, api } from '../../../services/api';
 import DynamicForm from '../../../components/dynamic/DynamicForm';
 import Toast from '../../../components/Toast';
 import ErrorMessage from '../../../components/ErrorMessage';
+import AuthenticatedImage from '../../../components/common/AuthenticatedImage';
 import { User, Mail, Phone, Shield, CheckCircle, Camera, Lock, Pencil, X } from 'lucide-react';
 
 const ProfilePage = () => {
-  const { user, updateUser, token } = useAuth();
+  const { user, updateUser, token, logout } = useAuth();
+  const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -24,8 +27,7 @@ const ProfilePage = () => {
 
   const getAvatarUrl = () => {
     if (!user?.avatar) return null;
-    const t = localStorage.getItem('token') || '';
-    const qs = t ? `?token=${encodeURIComponent(t)}&v=${avatarVersion}` : `?v=${avatarVersion}`;
+    const qs = `?v=${avatarVersion}`;
     const avatar = user.avatar;
     if (typeof avatar === 'object' && avatar.id) {
       return `/api/files/${avatar.id}/image${qs}`;
@@ -114,6 +116,10 @@ const ProfilePage = () => {
       setError('Mật khẩu mới phải có ít nhất 6 ký tự');
       return;
     }
+    if (passwordForm.new_password === passwordForm.current_password) {
+      setError('Mật khẩu mới phải khác mật khẩu hiện tại');
+      return;
+    }
     if (passwordForm.new_password !== passwordForm.confirm_password) {
       setError('Mật khẩu xác nhận không khớp');
       return;
@@ -124,9 +130,11 @@ const ProfilePage = () => {
         new_password: passwordForm.new_password
       }, token);
       if (res.success) {
-        setToast({ message: 'Đổi mật khẩu thành công', type: 'success' });
-        setShowPassword(false);
-        setPasswordForm({ current_password: '', new_password: '', confirm_password: '' });
+        const result = await logout();
+        const message = result?.success === false
+          ? `Đổi mật khẩu thành công. ${result.message}`
+          : 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.';
+        navigate('/login', { replace: true, state: { message } });
       } else {
         setError(res.message || 'Đổi mật khẩu thất bại');
       }
@@ -159,7 +167,7 @@ const ProfilePage = () => {
                 title="Click để thay đổi ảnh"
               >
                 {avatarUrl ? (
-                  <img src={avatarUrl} alt={user?.full_name} className="w-24 h-24 rounded-full object-cover" />
+                  <AuthenticatedImage src={avatarUrl} alt={user?.full_name} className="w-24 h-24 rounded-full object-cover" />
                 ) : (
                   <span className="text-3xl font-bold text-primary">{getInitials(user?.full_name)}</span>
                 )}

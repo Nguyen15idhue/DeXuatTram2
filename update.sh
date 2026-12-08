@@ -3,6 +3,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 COMPOSE_FILE="docker-compose.simple.yml"
+SESSION_ENABLED="$(docker compose -f "$COMPOSE_FILE" config --environment | sed -n 's/^AUTH_SESSION_ENABLED=//p' | tr -d '\r')"
+SESSION_ENABLED="${SESSION_ENABLED:-false}"
+case "$SESSION_ENABLED" in
+  true|false) ;;
+  *) echo "[update] AUTH_SESSION_ENABLED chi nhan true hoac false." >&2; exit 1 ;;
+esac
 
 if [ -f scripts/migrate.sh ]; then
   echo "[update] Chay migration DB..."
@@ -27,7 +33,7 @@ BE_IMAGE="${BE_IMAGE:-dexuattram2-backend}"
 
 build_images() {
   echo "[update] > frontend -> $FE_IMAGE"
-  DOCKER_BUILDKIT=1 docker build --provenance=false -f frontend/Dockerfile.prod -t "$FE_IMAGE" frontend
+  DOCKER_BUILDKIT=1 docker build --provenance=false --build-arg "VITE_AUTH_SESSION_ENABLED=$SESSION_ENABLED" -f frontend/Dockerfile.prod -t "$FE_IMAGE" frontend
   echo "[update] > backend -> $BE_IMAGE"
   DOCKER_BUILDKIT=1 docker build --provenance=false -f backend/Dockerfile.prod -t "$BE_IMAGE" backend
 }

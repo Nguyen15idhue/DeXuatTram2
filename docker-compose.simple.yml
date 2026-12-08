@@ -3,6 +3,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
+      args:
+        VITE_AUTH_SESSION_ENABLED: ${AUTH_SESSION_ENABLED:-false}
     container_name: station-frontend
     environment:
       - VITE_API_URL=/api

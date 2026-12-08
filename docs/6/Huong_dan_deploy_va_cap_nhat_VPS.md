@@ -52,7 +52,7 @@ git pull && ./update.sh
 
 ### 1.1 Redis và email chuẩn bị cho bảo mật
 
-Đây chỉ là hạ tầng chuẩn bị: **chưa có refresh token, blacklist, OTP hay CAPTCHA đăng nhập**. Redis hoặc SMTP không hoạt động không làm đổi luồng đăng nhập hiện tại. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên trong tương lai.
+Redis/SMTP chỉ là hạ tầng chuẩn bị, chưa có OTP hay CAPTCHA đăng nhập. Access/refresh token dùng MySQL khi bật cấu hình phiên ở mục 1.2, không phụ thuộc Redis hoặc SMTP. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên.
 
 1. Tạo mật khẩu Redis riêng cho từng môi trường bằng `node -p "require('crypto').randomBytes(32).toString('hex')"` hoặc `openssl rand -hex 32`. Ghi 64 ký tự hex vào `REDIS_PASSWORD` trong `.env` gốc, không chia sẻ hoặc commit. Giữ `REDIS_ENABLED=false` nếu chưa muốn kết nối.
 2. Với Gmail, bật xác minh hai bước và tạo [mật khẩu ứng dụng](https://support.google.com/accounts/answer/185833?hl=vi). Tính năng có thể không khả dụng tùy chính sách tài khoản. Trong `.env` gốc đặt `MAIL_ENABLED=true`, `SMTP_USER` và `MAIL_FROM` là địa chỉ Gmail, `SMTP_PASSWORD` là mật khẩu ứng dụng; giữ `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`. Cổng 587 dùng `SMTP_SECURE=false` và bắt buộc STARTTLS. Không dùng mật khẩu đăng nhập Gmail thông thường. Cần outbound TCP 465 hoặc 587; Google có thể giới hạn hoặc chặn gửi, và có thể thu hồi mật khẩu ứng dụng khi đổi mật khẩu tài khoản.
@@ -80,6 +80,42 @@ git pull && ./update.sh
 Nếu chạy Node trực tiếp, dùng `REDIS_HOST`/`REDIS_PORT` của Redis có thể truy cập từ máy đó; Redis Compose ở trên không publish cổng host. Các script kiểm tra trong container dùng cấu hình môi trường của backend. Không ghi secret, nội dung thư hoặc địa chỉ nhận vào log ứng dụng.
 
 ---
+
+### 1.2 Phiên access token / refresh token
+
+Giữ chế độ cũ mặc định khi `AUTH_SESSION_ENABLED=false`. Không dùng `AUTH_SESSION_LOCAL_TEST` hoặc `VITE_LOCAL_SESSION_TEST` cho Docker/database thông thường. Cấu hình phiên đã hỗ trợ build production, nhưng phải nghiệm thu staging trước khi bật trên VPS.
+
+**Docker local với DB hiện tại:**
+
+1. Sao lưu database; xác minh migrations `268`, `269`, `270` đã chạy và có trong `schema_migrations`. Không dùng `mark-all` thay cho áp dụng SQL.
+2. Chạy `node backend\scripts\configure-session-local.js --apply --origin=http://localhost:5173` từ thư mục gốc. Script chỉ cấu hình origin loopback, giữ DB và `JWT_SECRET`, tạo `ACCESS_TOKEN_SECRET` nếu trống, không in khóa.
+3. `docker compose -f docker-compose.simple.yml up -d --build --no-deps backend frontend`.
+4. Truy cập đúng `http://localhost:5173` (hoặc origin đã chọn); đăng nhập bằng tài khoản hiện có. Không dùng `127.0.0.1` thay cho `localhost` nếu cấu hình Origin là `localhost`. Không còn yêu cầu tên DB `auth_session_test_*`.
+
+**Staging/VPS HTTPS**, đặt trong môi trường backend:
+
+```env
+AUTH_SESSION_ENABLED=true
+AUTH_SESSION_ORIGIN=https://yourdomain.com
+AUTH_SESSION_ALLOW_HTTP_LOCAL=false
+AUTH_SESSION_LOCAL_TEST=false
+VITE_LOCAL_SESSION_TEST=false
+VITE_LOCAL_SESSION_MANUAL=false
+```
+
+Đặt `ACCESS_TOKEN_SECRET` riêng gồm 64 ký tự hex ngẫu nhiên, khác `JWT_SECRET`; không thay `JWT_SECRET` nếu cần chuyển tiếp JWT cũ. Không commit hoặc in khóa. Frontend và `/api` phải cùng origin. Compose simple truyền `AUTH_SESSION_ENABLED` thành build arg `VITE_AUTH_SESSION_ENABLED`; cần **rebuild frontend**, không chỉ restart. Nếu chạy Vite ngoài Docker, đặt `VITE_AUTH_SESSION_ENABLED=true` và `VITE_API_URL=/api` trong môi trường build.
+
+`update.sh` cũng lấy cờ này từ cấu hình môi trường đã resolve của Compose và truyền vào lượt build trực tiếp. Nếu tự chạy `docker build` frontend, phải thêm `--build-arg VITE_AUTH_SESSION_ENABLED=true` khi backend bật phiên; thiếu tham số sẽ build giao diện đăng nhập cũ. Kiểm tra Network sau đăng nhập: phiên mới gọi `/api/auth/session/login`, cookie `tmt_refresh` là HttpOnly, access token chỉ nằm trong bộ nhớ (không có trong Local Storage). Script cấu hình local đặt `VITE_API_URL=/api`.
+
+Backend kiểm tra schema phiên trước khi mở cổng. Lần khởi động đầu khi bật phiên đặt hai mốc bền vững: chính sách mật khẩu và kết thúc JWT cũ sau 30 ngày theo đồng hồ MySQL. Restart/bật lại không gia hạn các mốc. Login cũ còn dùng trong giai đoạn chuyển tiếp nhưng token mới cấp bị chặn ngày hết hạn ở mốc này; đăng ký dùng endpoint phiên mới. JWT cũ, gồm URL tệp cũ, bị từ chối sau mốc; bản frontend mới yêu cầu đăng nhập lại, không tự chuyển JWT trong storage sang phiên mới. Mật khẩu đã có `password_changed_at` tính 90 ngày từ mốc đó; thiếu ngày đổi tính từ ngày bật chính sách.
+
+Cookie refresh dùng HttpOnly, SameSite Strict và Secure trên HTTPS; kiểm tra Origin chính xác và `X-TMT-Session: 1`. HTTP chỉ được phép khi bật `AUTH_SESSION_ALLOW_HTTP_LOCAL=true` và origin frontend là loopback, kể cả image Docker chạy `NODE_ENV=production`; không mở HTTP cho tên miền/IP LAN. Backend trong Docker bind mạng container bình thường và giữ các worker nghiệp vụ. Web Locks cần trình duyệt cập nhật. Video hướng dẫn nội bộ vẫn tạm ngừng trong phiên mới.
+
+Trước VPS: backup DB/upload/cấu hình, thử migration và phục hồi backup trên staging; kiểm tra login, đăng ký, hết hạn mật khẩu, khóa/đổi mật khẩu, refresh đồng thời, nhiều tab, tải/upload/PDF/Excel và scope theo vai trò. HTTPS proxy phải giữ Origin, Cookie, Set-Cookie và không cache `/api/auth/session/*`. Rate limit hiện theo tiến trình; cần đánh giá ngân sách IP/NAT và số replica. Chưa nghiệm thu toàn bộ nghiệp vụ chỉ bằng kiểm thử đăng nhập.
+
+Rollback phải được diễn tập: giữ image và secret cũ, không xóa bảng/cột phiên hoặc đặt lại mốc. Tắt phiên sẽ quay lại đường xác thực legacy và không còn thực thi chính sách/cutoff của phiên mới; không coi đây là rollback an toàn sau ngày cutoff hoặc khi cần thu hồi JWT cũ. Khi đó ưu tiên sửa tiến tới hoặc tạm bảo trì. Không tự phục hồi bản DB cũ đè dữ liệu nghiệp vụ phát sinh sau triển khai.
+
+Kiểm thử cấu hình: `node --test backend\tests\sessionConfig.test.js frontend\vite.session.test.js`. MySQL cô lập: `npm --prefix backend run test:auth:integration`. Browser bản build Docker: `npx playwright test FE-session-deployment --project=chromium --workers=1`, chỉ chạy loopback, cần `E2E_BASE_URL`, `SESSION_TEST_EMAIL`, `SESSION_TEST_PASSWORD` của tài khoản fixture riêng, không dùng tài khoản thật trong test.
 
 ## 2. Yêu cầu VPS
 

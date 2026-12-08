@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import ErrorMessage from '../../../components/ErrorMessage';
 import { LogIn } from 'lucide-react';
@@ -10,8 +10,11 @@ const LoginPage = () => {
   const [remember, setRemember] = useState(() => localStorage.getItem('remember_login') === '1');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const { login, logout, sessionState, sessionMessage, retrySession, changeExpiredPassword } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,9 +24,11 @@ const LoginPage = () => {
     try {
       const result = await login(identifier, password, remember);
       if (result.success) {
-        navigate('/map');
+        const returnTo = location.state?.returnTo;
+        navigate(typeof returnTo === 'string' && /^\/xem-tep\/[1-9]\d*$/.test(returnTo) ? returnTo : '/map');
       } else {
-        setError(result.message);
+        if (result.code === 'PASSWORD_CHANGE_REQUIRED') setPassword('');
+        else setError(result.message);
       }
     } catch (cause) {
       setError(cause instanceof TypeError ? 'Không kết nối được server. Vui lòng thử lại sau.' : cause.message || 'Đăng nhập thất bại.');
@@ -32,15 +37,68 @@ const LoginPage = () => {
     }
   };
 
+  const handlePasswordChange = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (newPassword.length < 6) return setError('Mật khẩu mới phải có ít nhất 6 ký tự');
+    if (newPassword !== confirmPassword) return setError('Mật khẩu xác nhận không khớp');
+    setLoading(true);
+    try {
+      const result = await changeExpiredPassword(newPassword);
+      if (result.success) {
+        setNewPassword('');
+        setConfirmPassword('');
+        setPassword('');
+      } else setError(result.message || 'Đổi mật khẩu thất bại.');
+    } catch (cause) {
+      setError(cause.message || 'Đổi mật khẩu thất bại.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const retryLogout = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await logout();
+      if (!result.success) setError(result.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const challenge = sessionState?.status === 'challenge';
+  const needsLogout = !!sessionState?.pendingLogout ||
+    (sessionState?.status === 'uncertain' && !!sessionState.sessionId);
+
   return (
     <div className="card bg-base-100 shadow-xl w-full max-w-md">
       <div className="card-body p-6 sm:p-8">
         <h2 className="card-title text-2xl font-bold justify-center mb-2">
-          Đăng nhập
+          {challenge ? 'Đổi mật khẩu hết hạn' : 'Đăng nhập'}
         </h2>
 
         {error && <ErrorMessage message={error} />}
+        {location.state?.message && <div role="status" className="alert alert-success mb-3">{location.state.message}</div>}
 
+        {challenge ? (
+          <form onSubmit={handlePasswordChange}>
+            <p className="mb-3">Mật khẩu đã hết hạn. Vui lòng đặt mật khẩu mới rồi đăng nhập lại.</p>
+            <label className="form-control mb-3">
+              <span className="label-text mb-1">Mật khẩu mới</span>
+              <input type="password" className="input input-bordered w-full" value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
+            </label>
+            <label className="form-control mb-4">
+              <span className="label-text mb-1">Xác nhận mật khẩu mới</span>
+              <input type="password" className="input input-bordered w-full" value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required />
+            </label>
+            <button type="submit" className="btn btn-primary w-full" disabled={loading}>
+              {loading ? 'Đang đổi mật khẩu...' : 'Đổi mật khẩu'}
+            </button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit}>
           <div className="form-control mb-3">
             <label className="label py-1">
@@ -89,13 +147,21 @@ const LoginPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading}
+              disabled={loading || needsLogout || sessionState?.status === 'active'}
             >
               <LogIn size={18} />
               {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
             </button>
           </div>
         </form>
+        )}
+        {needsLogout && <button type="button" className="btn btn-outline mt-3" disabled={loading} onClick={retryLogout}>Thử xác nhận đăng xuất</button>}
+        {sessionState?.status === 'active' && sessionMessage && (
+          <div className="flex gap-2 mt-3">
+            <button type="button" className="btn btn-outline" onClick={retrySession}>Thử tải lại phiên</button>
+            <button type="button" className="btn btn-outline" disabled={loading} onClick={retryLogout}>Đăng xuất</button>
+          </div>
+        )}
 
         {/* <div className="divider my-2">HOẶC</div>
 

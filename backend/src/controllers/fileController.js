@@ -75,6 +75,7 @@ const canAccessFile = async (file, req) => {
     if (!recoveryReferences.some(row => ['ACTIVE','CONFIRMED'].includes(row.status) && Number(row.preview_file_id) === Number(file.id))) return false;
   }
   if (requesterId && ['ADMIN', 'SUPER_ADMIN'].includes(requesterRole)) return true;
+  if (await require('../services/helpImageService').canReadHelpImage(file, requesterRole)) return true;
   if (requesterId) {
     const [recoveries] = await pool.query(
       `SELECT r.proposal_id,r.document_id,d.signing_file_id,p.user_id FROM proposal_document_recoveries r

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Download, Play, RefreshCw, RotateCcw, Square } from 'lucide-react';
 import { useAuth } from '../../features/identity/AuthContext';
-import { crmFullSyncService } from '../../services/api';
+import { crmFullSyncService, downloadAuthenticatedFile } from '../../services/api';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import Toast from '../ui/Toast';
 
@@ -126,8 +126,17 @@ const CrmFullSyncPanel = () => {
     }
   };
 
-  const handleExport = (id) => {
-    window.open(`/api/admin/crm/full-sync/${id}/export?token=${encodeURIComponent(token)}`, '_blank');
+  const handleExport = async (id) => {
+    setBusyId(id);
+    try {
+      await downloadAuthenticatedFile(`/admin/crm/full-sync/${id}/export`, token, `crm-sync-${id}.xlsx`, [
+        'spreadsheetml', 'ms-excel', 'octet-stream',
+      ]);
+    } catch (error) {
+      setToast({ message: error?.message || 'Không thể xuất dữ liệu đồng bộ', type: 'error' });
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const maxLeads = status?.maxLeadsPerRun || 10000;
@@ -311,6 +320,7 @@ const CrmFullSyncPanel = () => {
                           type="button"
                           className="btn btn-xs btn-ghost gap-1"
                           onClick={() => handleExport(run.id)}
+                          disabled={busyId === run.id}
                           title="Xuất Excel tổng kết và danh sách bỏ qua/lỗi"
                         >
                           <Download size={11} /> Excel

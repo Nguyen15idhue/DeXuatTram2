@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, API_URL, chargingStationService } from '../../services/api';
 import { Badge, Button, ConfirmDialog, Dialog, Input, Loading, Select } from '../ui';
+import AuthenticatedImage from '../common/AuthenticatedImage';
+import AuthenticatedFileLink from '../common/AuthenticatedFileLink';
 import {
   CS_CONTRACT_LABELS,
   CS_CONTRACT_VARIANT,
@@ -295,15 +297,13 @@ const ChargingStationDetailModal = ({ id, token, canEdit, onClose, onChanged, on
                 </div>
                 {(record.contract_files?.length ? record.contract_files : record.contract_file_id
                   ? [{ id: record.contract_file_id, original_name: record.contract_file_name }] : []).map(file => (
-                  <a
+                  <AuthenticatedFileLink
                     key={file.id}
                     className="link link-primary text-sm break-all"
-                    href={`${API_URL}/files/${file.id}/download?token=${token}`}
-                    target="_blank"
-                    rel="noreferrer"
+                    file={file}
                   >
                     {file.original_name || `Hợp đồng #${file.id}`}
-                  </a>
+                  </AuthenticatedFileLink>
                 ))}
                 <div className="text-sm">Số hợp đồng: {record.contract_number || '—'}</div>
                 <div className="text-sm">Ngày ký hợp đồng: {formatCsDate(record.contract_signed_date)}</div>
@@ -426,14 +426,12 @@ const ChargingStationDetailModal = ({ id, token, canEdit, onClose, onChanged, on
                 <div className="border-t border-base-300 pt-3 space-y-2">
                   <div className="font-medium text-sm">Biên bản nghiệm thu (PDF)</div>
                   {record.acceptance_file_id ? (
-                    <a
+                    <AuthenticatedFileLink
                       className="link link-primary text-sm break-all"
-                      href={`${API_URL}/files/${record.acceptance_file_id}/download?token=${token}`}
-                      target="_blank"
-                      rel="noreferrer"
+                      file={{ id: record.acceptance_file_id, original_name: record.acceptance_file_name }}
                     >
                       {record.acceptance_file_name || `File #${record.acceptance_file_id}`}
-                    </a>
+                    </AuthenticatedFileLink>
                   ) : (
                     <div className="text-sm text-base-content/60">Chưa có biên bản</div>
                   )}
@@ -454,13 +452,13 @@ const ChargingStationDetailModal = ({ id, token, canEdit, onClose, onChanged, on
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {record.images.map((img) => (
                         <div key={img.id} className="relative group">
-                          <a href={`${API_URL}/files/${img.id}/image?token=${token}`} target="_blank" rel="noreferrer">
-                            <img
-                              src={`${API_URL}/files/${img.id}/image?token=${token}`}
+                          <AuthenticatedFileLink file={img}>
+                            <AuthenticatedImage
+                              src={`${API_URL}/files/${img.id}/image`}
                               alt={img.original_name}
                               className="h-24 w-full object-cover rounded-lg border border-base-300"
                             />
-                          </a>
+                          </AuthenticatedFileLink>
                           {canEdit && (
                             <Button
                               variant="error"

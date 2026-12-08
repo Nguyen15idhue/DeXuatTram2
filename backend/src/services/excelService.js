@@ -1008,11 +1008,11 @@ function exportRowToValues(row, columns, idx, token = '', userMap = null) {
     }
 
     if (col.type === 'file') {
-      const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/api\/?$/, '');
+      const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
       const files = Array.isArray(value) ? value : [value];
       const fileData = files.filter(f => f && f.original_name).map(f => ({
         original_name: f.original_name,
-        link: f.id ? `${baseUrl}/api/files/${f.id}/download${token ? `?token=${encodeURIComponent(token)}` : ''}` : null
+        link: f.id ? `${baseUrl}/xem-tep/${encodeURIComponent(f.id)}` : null
       }));
       if (fileData.length === 0) return '';
       if (fileData.length === 1) return JSON.stringify(fileData[0]);

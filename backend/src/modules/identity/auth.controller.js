@@ -3,6 +3,10 @@ const { isLeadPortalUser } = require('../../utils/leadPortal');
 
 exports.register = async (req, res) => {
   try {
+    const { isSessionEnabled } = require('./sessionConfig');
+    if (isSessionEnabled()) {
+      return res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Vui lòng tải lại trang để đăng ký bằng phiên mới' });
+    }
     const { full_name, email, phone, password } = req.body;
 
     const existing = await authService.findByEmail(email);
@@ -68,7 +72,14 @@ exports.login = async (req, res) => {
     const loginCd = parseCustomData(user.custom_data);
     const avatar = loginCd.avatar || null;
 
-    const token = authService.generateToken(user.id, user.email, user.role, user.token_version || 0, !!remember);
+    const { isSessionEnabled } = require('./sessionConfig');
+    if (isSessionEnabled()) {
+      const { getPasswordStatus } = require('./passwordPolicy');
+      if ((await getPasswordStatus(user.id)).expired) {
+        return res.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED', message: 'Vui lòng tải lại trang và đăng nhập để đổi mật khẩu hết hạn' });
+      }
+    }
+    const token = await authService.generateLegacyToken(user.id, user.email, user.role, user.token_version || 0, !!remember);
 
     res.json({
       success: true,
@@ -91,6 +102,9 @@ exports.login = async (req, res) => {
       }
     });
   } catch (error) {
+    if (error.code === 'LEGACY_AUTH_DISABLED') {
+      return res.status(403).json({ success: false, code: error.code, message: error.message });
+    }
     console.error('Login error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
   }
@@ -142,20 +156,24 @@ exports.updateProfile = async (req, res) => {
 
     const wantsPassword = new_password !== undefined && new_password !== null && new_password !== '';
     if (wantsPassword) {
-      if (!current_password) {
+      if (typeof current_password !== 'string' || !current_password) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' });
       }
       const isPasswordValid = await authService.comparePassword(current_password, user.password);
       if (!isPasswordValid) {
         return res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
       }
-      if (new_password.length < 6) {
+      if (typeof new_password !== 'string' || new_password.length < 6) {
         return res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
       }
-      await authService.updatePassword(req.user.id, full_name || user.full_name, phone !== undefined ? phone : user.phone, new_password);
-      if (avatar !== undefined) {
-        await authService.updateProfile(req.user.id, full_name || user.full_name, phone !== undefined ? phone : user.phone, customData);
+      if (await authService.comparePassword(new_password, user.password)) {
+        return res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
       }
+      const updated = await authService.updatePassword(
+        req.user.id, full_name || user.full_name, phone !== undefined ? phone : user.phone,
+        new_password, user.password, req.user.tokenVersion, avatar !== undefined ? customData : undefined
+      );
+      if (!updated) return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại và thử lại' });
     } else {
       if (!full_name) {
         return res.status(400).json({ success: false, message: 'Họ tên là bắt buộc' });

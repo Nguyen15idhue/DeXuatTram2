@@ -14,7 +14,7 @@ const RegisterPage = () => {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { register } = useAuth();
+  const { register, sessionState } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -31,14 +31,15 @@ const RegisterPage = () => {
     }
 
     setLoading(true);
-    const result = await register(formData.full_name, formData.email, formData.phone, formData.password);
-
-    if (result.success) {
-      navigate('/map');
-    } else {
-      setError(result.message);
+    try {
+      const result = await register(formData.full_name, formData.email, formData.phone, formData.password);
+      if (result.success) navigate('/map');
+      else setError(result.message);
+    } catch (cause) {
+      setError(cause.message || 'Đăng ký thất bại.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -49,6 +50,10 @@ const RegisterPage = () => {
         </h2>
 
         {error && <ErrorMessage message={error} />}
+        {(sessionState?.status === 'active' || sessionState?.pendingLogout ||
+          (sessionState?.status === 'uncertain' && sessionState.sessionId)) && (
+          <p className="mb-3">Hãy chuyển sang trang đăng nhập để khôi phục phiên hoặc xác nhận đăng xuất.</p>
+        )}
 
         <form onSubmit={handleSubmit}>
           <div className="form-control mb-3">
@@ -129,7 +134,8 @@ const RegisterPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading}
+              disabled={loading || sessionState?.status === 'active' || !!sessionState?.pendingLogout ||
+                (sessionState?.status === 'uncertain' && !!sessionState.sessionId)}
             >
               <UserPlus size={18} />
               {loading ? 'Đang đăng ký...' : 'Đăng ký'}

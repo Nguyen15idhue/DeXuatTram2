@@ -10,6 +10,11 @@ services:
       - ./frontend/index.html:/app/index.html
       - ./frontend/vite.config.js:/app/vite.config.js
       - ./frontend/.env:/app/.env
+    environment:
+      - VITE_API_URL=/api
+      - VITE_AUTH_SESSION_ENABLED=${AUTH_SESSION_ENABLED:-false}
+      - VITE_LOCAL_SESSION_TEST=false
+      - VITE_LOCAL_SESSION_MANUAL=false
     depends_on:
       - backend
     networks:
@@ -44,6 +49,11 @@ services:
       - SIGNATURE_FONT_REGULAR=${SIGNATURE_FONT_REGULAR:-}
       - SIGNATURE_FONT_BOLD=${SIGNATURE_FONT_BOLD:-}
       - JWT_SECRET=station-mgmt-dev-secret-2024-xK9mPz
+      - AUTH_SESSION_ENABLED=${AUTH_SESSION_ENABLED:-false}
+      - AUTH_SESSION_ORIGIN=${AUTH_SESSION_ORIGIN:-http://localhost:5173}
+      - AUTH_SESSION_ALLOW_HTTP_LOCAL=${AUTH_SESSION_ALLOW_HTTP_LOCAL:-false}
+      - AUTH_SESSION_LOCAL_TEST=false
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET:-}
       - LEAD_PORTAL_USER_ID=${LEAD_PORTAL_USER_ID:-}
       - CAPTCHA_ENABLED=false
       - TURNSTILE_SECRET_KEY=

@@ -1,6 +1,9 @@
 import { useState, useRef } from "react";
 import { useAuth } from "../../features/identity/AuthContext";
+import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
 import { api } from "../../services/api";
+import AuthenticatedImage from "../common/AuthenticatedImage";
+import { resolveFileRequestUrl } from "../../utils/authenticatedFileUrl";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
@@ -111,17 +114,6 @@ const FileUpload = ({
     onChange(multiple ? newFiles : null);
   };
 
-  const getFileUrl = (file) => {
-    if (file.url) return file.url;
-    if (file.id) {
-      const t = token || localStorage.getItem("token") || "";
-      return t
-        ? `${API_URL}/files/${file.id}/image?token=${encodeURIComponent(t)}`
-        : `${API_URL}/files/${file.id}/image`;
-    }
-    return null;
-  };
-
   const isImage = (file) => {
     const mime = file.mime_type || file.type || "";
     return mime.startsWith("image/");
@@ -169,14 +161,18 @@ const FileUpload = ({
 
       {files.length > 0 && (
         <div className="file-upload-list">
-          {files.map((file, idx) => (
+          {files.map((file, idx) => {
+            const image = isImage(file) ? resolveFileRequestUrl(file, "image") : null;
+            return (
             <div key={idx} className="file-upload-item">
-              {isImage(file) && getFileUrl(file) ? (
-                <img
-                  src={getFileUrl(file)}
+              {image?.url ? (
+                <AuthenticatedImage
+                  src={image.url}
                   alt={file.original_name || file.name || "preview"}
                   className="file-preview-img"
                 />
+              ) : image?.error ? (
+                <span role="alert">{image.error}</span>
               ) : (
                 <span className="file-icon">📄</span>
               )}
@@ -195,7 +191,7 @@ const FileUpload = ({
                 ✕
               </button>
             </div>
-          ))}
+          ); })}
         </div>
       )}
     </div>

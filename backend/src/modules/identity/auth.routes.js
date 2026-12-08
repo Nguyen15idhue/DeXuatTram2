@@ -179,7 +179,7 @@ router.get('/me', requireAuth, authController.getMe);
  *               new_password:
  *                 type: string
  *                 minLength: 6
- *                 description: Mật khẩu mới (cùng current_password)
+ *                 description: Mật khẩu mới, khác mật khẩu hiện tại (cùng current_password); đổi xong cần đăng nhập lại
  *     responses:
  *       200:
  *         description: Cập nhật thành công
@@ -200,6 +200,8 @@ router.get('/me', requireAuth, authController.getMe);
  *         description: Dữ liệu không hợp lệ
  *       401:
  *         description: Chưa xác thực
+ *       409:
+ *         description: Tài khoản đã thay đổi trong khi xử lý
  */
 router.put('/profile', requireAuth, authController.updateProfile);
 

@@ -3,6 +3,7 @@ import {
   Plus, Pencil, Trash2, Eye, Upload, Archive, FileText, Eye as EyeIcon,
 } from 'lucide-react';
 import { VideoBlock, Gallery } from '../help/HelpMedia';
+import HelpHtml from '../help/HelpHtml';
 
 const STATUS_LABEL = { draft: 'Nháp', published: 'Đã xuất bản', archived: 'Lưu trữ' };
 const STATUS_VARIANT = { draft: 'badge-warning', published: 'badge-success', archived: 'badge-neutral' };
@@ -27,7 +28,7 @@ function ArticleCard({ article, index, token, onEdit, onDelete, onStatus, onPrev
               {isNew && <span className="badge badge-success badge-xs">Mới</span>}
             </div>
             {article.summary && <p className="text-sm mt-1"><span className="font-medium">Để làm gì: </span>{article.summary}</p>}
-            {article.content_html && <div className="prose prose-sm max-w-none mt-1" dangerouslySetInnerHTML={{ __html: article.content_html }} />}
+            {article.content_html && <HelpHtml className="prose prose-sm max-w-none mt-1" html={article.content_html} />}
             <div className="flex items-center gap-2 mt-2 flex-wrap">
               <span className="text-xs text-base-content/50">/{article.slug}</span>
               <span className="inline-flex items-center gap-1 text-xs text-base-content/50"><EyeIcon size={12} /> {article.view_count}</span>

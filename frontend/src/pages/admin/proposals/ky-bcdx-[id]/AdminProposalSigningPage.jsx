@@ -5,6 +5,7 @@ import { proposalSignatureService } from '../../../../services/api';
 import { documentFile, ensureDocumentResponse, fileName, getDocumentSigners, isUnsupportedSigningFile, reportDocumentName } from '../../../../utils/proposalDocuments';
 import PageHeader from '../../../../components/ui/PageHeader';
 import ProposalSigningDocument from '../../../../components/admin/ProposalSigningDocument';
+import AuthenticatedFileLink from '../../../../components/common/AuthenticatedFileLink';
 import ProposalLocationMapButton from '../../../../components/admin/ProposalLocationMapButton';
 import { buildGoogleMapsHref } from '../../../../components/admin/ProposalGoogleMapLink';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -222,7 +223,7 @@ const AdminProposalSigningPage = () => {
                 <select aria-label="Tài liệu cần ký" className="select select-bordered w-full" value={documentId || ''} disabled={signing} onChange={(event) => setDocumentId(event.target.value)}>
                   {documents.map((document) => <option key={document.id} value={document.id}>{reportDocumentName(document)} · {getDocumentSigners(document, detail.signers).filter((signer) => signer.status === 'SIGNED').length}/{getDocumentSigners(document, detail.signers).length} chữ ký</option>)}
                 </select>
-                {activeDocument?.source_file?.id && <a className="link link-primary text-sm" target="_blank" rel="noreferrer" href={`${import.meta.env.VITE_API_URL || '/api'}/files/${activeDocument.source_file.id}/download?token=${encodeURIComponent(token || '')}`}>Tải bản gốc</a>}
+                {activeDocument?.source_file?.id && <AuthenticatedFileLink className="link link-primary text-sm" file={activeDocument.source_file} download>Tải bản gốc</AuthenticatedFileLink>}
                 {isUnsupportedSigningFile(activeFile) && <p className="alert alert-warning text-sm">Định dạng .doc không hỗ trợ ký. Vui lòng liên hệ Back Office để cập nhật tài liệu.</p>}
               </div>}
               <div className="flex items-center justify-between gap-2">

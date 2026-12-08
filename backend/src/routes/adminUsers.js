@@ -196,7 +196,7 @@ router.post('/', requireAuth, requireUserAccountManager, validateCreateUser, adm
  *                 type: string
  *               password:
  *                 type: string
- *                 description: Để trống nếu không đổi mật khẩu
+ *                 description: Để trống nếu không đổi mật khẩu; tự đổi mật khẩu dùng endpoint /password
  *               role:
  *                 type: string
  *                 enum: [SUPER_ADMIN, ADMIN, SALES, CTV, NPP, MKT]
@@ -214,6 +214,8 @@ router.post('/', requireAuth, requireUserAccountManager, validateCreateUser, adm
  *         description: Không có quyền Admin
  *       404:
  *         description: Không tìm thấy user
+ *       409:
+ *         description: Tài khoản đã thay đổi trong khi xử lý
  */
 router.put('/:id', requireAuth, requireUserAccountManager, validateUpdateUser, adminUserController.update);
 
@@ -278,6 +280,8 @@ router.delete('/:id', requireAuth, requireUserAccountManager, adminUserControlle
  *         description: Không có quyền Admin
  *       404:
  *         description: Không tìm thấy user
+ *       409:
+ *         description: Tài khoản đã thay đổi trong khi xử lý
  */
 router.patch('/:id/lock', requireAuth, requireAdmin, adminUserController.toggleLock);
 
@@ -325,7 +329,7 @@ router.patch('/:id/role', requireAuth, requireAdmin, adminUserController.changeR
  * /api/admin/users/{id}/password:
  *   patch:
  *     tags: [Admin - Users]
- *     summary: Đổi mật khẩu user trong phạm vi được phép (tự đổi cần mật khẩu cũ old_password)
+ *     summary: Đổi mật khẩu user trong phạm vi được phép (tự đổi cần mật khẩu cũ old_password và mật khẩu mới khác mật khẩu cũ)
  *     description: NPP chỉ được đổi mật khẩu tài khoản CTV trong nhánh của mình hoặc tự đổi mật khẩu.
  *     security:
  *       - bearerAuth: []
@@ -360,6 +364,8 @@ router.patch('/:id/role', requireAuth, requireAdmin, adminUserController.changeR
  *         description: Không có quyền Admin
  *       404:
  *         description: Không tìm thấy user
+ *       409:
+ *         description: Tài khoản đã thay đổi trong khi xử lý
  */
 router.patch('/:id/password', requireAuth, requireUserAccountManager, adminUserController.changePassword);
 

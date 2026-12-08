@@ -1,5 +1,5 @@
-import { useAuth } from '../../features/identity/AuthContext';
 import { reportDocumentName } from '../../utils/proposalDocuments';
+import AuthenticatedFileLink from '../common/AuthenticatedFileLink';
 
 const LABELS = { PENDING: 'Chưa chuyển đổi', PROCESSING: 'Đang chuyển PDF', READY: 'PDF sẵn sàng', FAILED: 'Chuyển PDF thất bại' };
 
@@ -11,7 +11,6 @@ export default function ProposalDocumentConversionList({
   busy = false,
   manageBusy = false,
 }) {
-  const { token } = useAuth();
   const locked = documents.some((document) => document.has_config || document.has_signed);
   return (
     <ul className="space-y-2" aria-label="Danh sách chuyển đổi tài liệu">
@@ -25,7 +24,7 @@ export default function ProposalDocumentConversionList({
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium break-all">{reportDocumentName(document)}</span>
               <span className={`badge badge-sm ${document.conversion_status === 'FAILED' ? 'badge-warning' : ''}`}>{LABELS[document.conversion_status] || document.conversion_status}</span>
-              {document.source_file?.id && <a className="link link-primary" href={`${import.meta.env.VITE_API_URL || '/api'}/files/${document.source_file.id}/download?token=${encodeURIComponent(token || '')}`} target="_blank" rel="noreferrer">Tải bản gốc</a>}
+              {document.source_file?.id && <AuthenticatedFileLink className="link link-primary" file={document.source_file} download>Tải bản gốc</AuthenticatedFileLink>}
               {onRetry && (document.conversion_status !== 'READY' || document.signing_file?.mime_type !== 'application/pdf') && (
                 <button type="button" className="btn btn-outline btn-xs" disabled={busy || locked || document.conversion_status === 'PROCESSING'} onClick={() => onRetry(document.id)}>Chuyển sang PDF</button>
               )}

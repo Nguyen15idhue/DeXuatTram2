@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { loadCountdownConfig, getCountdownFlags, COUNTDOWN_CONFIG_EVENT, FALLBACK_SUPPLEMENT_STATUSES } from '../utils/countdownConfig';
+import { useAuth } from '../features/identity/AuthContext';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -22,17 +23,19 @@ const FALLBACK_FLAGS = { supplement: false, transition: true };
 const DISABLED_FLAGS = { supplement: false, transition: false };
 
 const DeadlineCountdown = ({ deadline, transitionDeadline = null, status, compact = false, completedAt = null }) => {
+  const { token } = useAuth();
   const [, setNow] = useState(Date.now());
   const [flags, setFlags] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
     const apply = (cfg) => { if (!cancelled && cfg) setFlags(getCountdownFlags(cfg)); };
-    loadCountdownConfig().then(apply);
-    const refresh = () => { loadCountdownConfig(true).then(apply); };
+    const report = (error) => console.error('[DeadlineCountdown] Không tải được cấu hình:', error);
+    loadCountdownConfig(false, token).then(apply).catch(report);
+    const refresh = () => { loadCountdownConfig(true, token).then(apply).catch(report); };
     window.addEventListener(COUNTDOWN_CONFIG_EVENT, refresh);
     return () => { cancelled = true; window.removeEventListener(COUNTDOWN_CONFIG_EVENT, refresh); };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     const hasFuture = [deadline, transitionDeadline].some((d) => d && new Date(d).getTime() > Date.now());

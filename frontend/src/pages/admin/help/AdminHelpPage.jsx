@@ -7,6 +7,7 @@ import { useAuth } from '../../../features/identity/AuthContext';
 import useDebouncedValue from '../../../hooks/useDebouncedValue';
 import { adminHelpApi, clearHelpCache } from '../../../services/helpApi';
 import { VideoBlock, Gallery } from '../../../components/help/HelpMedia';
+import HelpHtml from '../../../components/help/HelpHtml';
 import HelpEditor from '../../../components/admin/HelpEditor';
 import HelpGuideBoard from '../../../components/admin/HelpGuideBoard';
 import AssistantConfigPanel from '../../../components/admin/AssistantConfigPanel';
@@ -258,7 +259,7 @@ const AdminHelpPage = () => {
             </div>
             <div className="p-4 space-y-3">
               {preview.summary && <p className="text-sm"><span className="font-medium">Để làm gì: </span>{preview.summary}</p>}
-              <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: preview.content_html || '' }} />
+              <HelpHtml className="prose prose-sm max-w-none" html={preview.content_html || ''} />
               <Gallery images={Array.isArray(preview.images) ? preview.images.map((im) => (typeof im === 'string' ? im : im.url)).filter(Boolean) : []} title={preview.title} onZoom={() => {}} />
               <VideoBlock videos={Array.isArray(preview.videos) ? preview.videos : []} token={token} />
             </div>

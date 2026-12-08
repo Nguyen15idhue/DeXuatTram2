@@ -421,9 +421,10 @@ const AdminProposalsPage = () => {
       if (!cancelled)
         setCountdownFlags(config ? getCountdownFlags(config) : null);
     };
-    const refreshConfig = () => loadCountdownConfig(true).then(applyConfig);
+    const report = (error) => console.error('[AdminProposalsPage] Không tải được countdown:', error);
+    const refreshConfig = () => loadCountdownConfig(true, token).then(applyConfig).catch(report);
 
-    loadCountdownConfig().then(applyConfig);
+    loadCountdownConfig(false, token).then(applyConfig).catch(report);
     window.addEventListener(COUNTDOWN_CONFIG_EVENT, refreshConfig);
     return () => {
       cancelled = true;

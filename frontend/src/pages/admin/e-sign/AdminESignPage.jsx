@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../../features/identity/AuthContext";
+import { sessionFetch as fetch } from "../../../features/identity/sessionRequest";
 import { api, API_URL, adminUserService } from "../../../services/api";
 import { AlertCircle, Image as ImageIcon, Loader2, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Button from "../../../components/ui/Button";
@@ -8,6 +9,7 @@ import PageHeader from "../../../components/ui/PageHeader";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import SearchableSelect from "../../../components/ui/SearchableSelect";
 import Toast from "../../../components/Toast";
+import AuthenticatedImage from "../../../components/common/AuthenticatedImage";
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
@@ -30,7 +32,7 @@ const SignatureImage = ({ src, alt, className = "" }) => {
   }
 
   return (
-    <img
+    <AuthenticatedImage
       src={src}
       alt={alt}
       className={`object-contain rounded border bg-base-100 ${className}`}
@@ -147,7 +149,7 @@ const AdminESignPage = () => {
   }, [loadData]);
 
   const imageSrc = (sig) =>
-    sig?.id ? `${API_URL}/admin/signatures/${sig.id}/image?token=${encodeURIComponent(token || "")}` : "";
+    sig?.id ? `${API_URL}/admin/signatures/${sig.id}/image` : "";
 
   const validateFile = (file) => {
     if (!file.type || !file.type.startsWith("image/")) return "Chỉ chấp nhận file ảnh";

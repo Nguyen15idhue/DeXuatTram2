@@ -9,6 +9,7 @@ import { PenSquare } from 'lucide-react';
 import ProposalDocumentPages from './ProposalDocumentPages';
 import signerTextLayout from '../../utils/signatureTextLayout.json';
 import SignerDetailsText from './SignerDetailsText';
+import AuthenticatedImage from '../common/AuthenticatedImage';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const IMAGE_TEXT_GAP_PT = 11;
@@ -20,7 +21,7 @@ const SignedImage = ({ src, name }) => {
   if (failedSource === src) {
     return <span role="alert" className="text-center text-[10px] text-error">Không tải được ảnh chữ ký đã ký</span>;
   }
-  return <img src={src} alt={`Chữ ký ${name}`} className="max-h-full max-w-[88%] object-contain"
+  return <AuthenticatedImage src={src} alt={`Chữ ký ${name}`} className="max-h-full max-w-[88%] object-contain"
     onError={() => setFailedSource(src)} />;
 };
 
@@ -59,7 +60,7 @@ const SignatureOverlay = ({
       >
         {signer.status === 'SIGNED' && signer.signature_id ? (
           <SignedImage
-            src={`${API_URL}/admin/proposal-signatures/${proposalId}/signature-image/${signer.id}?token=${encodeURIComponent(token || '')}`}
+            src={`${API_URL}/admin/proposal-signatures/${proposalId}/signature-image/${signer.id}`}
             name={signer.full_name}
           />
         ) : (
@@ -116,8 +117,8 @@ const InitialSignatureOverlay = ({ initial, box, proposalId, token, canSign, onS
     }}
   >
     {initial.status === 'SIGNED' ? (
-      <img
-        src={`${API_URL}/admin/proposal-signatures/${proposalId}/initial-signature-image/${initial.id}?token=${encodeURIComponent(token || '')}`}
+      <AuthenticatedImage
+        src={`${API_URL}/admin/proposal-signatures/${proposalId}/initial-signature-image/${initial.id}`}
         alt="Ảnh chữ ký nháy"
         className="max-h-full max-w-full object-contain"
       />

@@ -80,9 +80,18 @@ test('proposal export formats consume filtered rows and preserve workbook shapes
   const express = require('express');
   const ExcelJS = require('exceljs');
   const excel = require('../src/services/excelService');
+  const proximity = require('../src/services/proximityService');
+  const importJobs = require('../src/services/importJobService');
+  const previousFrontendUrl = process.env.FRONTEND_URL;
+  process.env.FRONTEND_URL = 'https://frontend.example';
+  t.after(() => {
+    if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = previousFrontendUrl;
+  });
   const owner = { key: 'owner_name', label: 'Tên liên hệ', type: 'text', source_type: 'fixed' };
+  const attachment = { key: 'legal_document', label: 'Tệp', type: 'file', source_type: 'json' };
   const rows = [
-    { id: 1, owner_name: 'Khách A', custom_data: '{"mo_hinh_dau_tu":"NQ"}' },
+    { id: 1, owner_name: 'Khách A', custom_data: JSON.stringify({ mo_hinh_dau_tu: 'NQ', legal_document: [{ id: 8, original_name: 'giay.pdf' }, { id: 9, original_name: 'khac.pdf' }] }) },
     { id: 2, owner_name: 'Khách B', custom_data: '{"mo_hinh_dau_tu":"LK"}' }
   ];
   const queries = [];
@@ -91,13 +100,21 @@ test('proposal export formats consume filtered rows and preserve workbook shapes
     queries.push({ query: { ...query }, user });
     return [rows];
   });
+  t.mock.method(proximity, 'findDuplicates', async () => ({ pairs: [
+    { a: { kind: 'proposal', id: 1 }, b: { kind: 'proposal', id: 2 }, distance_m: 100 }
+  ] }));
+  t.mock.method(importJobs, 'getByIdScoped', async () => ({
+    entity: 'station_proposals', success_ids: [1], params: { viewId: 8 }
+  }));
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (sql.includes('FROM views WHERE')) return [[{ id: params[0] || 8, name: `View ${params[0] || 8}`, usage: 'excel_basic', include_rest: 0 }]];
-    if (sql.includes('FROM view_fields vf')) return [[owner]];
+    if (sql.includes('FROM view_fields vf')) return [[owner, attachment]];
     if (sql.includes('SELECT id, entity, name, purpose, status FROM forms')) return [[{ id: 1, entity: 'station_proposals' }]];
     if (sql.includes('SELECT layout_config FROM forms')) return [[{ layout_config: '{}' }]];
-    if (sql.includes('FROM form_fields ff')) return [[{ fkey: owner.key, label: owner.label, type: owner.type, source_type: owner.source_type, config: null }]];
-    if (sql.includes("FROM field_definitions WHERE entity = 'station_proposals'")) return [[owner]];
+    if (sql.includes('FROM form_fields ff')) return [[owner, attachment].map(field => ({ fkey: field.key, label: field.label, type: field.type, source_type: field.source_type, config: null }))];
+    if (sql.includes("FROM field_definitions WHERE entity = 'station_proposals'")) return [[owner, attachment]];
+    if (sql.startsWith('SELECT * FROM station_proposals WHERE id IN')) return [rows.filter(row => params.includes(row.id))];
+    if (sql === 'SELECT id, full_name FROM users') return [[]];
     if (sql.startsWith('SELECT p.* FROM station_proposals p')) {
       personalScope = { sql, params };
       return [[rows[0]]];
@@ -108,6 +125,8 @@ test('proposal export formats consume filtered rows and preserve workbook shapes
   app.use((req, res, next) => { req.user = { id: 10, role: 'SALES' }; next(); });
   app.get('/export', excel.exportProposals);
   app.get('/model', excel.exportProposalsByModel);
+  app.get('/duplicates', excel.exportDuplicates);
+  app.get('/success/:id', excel.exportImportSuccess);
   app.get('/my', (req, res) => {
     req.query.entity = 'station_proposals';
     req.query.scopeUserId = req.user.id;
@@ -119,7 +138,7 @@ test('proposal export formats consume filtered rows and preserve workbook shapes
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const readWorkbook = async path => {
-      const response = await fetch(`${base}${path}`);
+      const response = await fetch(`${base}${path}`, { headers: { Authorization: 'Bearer test-secret' } });
       assert.equal(response.status, 200);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
@@ -129,17 +148,28 @@ test('proposal export formats consume filtered rows and preserve workbook shapes
     assert.deepEqual(view.worksheets.map(sheet => sheet.name), ['station_proposals']);
     assert.equal(view.worksheets[0].getCell('B2').value, 'Khách A');
     assert.equal(view.worksheets[0].getCell('B3').value, 'Khách B');
+    const expectedFiles = [
+      { original_name: 'giay.pdf', link: 'https://frontend.example/xem-tep/8' },
+      { original_name: 'khac.pdf', link: 'https://frontend.example/xem-tep/9' }
+    ];
+    assert.deepEqual(JSON.parse(view.worksheets[0].getCell('C2').value), expectedFiles);
     const multi = await readWorkbook('/export?status=PENDING&viewIds=8,9');
     assert.deepEqual(multi.worksheets.map(sheet => sheet.name), ['View 8', 'View 9']);
     assert.equal(multi.worksheets[1].getCell('B3').value, 'Khách B');
     const form = await readWorkbook('/export?status=PENDING&layout=form');
     assert.equal(form.worksheets[0].getCell('B4').value, 'Khách A');
+    assert.deepEqual(JSON.parse(form.worksheets[0].getCell('C4').value), expectedFiles);
     const model = await readWorkbook('/model?status=PENDING');
     assert.deepEqual(model.worksheets.map(sheet => sheet.name), [
       'HDSD', 'Mô hình NQ', 'Mô hình TDT', 'Mô hình LK', 'Mô hình NQ_LK', 'Chưa rõ mô hình'
     ]);
     assert.equal(model.getWorksheet('Mô hình NQ').getCell('B2').value, 'Khách A');
+    assert.deepEqual(JSON.parse(model.getWorksheet('Mô hình NQ').getCell('C2').value), expectedFiles);
     assert.equal(model.getWorksheet('Mô hình LK').getCell('B2').value, 'Khách B');
+    const duplicates = await readWorkbook('/duplicates');
+    assert.deepEqual(JSON.parse(duplicates.getWorksheet('Ben A').getCell('C2').value), expectedFiles);
+    const success = await readWorkbook('/success/1');
+    assert.deepEqual(JSON.parse(success.getWorksheet('Thanh cong').getCell('C2').value), expectedFiles);
     assert.ok(queries.every(({ query, user }) => query.status === 'PENDING' && user.id === 10));
     assert.equal(queries[0].query.province, 'Hà Nội');
     const my = await readWorkbook('/my?scopeUserId=12&viewIds=8');

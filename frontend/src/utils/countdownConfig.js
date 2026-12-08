@@ -1,27 +1,43 @@
 import { api } from '../services/api';
+import { assertSessionToken, sessionMode } from '../features/identity/sessionRequest';
 
 export const COUNTDOWN_CONFIG_EVENT = 'countdown:refresh';
 
 let cache = null;
 let inflight = null;
+let cacheToken = null;
+let generation = 0;
 
 export const FALLBACK_COUNTDOWN_STATUSES = ['PENDING', 'APPROVED'];
 export const FALLBACK_SUPPLEMENT_STATUSES = ['PENDING', 'REVIEWING', 'PRINCIPLE_APPROVED'];
 
-export async function loadCountdownConfig(force = false) {
+export async function loadCountdownConfig(force = false, token = null) {
+  assertSessionToken(token);
+  if (cacheToken !== token) {
+    cache = null;
+    inflight = null;
+    cacheToken = token;
+    generation += 1;
+  }
   if (!force && cache) return cache;
   if (!force && inflight) return inflight;
-  const token = (() => { try { return localStorage.getItem('token'); } catch { return null; } })();
   if (!token) return cache;
-  inflight = api.getWithAuth('/admin/lifecycle-config', token)
+  const expected = generation;
+  const request = api.getWithAuth('/admin/lifecycle-config', token)
     .then((res) => {
+      if (expected !== generation) throw new Error('Phiên đã thay đổi ở tab khác.');
+      if (res?.success === false) throw new Error(res.message || 'Không thể tải cấu hình countdown.');
       const data = (res && res.data) || null;
       if (data) cache = data;
-      inflight = null;
       return data;
     })
-    .catch(() => { inflight = null; return cache; });
-  return inflight;
+    .catch((error) => {
+      if (sessionMode) throw error;
+      return cache;
+    })
+    .finally(() => { if (inflight === request) inflight = null; });
+  inflight = request;
+  return request;
 }
 
 const partEnabled = (part) => !!(part && part.enabled);
@@ -59,6 +75,7 @@ export function getCountdownFlags(config) {
 }
 
 export function notifyCountdownConfigChanged() {
+  generation += 1;
   cache = null;
   inflight = null;
   try { window.dispatchEvent(new Event(COUNTDOWN_CONFIG_EVENT)); } catch { /* noop */ }

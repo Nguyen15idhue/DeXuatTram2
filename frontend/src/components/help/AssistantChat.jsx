@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Send, X, Sparkles, RefreshCw, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
 import { useAuth } from '../../features/identity/AuthContext';
+import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../../features/identity/sessionRequest';
 import { api, API_URL } from '../../services/api';
 import MarkdownText from './MarkdownText';
+import { HelpImage } from './HelpMedia';
 
 const SUGGESTIONS = [
   'Làm sao để hủy một đề xuất?',
@@ -110,7 +112,7 @@ function SourceCards({ sources }) {
           title={s.title}
         >
           {s.images && s.images[0]
-            ? <img src={s.images[0]} alt="" className="w-12 h-9 rounded object-cover border border-base-300 shrink-0" loading="lazy" />
+            ? <HelpImage src={s.images[0]} alt="" className="w-12 h-9 rounded object-cover border border-base-300 shrink-0" loading="lazy" />
             : <span className="w-12 h-9 rounded bg-base-300/60 flex items-center justify-center text-[10px] opacity-60 shrink-0">#{s.id}</span>}
           <span className="min-w-0">
             <span className="block text-xs font-medium truncate">{s.title}</span>
@@ -123,7 +125,7 @@ function SourceCards({ sources }) {
 }
 
 export default function AssistantChat({ variant = 'floating' }) {
-  const { token, user } = useAuth();
+  const { token, user, sessionState } = useAuth();
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -136,6 +138,8 @@ export default function AssistantChat({ variant = 'floating' }) {
   const fileInputRef = useRef(null);
   const persistRef = useRef(true);
   const storageKey = `assistant_chat_history:${user?.id || 'guest'}`;
+  const activeStorageKey = useRef(storageKey);
+  activeStorageKey.current = storageKey;
 
   useEffect(() => {
     let cancelled = false;
@@ -147,6 +151,7 @@ export default function AssistantChat({ variant = 'floating' }) {
 
   useEffect(() => {
     persistRef.current = false;
+    setLoading(false);
     try {
       const raw = localStorage.getItem(storageKey);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -154,7 +159,7 @@ export default function AssistantChat({ variant = 'floating' }) {
     } catch {
       setMessages([]);
     }
-  }, [storageKey]);
+  }, [storageKey, sessionMode ? sessionState?.generation : null]);
 
   useEffect(() => {
     if (persistRef.current === false) {
@@ -221,13 +226,20 @@ export default function AssistantChat({ variant = 'floating' }) {
     setMessages((m) => [...m, { role: 'user', text: question, attachments: fileMetas }, { role: 'bot', answer: '', streaming: true, status: 'Đang xử lý...' }]);
     setLoading(true);
     const body = { question, history };
-    const updateLastBot = (patch) => setMessages((m) => {
-      const copy = m.slice();
-      for (let i = copy.length - 1; i >= 0; i--) {
-        if (copy[i].role === 'bot') { copy[i] = { ...copy[i], ...patch(copy[i]) }; break; }
-      }
-      return copy;
-    });
+    const isCurrent = () => {
+      if (activeStorageKey.current !== storageKey) return false;
+      try { assertSessionToken(token); return true; } catch { return false; }
+    };
+    const updateLastBot = (patch) => {
+      if (!isCurrent()) return;
+      setMessages((m) => {
+        const copy = m.slice();
+        for (let i = copy.length - 1; i >= 0; i--) {
+          if (copy[i].role === 'bot') { copy[i] = { ...copy[i], ...patch(copy[i]) }; break; }
+        }
+        return copy;
+      });
+    };
     try {
       let gotDelta = false;
       let doneData = null;
@@ -245,6 +257,7 @@ export default function AssistantChat({ variant = 'floating' }) {
         gotDelta = r.gotDelta;
         doneData = r.done;
       } catch (streamErr) {
+        if (sessionMode) throw streamErr;
         if (!gotDelta) {
           let res;
           if (attached.length > 0) {
@@ -281,9 +294,9 @@ export default function AssistantChat({ variant = 'floating' }) {
     } catch {
       updateLastBot((b) => ({ streaming: false, status: null, answer: b.answer || 'Lỗi kết nối, thử lại sau.', sources: b.sources || [] }));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [input, loading, token, messages, files]);
+  }, [input, loading, token, messages, files, storageKey]);
 
   if (!available) return null;
 

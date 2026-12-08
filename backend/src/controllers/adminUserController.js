@@ -158,9 +158,13 @@ exports.update = async (req, res) => {
     const editorRole = req.user.role;
     const targetId = parseInt(id);
 
-    const existing = await adminUserService.findById(targetId);
+    const existing = await adminUserService.findSecuritySnapshot(targetId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy user' });
+    }
+
+    if (targetId === Number(req.user.id) && req.user.tokenVersion !== existing.token_version) {
+      return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại và thử lại' });
     }
 
     if (['SALES', 'NPP'].includes(editorRole)) {
@@ -227,16 +231,21 @@ exports.update = async (req, res) => {
       }
     }
 
+    let updated;
     if (password) {
-      if (password.length < 6) {
+      if (targetId === Number(req.user.id)) {
+        return res.status(400).json({ success: false, message: 'Vui lòng dùng chức năng đổi mật khẩu và nhập mật khẩu hiện tại' });
+      }
+      if (typeof password !== 'string' || password.length < 6) {
         return res.status(400).json({ success: false, message: 'Mật khẩu phải có ít nhất 6 ký tự' });
       }
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(password, salt);
-      await adminUserService.updateUserWithPassword(targetId, full_name, email, phone, hashedPassword, role, finalStatus, cd, parentId);
+      updated = await adminUserService.updateUserWithPassword(targetId, full_name, email, phone, hashedPassword, role, finalStatus, cd, parentId, existing);
     } else {
-      await adminUserService.updateUser(targetId, full_name, email, phone, role, finalStatus, cd, parentId);
+      updated = await adminUserService.updateUser(targetId, full_name, email, phone, role, finalStatus, cd, parentId, existing);
     }
+    if (!updated) return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
 
     const user = await adminUserService.findById(targetId);
     res.json({ success: true, data: user, message: 'Cập nhật user thành công' });
@@ -301,7 +310,7 @@ exports.toggleLock = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Không thể khóa chính mình' });
     }
 
-    const existing = await adminUserService.findById(targetId);
+    const existing = await adminUserService.findSecuritySnapshot(targetId);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy user' });
     }
@@ -311,7 +320,9 @@ exports.toggleLock = async (req, res) => {
     }
 
     const newStatus = existing.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
-    await adminUserService.updateStatus(targetId, newStatus);
+    if (!await adminUserService.updateStatus(targetId, newStatus, existing)) {
+      return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
+    }
 
     const lockedUser = await adminUserService.findById(targetId);
     res.json({ success: true, data: lockedUser, message: newStatus === 'LOCKED' ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản' });
@@ -361,7 +372,7 @@ exports.changePassword = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Mật khẩu phải có ít nhất 6 ký tự' });
     }
 
-    const existing = await adminUserService.findByIdWithRole(id);
+    const existing = await adminUserService.findSecuritySnapshot(id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy user' });
     }
@@ -372,17 +383,18 @@ exports.changePassword = async (req, res) => {
 
     const targetId = parseInt(id);
     if (targetId === req.user.id) {
-      if (!old_password) {
+      if (typeof old_password !== 'string' || !old_password) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' });
       }
-      const pool = require('../utils/db');
-      const [rows] = await pool.query('SELECT password FROM users WHERE id = ?', [targetId]);
-      if (rows.length === 0) {
-        return res.status(404).json({ success: false, message: 'Không tìm thấy user' });
-      }
-      const match = await bcrypt.compare(old_password, rows[0].password);
+      const match = await bcrypt.compare(old_password, existing.password);
       if (!match) {
         return res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
+      }
+      if (await bcrypt.compare(password, existing.password)) {
+        return res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
+      }
+      if (req.user.tokenVersion !== existing.token_version || existing.status !== 'ACTIVE') {
+        return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại và thử lại' });
       }
     }
 
@@ -398,7 +410,9 @@ exports.changePassword = async (req, res) => {
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
-    await adminUserService.updatePassword(id, hashedPassword);
+    if (!await adminUserService.updatePassword(id, hashedPassword, existing)) {
+      return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
+    }
     console.warn(`[security] password changed target=${id} by=${req.user.id} self=${targetId === req.user.id}`);
     const user = await adminUserService.findById(id);
     res.json({ success: true, data: user, message: 'Đổi mật khẩu thành công' });

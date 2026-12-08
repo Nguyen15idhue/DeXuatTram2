@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { requestKeyForIntent } from "../../../utils/chargingFulfillment";
 import { useAuth } from "../../../features/identity/AuthContext";
+import { sessionFetch as fetch } from "../../../features/identity/sessionRequest";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   supplierService,
@@ -22,6 +23,8 @@ import {
   Toast,
 } from "../../../components/ui";
 import FileUpload from "../../../components/dynamic/FileUpload";
+import AuthenticatedImage from "../../../components/common/AuthenticatedImage";
+import AuthenticatedFileLink from "../../../components/common/AuthenticatedFileLink";
 import WarehouseFilterBar from "../../../components/admin/WarehouseFilterBar";
 import PageHeader from "../../../components/ui/PageHeader";
 import useDebouncedValue from "../../../hooks/useDebouncedValue";
@@ -280,8 +283,8 @@ const SuppliersTab = ({ token, onToast }) => {
       label: "Logo",
       render: (value) =>
         value ? (
-          <img
-            src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${value}/image?token=${token}`}
+          <AuthenticatedImage
+            src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${value}/image`}
             alt="logo"
             className="h-8 w-8 object-contain rounded"
           />
@@ -402,8 +405,8 @@ const SuppliersTab = ({ token, onToast }) => {
       >
         <div className="space-y-3">
           {detail.record?.logo && (
-            <img
-              src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${detail.record.logo}/image?token=${token}`}
+            <AuthenticatedImage
+              src={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${detail.record.logo}/image`}
               alt={detail.record.name}
               className="h-16 object-contain"
             />
@@ -1165,15 +1168,13 @@ const ImportsTab = ({ token, onToast }) => {
         (value || []).length === 0
           ? "—"
           : (value || []).map((file) => (
-              <a
+              <AuthenticatedFileLink
                 key={file.id}
                 className="link link-primary text-xs mr-2"
-                href={`${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/files/${file.id}/download?token=${token}`}
-                target="_blank"
-                rel="noreferrer"
+                file={file}
               >
                 {file.original_name}
-              </a>
+              </AuthenticatedFileLink>
             )),
     },
   ];

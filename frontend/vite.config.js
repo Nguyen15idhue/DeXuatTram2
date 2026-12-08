@@ -7,6 +7,23 @@ import { copyFileSync, mkdirSync, existsSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 
+function localSessionProxy(command, mode) {
+  const target = process.env.SESSION_LOCAL_PROXY_TARGET;
+  if (!target) return null;
+  let url;
+  try {
+    url = new URL(target);
+  } catch {
+    throw new Error("SESSION_LOCAL_PROXY_TARGET phải là origin HTTP loopback có cổng.");
+  }
+  if (command !== "serve" || mode !== "development" ||
+      url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      !url.port || url.origin !== target || process.env.VITE_API_URL !== "/api") {
+    throw new Error("Proxy phiên thử nghiệm chỉ dùng Vite local, API /api và backend HTTP loopback có cổng.");
+  }
+  return target;
+}
+
 // MapLibre v6 tạo worker bằng new URL('./maplibre-gl-worker.mjs', import.meta.url)
 // => cần file worker + shared nằm cạnh chunk trong dist/assets (Vite không tự emit).
 function copyMaplibreWorkerPlugin() {
@@ -48,8 +65,42 @@ function copyMaplibreWorkerPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), copyMaplibreWorkerPlugin()],
+const buildConfig = (localTarget) => ({
+  ...(localTarget && process.env.SESSION_LOCAL_ENV_DIR ? { envDir: process.env.SESSION_LOCAL_ENV_DIR } : {}),
+  plugins: [
+    react(), tailwindcss(), copyMaplibreWorkerPlugin(),
+    {
+      name: "local-session-loopback-only",
+      configResolved(config) {
+        const enabled = config.env.VITE_LOCAL_SESSION_TEST;
+        const manual = config.env.VITE_LOCAL_SESSION_MANUAL;
+        const regular = config.env.VITE_AUTH_SESSION_ENABLED;
+        if (regular && regular !== "true" && regular !== "false") {
+          throw new Error("VITE_AUTH_SESSION_ENABLED chỉ nhận true hoặc false.");
+        }
+        if (regular === "true" && (enabled === "true" || manual === "true" || config.env.VITE_API_URL !== "/api")) {
+          throw new Error("Phiên chính thức cần API /api và tắt các cờ thử cô lập.");
+        }
+        if (enabled && enabled !== "true" && enabled !== "false") {
+          throw new Error("VITE_LOCAL_SESSION_TEST chỉ nhận true hoặc false.");
+        }
+        if (manual && manual !== "true" && manual !== "false") {
+          throw new Error("VITE_LOCAL_SESSION_MANUAL chỉ nhận true hoặc false.");
+        }
+        if (manual === "true" && enabled !== "true") {
+          throw new Error("Thử thủ công cần bật chế độ phiên thử nghiệm.");
+        }
+        if (enabled === "true" &&
+            (config.command !== "serve" || config.mode !== "development" ||
+             !localTarget || config.env.VITE_API_URL !== "/api")) {
+          throw new Error("Chế độ phiên thử nghiệm cần Vite development, proxy loopback và VITE_API_URL=/api.");
+        }
+        if (localTarget && config.server.host !== "127.0.0.1") {
+          throw new Error("Vite thử phiên phải chỉ lắng nghe 127.0.0.1.");
+        }
+      },
+    },
+  ],
   optimizeDeps: {
     exclude: ["maplibre-gl"],
     include: [
@@ -78,9 +129,9 @@ export default defineConfig({
     format: "es",
   },
   server: {
-    host: "0.0.0.0",
+    host: localTarget ? "127.0.0.1" : "0.0.0.0",
     port: 5173,
-    allowedHosts: true,
+    allowedHosts: localTarget ? [] : true,
     watch: {
       usePolling: true,
       interval: 1000,
@@ -91,15 +142,15 @@ export default defineConfig({
     },
     proxy: {
       "/api": {
-        target: "http://backend:3000",
+        target: localTarget || "http://backend:3000",
         changeOrigin: true,
       },
       "/tiles": {
-        target: "http://backend:3000",
+        target: localTarget || "http://backend:3000",
         changeOrigin: true,
       },
       "/files": {
-        target: "http://backend:3000",
+        target: localTarget || "http://backend:3000",
         changeOrigin: true,
       },
     },
@@ -152,3 +203,7 @@ export default defineConfig({
     },
   },
 });
+
+export default defineConfig(({ command, mode }) =>
+  buildConfig(localSessionProxy(command, mode)),
+);

@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -42,6 +42,7 @@ const EvReportGuestPage = lazy(
 );
 const ProfilePage = lazy(() => import("./features/identity/pages/ProfilePage"));
 const HelpPage = lazy(() => import("./pages/public/HelpPage"));
+const FileAccessPage = lazy(() => import("./pages/public/FileAccessPage"));
 
 const AdminDashboard = lazy(
   () => import("./pages/admin/dashboard/AdminDashboard"),
@@ -250,6 +251,7 @@ function AppRoutes() {
   if (isLeadPortal(user)) {
     return (
       <Routes>
+        <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
         <Route element={<UserLayout />}>
           <Route path="/map" element={<MapPage />} />
           <Route
@@ -266,6 +268,7 @@ function AppRoutes() {
     <>
       <GlobalAssistantChat />
       <Routes>
+        <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
         <Route element={<PublicLayout />}>
           <Route path="/login" element={<LoginPage />} />
           {/* <Route path="/register" element={<RegisterPage />} /> */}

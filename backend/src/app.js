@@ -1,5 +1,9 @@
 require('dotenv').config();
 if (!process.env.TZ) process.env.TZ = 'Asia/Ho_Chi_Minh';
+const { isLocalSessionEnabled } = require('./modules/identity/localSessionConfig');
+const { validateSessionConfig } = require('./modules/identity/sessionConfig');
+const sessionConfig = validateSessionConfig();
+const localSessionConfig = isLocalSessionEnabled() ? sessionConfig : null;
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -54,6 +58,7 @@ const adminHelpRoutes = require('./routes/adminHelp');
 const adminAssistantRoutes = require('./routes/adminAssistant');
 const adminDocumentsRoutes = require('./routes/adminDocuments');
 const adminHelpVideosRoutes = require('./routes/adminHelpVideos');
+const adminHelpImagesRoutes = require('./routes/adminHelpImages');
 const assistantRoutes = require('./routes/assistant');
 const crmPartnerRoutes = require('./routes/crmPartner');
 const crmConfigRoutes = require('./routes/crmConfig');
@@ -139,6 +144,14 @@ if (process.env.ENABLE_SWAGGER !== 'false') {
 // Routes
 app.use(require('./middlewares/auth').restrictLeadPortal);
 app.use('/api', testRoutes);
+if (sessionConfig) {
+  const { createSessionRoutes } = require('./modules/identity/session.routes');
+  app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
+}
+if (localSessionConfig) {
+  app.post(['/api/auth/login', '/api/auth/register'], (req, res) =>
+    res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Dùng API phiên thử nghiệm' }));
+}
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/stations', stationsRoutes);
 app.use('/api/proposals', proposalsRoutes);
@@ -193,6 +206,7 @@ app.use('/api/admin/lifecycle-config', adminLimiter, lifecycleConfigRoutes);
 app.use('/api/help', helpPublicRoutes);
 app.use('/api/admin/help', adminLimiter, adminHelpRoutes);
 app.use('/api/admin/help/videos', adminLimiter, adminHelpVideosRoutes);
+app.use('/api/admin/help/images', adminLimiter, adminHelpImagesRoutes);
 app.use('/api/admin/assistant', adminLimiter, adminAssistantRoutes);
 app.use('/api/admin/documents', adminLimiter, adminDocumentsRoutes);
 app.use('/api/assistant', assistantRoutes);
@@ -206,7 +220,16 @@ app.get('/health', (req, res) => {
 });
 
 // Start server
-app.listen(PORT, '0.0.0.0', () => {
+async function startServer() {
+  if (sessionConfig && !localSessionConfig) {
+    await require('./modules/identity/legacyTransition').initializeSessionPolicy();
+  }
+  app.listen(PORT, localSessionConfig ? '127.0.0.1' : '0.0.0.0', () => {
+  if (sessionConfig) require('./workers/authSessionCleanupWorker').start();
+  if (localSessionConfig) {
+    console.log(`Auth local test server running on port ${PORT}`);
+    return;
+  }
   require('./platform/redis/client').startRedis().catch(() => {
     console.error('[Redis] Không thể khởi tạo; kiểm tra cấu hình và kết nối');
   });
@@ -259,6 +282,11 @@ app.listen(PORT, '0.0.0.0', () => {
   setInterval(runCrmLogCleanup, 24 * 60 * 60 * 1000);
   setTimeout(runCrmLogCleanup, 60 * 1000);
 });
+}
+startServer().catch(error => {
+  console.error('[AuthSession] Không thể khởi động; kiểm tra migration và cấu hình:', error.code || error.message);
+  process.exit(1);
+});
 
 const fileService = require('./services/fileService');
 const formulaService = require('./services/formulaService');
@@ -272,8 +300,10 @@ const runOrphanCleanup = async () => {
     console.error('Orphan cleanup error:', err.message);
   }
 };
-runOrphanCleanup();
-setInterval(runOrphanCleanup, 24 * 60 * 60 * 1000);
+if (!localSessionConfig) {
+  runOrphanCleanup();
+  setInterval(runOrphanCleanup, 24 * 60 * 60 * 1000);
+}
 
 const runSequenceReconcile = async () => {
   try {
@@ -283,7 +313,7 @@ const runSequenceReconcile = async () => {
     console.error('Sequence reconcile error:', err.message);
   }
 };
-runSequenceReconcile();
+if (!localSessionConfig) runSequenceReconcile();
 
 const runImportJobCleanup = async () => {
   try {
@@ -293,7 +323,9 @@ const runImportJobCleanup = async () => {
     console.error('Import job cleanup error:', err.message);
   }
 };
-runImportJobCleanup();
-setInterval(runImportJobCleanup, 24 * 60 * 60 * 1000);
+if (!localSessionConfig) {
+  runImportJobCleanup();
+  setInterval(runImportJobCleanup, 24 * 60 * 60 * 1000);
+}
 
 module.exports = app;

@@ -1,0 +1,355 @@
+const express = require('express');
+const { validateLogin, validateRegister, validateEmail, validateFullName, validatePassword } = require('../../middlewares/validators');
+const { requireAuth } = require('../../middlewares/auth');
+const { sessionLoginLimiter, sessionRefreshLimiter, sessionActivityLimiter, sessionLogoutLimiter, sessionPasswordLimiter } = require('../../middlewares/rateLimits');
+const authService = require('./auth.service');
+const sessions = require('./sessionService');
+const passwordChanges = require('./passwordChangeService');
+const { getPasswordStatus } = require('./passwordPolicy');
+const pool = require('../../utils/db');
+const { signAccessToken, ACCESS_LIFETIME_SECONDS } = require('./accessTokens');
+const { parseRefreshToken } = require('./refreshTokens');
+
+const COOKIE_NAME = 'tmt_refresh';
+const CHALLENGE_COOKIE_NAME = 'tmt_password_change';
+const COOKIE_PATH = '/api/auth/session';
+
+function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enforcePasswordPolicy = false }) {
+  const parsedOrigin = new URL(origin);
+  if (parsedOrigin.origin !== origin || parsedOrigin.username || parsedOrigin.password ||
+      (parsedOrigin.protocol !== 'https:' &&
+       !(allowInsecureLocal && (process.env.NODE_ENV !== 'production' || process.env.AUTH_SESSION_ALLOW_HTTP_LOCAL === 'true') &&
+         parsedOrigin.protocol === 'http:' &&
+         ['localhost', '127.0.0.1', '[::1]'].includes(parsedOrigin.hostname)))) {
+    throw new Error('Origin phiên đăng nhập không hợp lệ');
+  }
+  if (typeof secret !== 'string' || !/^[0-9a-f]{64}$/i.test(secret)) {
+    throw new Error('ACCESS_TOKEN_SECRET phải gồm 64 ký tự hexadecimal');
+  }
+  const cookieOptions = {
+    httpOnly: true,
+    secure: parsedOrigin.protocol === 'https:',
+    sameSite: 'strict',
+    path: COOKIE_PATH,
+  };
+  const router = express.Router();
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.get('Origin') !== origin || req.get('X-TMT-Session') !== '1') {
+      return res.status(403).json({ success: false, code: 'INVALID_ORIGIN', message: 'Yêu cầu không hợp lệ' });
+    }
+    return next();
+  });
+
+  const readCookie = (req, name = COOKIE_NAME) => {
+    const values = (req.headers.cookie || '').split(';')
+      .map(part => part.trim())
+      .filter(part => part.startsWith(`${name}=`))
+      .map(part => part.slice(name.length + 1));
+    return values.length === 1 ? values[0] : null;
+  };
+  const setCookie = (res, token, expiresAt) => {
+    const maxAge = expiresAt.getTime() - Date.now();
+    if (!Number.isFinite(maxAge) || maxAge <= 0) throw new sessions.SessionError('SESSION_INVALID');
+    res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge });
+  };
+  const accessToken = ({ id, userId, tokenVersion }) =>
+    signAccessToken({ userId, sessionId: id, tokenVersion }, secret);
+  const fail = (res, error) => {
+    if (error instanceof sessions.SessionError) {
+      if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
+        return res.status(403).json({ success: false, code: error.code, message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
+      }
+      if (error.code === 'REFRESH_REUSE') console.warn('[AuthSession] Phát hiện refresh token đã sử dụng');
+      return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
+    }
+    if (error instanceof passwordChanges.PasswordChangeError) {
+      if (error.code === 'ACCOUNT_CHANGED') return res.status(409).json({ success: false, code: error.code, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại' });
+      if (error.code === 'PASSWORD_INVALID') return res.status(400).json({ success: false, code: error.code, message: 'Mật khẩu mới phải có từ 6 đến 1024 ký tự' });
+      if (error.code === 'PASSWORD_UNCHANGED') return res.status(400).json({ success: false, code: error.code, message: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
+      return res.status(401).json({ success: false, code: 'CHALLENGE_INVALID', message: 'Yêu cầu đổi mật khẩu không hợp lệ hoặc đã hết hạn' });
+    }
+    console.error('[AuthSession] Lỗi xử lý phiên:', error.code || error.name);
+    return res.status(500).json({ success: false, code: 'SESSION_SERVER_ERROR', message: 'Không thể xử lý phiên đăng nhập' });
+  };
+  const requireSession = (req, res, next) => {
+    if (!req.user.sessionId) return res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ' });
+    return next();
+  };
+
+  /**
+   * @swagger
+   * /api/auth/session/login:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Đăng nhập bằng access token và refresh cookie
+   *     description: Cần Origin đã cấu hình và header X-TMT-Session là 1. Mật khẩu hết hạn trả PASSWORD_CHANGE_REQUIRED và cookie đổi mật khẩu một lần.
+   *     parameters:
+   *       - in: header
+   *         name: X-TMT-Session
+   *         required: true
+   *         schema:
+   *           type: string
+   *           enum: ['1']
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [email, password]
+   *             properties:
+   *               email:
+   *                 type: string
+   *                 description: Email hoặc số điện thoại
+   *               password:
+   *                 type: string
+   *               remember:
+   *                 type: boolean
+   *     responses:
+   *       200:
+   *         description: Trả access token và cookie refresh HttpOnly
+   *       403:
+   *         description: Origin không hợp lệ, tài khoản bị khóa hoặc mật khẩu hết hạn
+   */
+  router.post('/login', sessionLoginLimiter, (req, res, next) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, message: 'Thông tin đăng nhập không hợp lệ' });
+    }
+    return next();
+  }, validateLogin, async (req, res) => {
+    const identifier = req.body.email || req.body.identifier || req.body.phone;
+    const { password, remember = false } = req.body;
+    if (typeof identifier !== 'string' || identifier.length > 320 ||
+        typeof password !== 'string' || password.length > 1024 || typeof remember !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Thông tin đăng nhập không hợp lệ' });
+    }
+    try {
+      const user = await authService.findByEmailOrPhone(identifier);
+      if (!user || !(await authService.comparePassword(password, user.password))) {
+        return res.status(400).json({ success: false, code: 'INVALID_CREDENTIALS', message: 'Email/Số điện thoại hoặc mật khẩu không đúng' });
+      }
+      if (user.status !== 'ACTIVE') return res.status(403).json({ success: false, code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị khóa' });
+      if (enforcePasswordPolicy && (await getPasswordStatus(user.id)).expired) {
+        const challenge = await passwordChanges.createChallenge(user);
+        const maxAge = challenge.expiresAt.getTime() - Date.now();
+        if (!Number.isFinite(maxAge) || maxAge <= 0) throw new Error('Invalid challenge expiry');
+        res.cookie(CHALLENGE_COOKIE_NAME, challenge.token, { ...cookieOptions, maxAge });
+        return res.status(403).json({
+          success: false, code: 'PASSWORD_CHANGE_REQUIRED', message: 'Mật khẩu đã hết hạn. Vui lòng đổi mật khẩu',
+          data: { challengeId: challenge.id },
+        });
+      }
+      const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy);
+      const token = accessToken({ id: session.id, userId: user.id, tokenVersion: user.token_version || 0 });
+      setCookie(res, session.token, session.expiresAt);
+      return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/register:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Đăng ký tài khoản và tạo phiên mới
+   *     description: Cần Origin đã cấu hình và header X-TMT-Session là 1.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [full_name, email, password]
+   *             properties:
+   *               full_name:
+   *                 type: string
+   *               email:
+   *                 type: string
+   *               phone:
+   *                 type: string
+   *               password:
+   *                 type: string
+   *               remember:
+   *                 type: boolean
+   *     responses:
+   *       201:
+   *         description: Tài khoản và phiên đã được tạo
+   *       400:
+   *         description: Dữ liệu không hợp lệ hoặc email đã tồn tại
+   */
+  router.post('/register', sessionLoginLimiter, (req, res, next) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
+        (req.body.remember !== undefined && typeof req.body.remember !== 'boolean')) {
+      return res.status(400).json({ success: false, message: 'Thông tin đăng ký không hợp lệ' });
+    }
+    const error = validateFullName(req.body.full_name) || validateEmail(req.body.email) || validatePassword(req.body.password);
+    if (error || req.body.password.length > 1024) {
+      return res.status(400).json({ success: false, message: error || 'Mật khẩu quá dài' });
+    }
+    return next();
+  }, validateRegister, async (req, res) => {
+    const { full_name, email, phone, password, remember = false } = req.body;
+    let connection;
+    try {
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const [existing] = await connection.query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+      if (existing.length) {
+        await connection.rollback();
+        return res.status(400).json({ success: false, message: 'Email đã được sử dụng' });
+      }
+      const user = await authService.createUser(full_name, email, phone, password, connection);
+      const session = await sessions.createSessionInTransaction(connection, user.id, 0, remember, enforcePasswordPolicy);
+      const token = accessToken({ id: session.id, userId: user.id, tokenVersion: 0 });
+      await connection.commit();
+      setCookie(res, session.token, session.expiresAt);
+      return res.status(201).json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
+    } catch (error) {
+      if (connection) await connection.rollback();
+      if (error.code === 'ER_DUP_ENTRY') return res.status(400).json({ success: false, message: 'Email đã được sử dụng' });
+      return fail(res, error);
+    } finally {
+      if (connection) connection.release();
+    }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/change-expired-password:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Đổi mật khẩu hết hạn bằng chứng thực một lần
+   *     description: Cần Origin, header X-TMT-Session là 1 và cookie chứng thực nhận từ login. Sau khi đổi, đăng nhập lại.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [challengeId, new_password]
+   *             properties:
+   *               challengeId:
+   *                 type: string
+   *               new_password:
+   *                 type: string
+   *                 minLength: 6
+   *                 maxLength: 1024
+   *     responses:
+   *       200:
+   *         description: Đã đổi mật khẩu; yêu cầu đăng nhập lại
+   *       401:
+   *         description: Chứng thực hết hạn hoặc không hợp lệ
+   */
+  router.post('/change-expired-password', sessionPasswordLimiter, async (req, res) => {
+    try {
+      await passwordChanges.changePassword(readCookie(req, CHALLENGE_COOKIE_NAME), req.body?.challengeId, req.body?.new_password);
+      res.clearCookie(CHALLENGE_COOKIE_NAME, cookieOptions);
+      return res.json({ success: true, message: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại' });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/refresh:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Làm mới access token và rotation refresh token
+   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và ID phiên dự kiến. Không gia hạn thời gian không hoạt động.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [sessionId]
+   *             properties:
+   *               sessionId:
+   *                 type: string
+   *     responses:
+   *       200:
+   *         description: Trả access token và cookie refresh mới
+   *       401:
+   *         description: Phiên không hợp lệ hoặc hết hạn
+   */
+  router.post('/refresh', sessionRefreshLimiter, async (req, res) => {
+    try {
+      const cookie = readCookie(req);
+      const parsed = parseRefreshToken(cookie);
+      if (!parsed || typeof req.body?.sessionId !== 'string' || parsed.sessionId !== req.body.sessionId) {
+        throw new sessions.SessionError('SESSION_INVALID');
+      }
+      const session = await sessions.rotateRefreshToken(cookie, false, enforcePasswordPolicy);
+      const token = accessToken(session);
+      setCookie(res, session.token, session.expiresAt);
+      return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/activity:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Gia hạn phiên sau tương tác của người dùng
+   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và access token Bearer.
+   *     responses:
+   *       200:
+   *         description: Đã ghi nhận hoạt động
+   *       401:
+   *         description: Phiên không hợp lệ hoặc hết hạn
+   */
+  router.post('/activity', sessionActivityLimiter, requireAuth, requireSession, async (req, res) => {
+    try {
+      const token = readCookie(req);
+      const result = await sessions.recordActivity(token, req.user.sessionId, req.user.id, req.user.tokenVersion, enforcePasswordPolicy);
+      setCookie(res, token, result.expiresAt);
+      return res.json({ success: true });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/logout:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Thu hồi phiên đăng nhập theo cookie và ID phiên dự kiến
+   *     description: Cần Origin, header X-TMT-Session là 1 và cookie refresh; không cần access token.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [sessionId]
+   *             properties:
+   *               sessionId:
+   *                 type: string
+   *     responses:
+   *       200:
+   *         description: Phiên đã được thu hồi
+   *       401:
+   *         description: Phiên không hợp lệ hoặc hết hạn
+   */
+  router.post('/logout', sessionLogoutLimiter, async (req, res) => {
+    try {
+      await sessions.revokeSessionWithCookie(readCookie(req), req.body?.sessionId);
+      res.clearCookie(COOKIE_NAME, cookieOptions);
+      return res.json({ success: true });
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createSessionRoutes };

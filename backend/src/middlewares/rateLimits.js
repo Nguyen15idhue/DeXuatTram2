@@ -15,6 +15,46 @@ const authLimiter = rateLimit({
   legacyHeaders: false
 });
 
+const sessionLoginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: toPositiveInt(process.env.RATE_LIMIT_SESSION_LOGIN_MAX, isProduction ? 20 : 60),
+  message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu đăng nhập, vui lòng thử lại sau' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const sessionRefreshLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: toPositiveInt(process.env.RATE_LIMIT_SESSION_REFRESH_MAX, 600),
+  message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu làm mới phiên, vui lòng thử lại sau' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const sessionActivityLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: toPositiveInt(process.env.RATE_LIMIT_SESSION_ACTIVITY_MAX, 600),
+  message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu cập nhật phiên, vui lòng thử lại sau' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const sessionLogoutLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: toPositiveInt(process.env.RATE_LIMIT_SESSION_LOGOUT_MAX, 120),
+  message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu đăng xuất, vui lòng thử lại sau' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const sessionPasswordLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: toPositiveInt(process.env.RATE_LIMIT_SESSION_PASSWORD_MAX, isProduction ? 20 : 60),
+  message: { success: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu đổi mật khẩu, vui lòng thử lại sau' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 const adminLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: toPositiveInt(process.env.RATE_LIMIT_ADMIN_MAX, isProduction ? 600 : 1200),
@@ -95,4 +135,4 @@ const crmWebhookLimiter = rateLimit({
   legacyHeaders: false
 });
 
-module.exports = { authLimiter, adminLimiter, excelLimiter, guestSubmitLimiter, guestUploadLimiter, guestTrackLimiter, publicDataLimiter, geocodeLimiter, assistantLimiter, assistantFileLimiter, crmWebhookLimiter };
+module.exports = { authLimiter, sessionLoginLimiter, sessionRefreshLimiter, sessionActivityLimiter, sessionLogoutLimiter, sessionPasswordLimiter, adminLimiter, excelLimiter, guestSubmitLimiter, guestUploadLimiter, guestTrackLimiter, publicDataLimiter, geocodeLimiter, assistantLimiter, assistantFileLimiter, crmWebhookLimiter };

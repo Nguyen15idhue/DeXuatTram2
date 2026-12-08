@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import Youtube from '@tiptap/extension-youtube';
@@ -13,10 +13,45 @@ import {
 import { useAuth } from '../../features/identity/AuthContext';
 import { api, API_URL } from '../../services/api';
 import { adminHelpApi } from '../../services/helpApi';
-import { VideoBlock, Gallery } from '../help/HelpMedia';
+import { VideoBlock, Gallery, HelpImage } from '../help/HelpMedia';
+import HelpHtml from '../help/HelpHtml';
+import { sessionMode } from '../../features/identity/sessionRequest';
+import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'guest'];
 const KNOWN_ROUTES = ['/map', '/my-proposals', '/profile', '/de-xuat', '/admin', '/admin/users', '/admin/stations', '/admin/proposals', '/admin/audit-log', '/admin/fields', '/admin/forms', '/admin/views', '/admin/data-lists', '/admin/map-config', '/admin/roles', '/admin/api-configs', '/huong-dan'];
+
+function EditorImage({ node }) {
+  return <NodeViewWrapper><HelpImage src={node.attrs.src} alt={node.attrs.alt || ''} title={node.attrs.title || undefined} /></NodeViewWrapper>;
+}
+
+const SessionImage = Image.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(EditorImage);
+  },
+});
+
+function safeImageSource(source) {
+  if (!sessionMode || typeof source !== 'string' || !source) return source;
+  const resolved = resolveFileUrl(source);
+  if (resolved.error) throw new Error(resolved.error);
+  const original = new URL(source, window.location.origin);
+  const tokenKeys = [...original.searchParams.keys()].filter(key => key.toLowerCase() === 'token');
+  if (!resolved.isApi && tokenKeys.length) throw new Error('Đường dẫn ảnh ngoài hệ thống chứa token; hãy thay đường dẫn trước khi lưu.');
+  if (!resolved.isApi) return source;
+  const url = new URL(resolved.url);
+  [...url.searchParams.keys()].filter(key => key.toLowerCase() === 'token').forEach(key => url.searchParams.delete(key));
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function safeImageNodes(node) {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(safeImageNodes);
+  const result = { ...node };
+  if (node.type === 'image' && node.attrs?.src) result.attrs = { ...node.attrs, src: safeImageSource(node.attrs.src) };
+  if (Array.isArray(node.content)) result.content = node.content.map(safeImageNodes);
+  return result;
+}
 
 function slugify(text) {
   return String(text || '')
@@ -72,7 +107,7 @@ const HelpEditor = ({ article, categories, allArticles, presetCategoryId, onClos
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] }, link: { openOnClick: false, autolink: true } }),
-      Image.configure({ inline: false }),
+      SessionImage.configure({ inline: false }),
       Youtube.configure({ controls: true, nocookie: true }),
       Placeholder.configure({ placeholder: 'Soạn nội dung hướng dẫn. Dùng H2/H3 để chia mục...' }),
       Table.configure({ resizable: false }),
@@ -112,9 +147,10 @@ const HelpEditor = ({ article, categories, allArticles, presetCategoryId, onClos
       const fd = new FormData();
       fd.append('file', file);
       fd.append('originalName', file.name);
-      const res = await api.uploadWithAuth('/files/upload', fd, token);
+      const res = await api.uploadWithAuth(sessionMode ? '/admin/help/images' : '/files/upload', fd, token);
       if (!res.success) throw new Error(res.message || 'Upload ảnh lỗi');
-      editor.chain().focus().setImage({ src: `${API_URL}/files/${res.data.id}/image?token=${encodeURIComponent(token)}` }).run();
+      const src = sessionMode ? `/api/files/${res.data.id}/image` : `${API_URL}/files/${res.data.id}/image?token=${encodeURIComponent(token)}`;
+      editor.chain().focus().setImage({ src }).run();
     } catch (err) {
       setError(err.message || 'Upload ảnh lỗi');
     } finally {
@@ -160,9 +196,9 @@ const HelpEditor = ({ article, categories, allArticles, presetCategoryId, onClos
     slug: form.slug.trim() || slugify(form.title),
     category_id: form.category_id === '' ? null : Number(form.category_id),
     summary: form.summary.trim() || null,
-    content_json: contentJson,
+    content_json: safeImageNodes(contentJson),
     videos: form.videos,
-    images: form.images,
+    images: form.images.map(safeImageSource),
     route: form.route.trim() || null,
     tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
     related: form.related,
@@ -229,7 +265,7 @@ const HelpEditor = ({ article, categories, allArticles, presetCategoryId, onClos
                 <ToolbarButton onClick={() => setShowPreview((v) => !v)} active={showPreview} title="Xem trước"><Eye size={14} /></ToolbarButton>
               </div>
               {showPreview ? (
-                <div className="prose prose-sm max-w-none p-3 min-h-[280px]" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+                <HelpHtml className="prose prose-sm max-w-none p-3 min-h-[280px]" html={previewHtml} />
               ) : (
                 <EditorContent editor={editor} />
               )}
@@ -305,7 +341,7 @@ const HelpEditor = ({ article, categories, allArticles, presetCategoryId, onClos
                 <p className="text-xs font-bold uppercase text-base-content/50">Ảnh (gallery)</p>
                 {form.images.map((src, i) => (
                   <div key={i} className="flex items-center gap-1">
-                    <img src={src} alt="" className="h-8 w-12 object-cover rounded border border-base-300" />
+                    <HelpImage src={src} alt="" className="h-8 w-12 object-cover rounded border border-base-300" />
                     <span className="text-xs truncate flex-1">{src.split('/').pop()}</span>
                     <button type="button" className="btn btn-xs btn-ghost text-error" onClick={() => removeImage(i)}><Trash2 size={12} /></button>
                   </div>

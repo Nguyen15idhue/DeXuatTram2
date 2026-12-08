@@ -6,6 +6,8 @@ import { proposalSignatureService as service } from '../../services/api';
 import { ensureDocumentResponse } from '../../utils/proposalDocuments';
 import ProposalDocumentPages from './ProposalDocumentPages';
 import FileUpload from '../dynamic/FileUpload';
+import AuthenticatedImage from '../common/AuthenticatedImage';
+import AuthenticatedFileLink from '../common/AuthenticatedFileLink';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 const labels = { PENDING: 'Đang chờ convert', PROCESSING: 'Đang convert', DRAFT: 'Bản nháp',
@@ -96,7 +98,7 @@ export default function ProposalDocumentRecoveryModal({ proposalId, document, on
     onClose();
     await onApplied();
   });
-  const frozenImage = signer => `${API_URL}/admin/proposal-signatures/${proposalId}/documents/${document.id}/recovery/${row.id}/image/${signer.id}?token=${encodeURIComponent(token)}`;
+  const frozenImage = signer => `${API_URL}/admin/proposal-signatures/${proposalId}/documents/${document.id}/recovery/${row.id}/image/${signer.id}`;
   const uploading = Object.values(uploads).some(Boolean);
   const working = busy || uploading || ['PENDING','PROCESSING'].includes(row?.status);
   const fileId = preview && row?.preview_file_id ? row.preview_file_id : row?.base_file_id;
@@ -108,7 +110,7 @@ export default function ProposalDocumentRecoveryModal({ proposalId, document, on
           <button aria-label="Đóng phục hồi" className="btn btn-ghost btn-sm" disabled={busy || uploading} onClick={onClose}><X size={18} /></button>
         </div>
         <p className="text-sm">Giữ nguyên người ký, thời điểm, file và cấu hình ký gốc. Chỉ bản phục hồi được đổi vị trí/ảnh thiếu. Không sửa file chủ tịch.</p>
-        <a className="link text-sm" href={`${API_URL}/files/${document.source_file_id}/download?token=${encodeURIComponent(token)}`} target="_blank" rel="noreferrer">Tải DOCX gốc để đối chiếu</a>
+        <AuthenticatedFileLink className="link text-sm" file={{ id: document.source_file_id }} download>Tải DOCX gốc để đối chiếu</AuthenticatedFileLink>
         <label className="block text-sm">Lý do phục hồi / đổi bản đang dùng
           <textarea aria-label="Lý do phục hồi" className="textarea textarea-bordered w-full" maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} disabled={working} />
         </label>
@@ -169,7 +171,7 @@ export default function ProposalDocumentRecoveryModal({ proposalId, document, on
                   style={{ left: `${Number(signer.pos_x)*100}%`, top: `${Number(signer.pos_y)*100}%`, width: `${Number(signer.box_width)*100}%`, height: `${Number(signer.box_height)*100}%` }}
                   onPointerDown={event => drag(event, signer)}>
                   <div className="text-center">{signer.signer_department}</div>
-                  {image && !['MISSING','MANUAL'].includes(image.source) && <img src={frozenImage(signer)} alt={`Chữ ký ${signer.full_name}`} draggable={false} className="h-1/2 max-w-full mx-auto object-contain pointer-events-none" />}
+                  {image && !['MISSING','MANUAL'].includes(image.source) && <AuthenticatedImage src={frozenImage(signer)} alt={`Chữ ký ${signer.full_name}`} draggable={false} className="h-1/2 max-w-full mx-auto object-contain pointer-events-none" />}
                   <div className="text-center">{signer.full_name}</div>
                   {row.status === 'DRAFT' && <button aria-label={`Đổi kích thước ${signer.full_name}`} className="absolute bottom-0 right-0 bg-primary w-4 h-4 cursor-se-resize" onPointerDown={event => { event.stopPropagation(); drag(event, signer, true); }} />}
                 </div>;

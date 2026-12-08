@@ -8,6 +8,7 @@ import { listRenderers } from '../../../components/map/renderers';
 import MapCanvas from '../../../components/map/MapCanvas';
 import { CLUSTER_DEFAULTS, CLUSTER_LIMITS, normalizeClusterOptions } from '../../../utils/mapCluster';
 import { useAuth } from '../../../features/identity/AuthContext';
+import { sessionFetch as fetch } from '../../../features/identity/sessionRequest';
 import Toast from '../../../components/Toast';
 import GeocodeConfigPanel from '../../../components/admin/GeocodeConfigPanel';
 import { API_URL } from '../../../services/api';
