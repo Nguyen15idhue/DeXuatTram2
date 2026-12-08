@@ -156,6 +156,7 @@ const AdminMapConfigPage = lazy(
   () => import("./pages/admin/map-config/AdminMapConfigPage"),
 );
 const AdminRolesPage = lazy(() => import("./pages/admin/roles/AdminRolesPage"));
+const AdminSessionsPage = lazy(() => import("./pages/admin/sessions/AdminSessionsPage"));
 const AdminAuditLogPage = lazy(
   () => import("./pages/admin/dashboard/AdminAuditLogPage"),
 );
@@ -789,6 +790,14 @@ function AppRoutes() {
             element={
               <RoleRoute allowed={SUPER_ONLY}>
                 <AdminRolesPage />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/sessions"
+            element={
+              <RoleRoute allowed={SUPER_ONLY}>
+                <AdminSessionsPage />
               </RoleRoute>
             }
           />

@@ -1310,6 +1310,18 @@ export const adminUserService = {
   }
 };
 
+export const sessionAdminService = {
+  getAll(params, token) {
+    return api.getWithAuth(`/admin/auth-sessions?${new URLSearchParams(params)}`, token);
+  },
+  revoke(id, userId, token) {
+    return api.postWithAuth(`/admin/auth-sessions/${id}/revoke`, { user_id: userId }, token);
+  },
+  revokeAll(userId, expectedVersion, token) {
+    return api.postWithAuth(`/admin/auth-sessions/users/${userId}/revoke-all`, { expected_version: expectedVersion }, token);
+  },
+};
+
 export const authService = {
   login(identifier, password, remember = false) {
     return api.post('/auth/login', { email: identifier, password, remember });

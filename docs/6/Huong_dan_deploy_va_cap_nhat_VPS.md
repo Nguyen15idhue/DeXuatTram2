@@ -117,6 +117,85 @@ Rollback phải được diễn tập: giữ image và secret cũ, không xóa b
 
 Kiểm thử cấu hình: `node --test backend\tests\sessionConfig.test.js frontend\vite.session.test.js`. MySQL cô lập: `npm --prefix backend run test:auth:integration`. Browser bản build Docker: `npx playwright test FE-session-deployment --project=chromium --workers=1`, chỉ chạy loopback, cần `E2E_BASE_URL`, `SESSION_TEST_EMAIL`, `SESSION_TEST_PASSWORD` của tài khoản fixture riêng, không dùng tài khoản thật trong test.
 
+### 1.3 Quản lý phiên và kế hoạch nghiệm thu local
+
+**Màn hình quản lý phiên:** đăng nhập SUPER_ADMIN → Hệ thống → Quản lý phiên (`/admin/sessions`). Sidebar chỉ hiện khi frontend bật phiên mới. API `/api/admin/auth-sessions` chỉ được gắn khi backend bật phiên mới; cả API và route frontend chặn mọi role khác, kể cả ADMIN.
+
+- SUPER_ADMIN xem và thu hồi phiên của mọi tài khoản, kể cả SUPER_ADMIN khác. Bộ lọc tên/email, tài khoản, trạng thái kết hợp AND; phân trang tại SQL. Danh mục chọn tài khoản dùng options đang hoạt động hiện có; tìm kiếm bảng và trạng thái Tất cả vẫn bao gồm phiên của tài khoản bị khóa.
+- Hiển thị tài khoản, mã phiên rút gọn, phiên hiện tại, ghi nhớ, thời gian tạo/hoạt động/hết hạn, trạng thái và lý do thu hồi. API không trả access token, refresh token, hash hoặc mật khẩu; response không cache.
+- **Thu hồi phiên** chỉ ảnh hưởng phiên mới đã chọn; **Đăng xuất tất cả** tăng `users.token_version` và đánh dấu phiên trong cùng transaction, nên chặn cả JWT cũ. Có thể chọn một tài khoản đang hoạt động để thu hồi tất cả ngay cả khi bảng chưa có phiên mới của tài khoản đó.
+- Thu hồi tất cả dùng phiên bản tài khoản từ danh sách. Xung đột trả 409 và phải kiểm tra lại trước khi xác nhận lần nữa. Backend khóa tài khoản và kiểm tra lại quyền/phiên người thực hiện; thao tác ghi không tự gửi lại khi lỗi mạng.
+- Có xác nhận trước thao tác; nếu bao gồm phiên đang dùng thì cảnh báo và đưa về đăng nhập, đồng bộ các tab cùng phiên. Thu hồi áp dụng với yêu cầu tiếp theo, không thu hồi dữ liệu đã tải hoặc hoàn tác yêu cầu đã bắt đầu. Không đổi mật khẩu hoặc khóa tài khoản; đăng nhập mới sau thao tác vẫn được phép.
+- Không có migration mới. Dùng schema 268–270 hiện có. `revoke_reason` lưu loại thu hồi; log vận hành `[SessionAdmin]` ghi ID người thực hiện/tài khoản và số phiên, không ghi token. Chưa có nhật ký bảo mật lâu dài theo từng người thực hiện trong DB.
+- Đây là danh sách phiên còn được lưu, không phải lịch sử đăng nhập hoặc danh sách thiết bị vật lý. “Còn hiệu lực” không có nghĩa đang online; trạng thái phản ánh tài khoản, phiên bản token, thu hồi và hạn DB tại lúc tải. Worker có thể dọn phiên hết hạn. Chưa thu thập IP/trình duyệt, chưa giới hạn thiết bị và chưa có OTP.
+
+**Nguyên tắc nghiệm thu:**
+
+1. Dùng đúng origin local đã cấu hình và browser context/profile riêng. Không đổi đồng hồ máy, cutoff chung hoặc thời gian/mật khẩu của tài khoản thật để giả lập hết hạn.
+2. Các ca thay đổi mật khẩu/khóa/thu hồi/chuyển tài khoản chỉ dùng tài khoản giả chuyên dụng. Các ca thay đổi nghiệp vụ dùng dữ liệu giả trong môi trường cô lập; không thao tác trên hồ sơ đang dùng.
+3. Với mỗi lỗi, ghi bước tái hiện, role, đường dẫn API, HTTP status và thông báo đã che thông tin nhạy cảm. Không chụp/lưu access token, refresh cookie, mật khẩu hoặc payload khách hàng. Tắt Playwright trace khi chạy với backend local có dữ liệu hiện tại.
+4. Chạy tự động trước, sau đó test tay các luồng còn thiếu. Nghiệm thu local không thay thế HTTPS/proxy, NAT/rate limit, migration/khôi phục backup và kiểm thử staging.
+
+| Nhóm | Thao tác nghiệm thu | Kết quả bắt buộc | Bằng chứng tự động / phần cần test tay |
+|---|---|---|---|
+| Đăng nhập và lưu token | Đăng nhập, F5, mở tab mới, đăng xuất | Login gọi `/auth/session/login`; refresh cookie HttpOnly; không có access token trong Local Storage; các tab cùng phiên đăng xuất | `FE-session-deployment`; người dùng đã thử đăng nhập và một số tệp, cần tiếp tục các nhóm dưới |
+| Access token 15 phút | Gần hết hạn, tiếp tục đọc dữ liệu | Refresh thành công, cookie rotation, không gián đoạn màn hình; không yêu cầu đăng nhập lại khi phiên còn hiệu lực | `FE-session-management` dùng đồng hồ browser riêng trước ngưỡng hết hạn; có thể bổ sung test tay để tab >15 phút rồi thao tác |
+| Không hoạt động / ghi nhớ | Kiểm tra hạn 7 ngày/30 ngày; focus/polling không phải tương tác | Không tự gia hạn chỉ do request/focus; tương tác thật được giới hạn tối đa một lần/60 giây giữa các tab | MySQL integration + unit coordinator; không chờ nhiều ngày hoặc chỉnh DB đang dùng |
+| Nhiều tab / chuyển tài khoản | Hai tab truy vấn, đổi tài khoản ở tab còn lại | Không dùng token hoặc hiển thị response của tài khoản trước; không gửi lại thao tác ghi/stream | Unit coordinator/transport và browser session harness; test tay đổi tài khoản với hai tài khoản giả |
+| Quản lý phiên | SUPER_ADMIN xem, lọc, phân trang, hủy xác nhận, thu hồi phiên khác | Một phiên bị chặn access/refresh, phiên khác còn dùng; danh sách không lộ token/hash; thời gian đọc từ DB UTC | MySQL integration + `FE-session-management`; test tay thêm trên màn hình hẹp |
+| Đăng xuất tất cả | Thu hồi tài khoản có nhiều phiên và tài khoản chỉ dùng JWT cũ | Access/refresh/JWT cũ đều bị chặn; phiên mới sau đó đăng nhập bình thường; bản xác nhận cũ trả 409 | MySQL integration; browser kiểm tra tự thu hồi và đăng xuất nhiều tab |
+| Quyền quản lý | ADMIN/SALES/CTV/NPP/MKT vào URL hoặc gọi API trực tiếp | Không thấy menu; frontend không mở màn hình, API trả 403; khách trả 401 | MySQL integration kiểm tra mọi role; browser kiểm tra ADMIN |
+| Mật khẩu / khóa | Đổi/reset mật khẩu, khóa/mở khóa tài khoản giả; mật khẩu quá hạn | Phiên trước bị vô hiệu; quá hạn chỉ được đổi mật khẩu rồi đăng nhập lại, không truy cập nghiệp vụ | MySQL integration; `FE-session-local-acceptance` đổi mật khẩu qua Profile thật và kiểm tra tab/access cũ; harness cô lập kiểm tra quá hạn, không sửa ngày của tài khoản thật |
+| Tệp và nghiệp vụ | Ảnh, PDF nhiều trang, DOCX/Excel, upload, download, ZIP, xuất Excel; xem bản đồ/đề xuất/Lead theo role | Tệp được phép mở/tải đúng, ngoài quyền bị chặn; không mang dữ liệu tài khoản trước sau đổi phiên | Đã bổ sung DOCX/Excel thật trên Docker, upload/preview/download API khớp bytes và UI ngoài quyền; harness cô lập đạt PDF 3 trang/Range và ZIP khớp bytes. Chưa thay thế kiểm thử các endpoint xuất Excel/ZIP nghiệp vụ và scope từng phân hệ |
+| Mất mạng / lỗi server | Tắt mạng khi đọc; thử hủy thu hồi; mô phỏng lỗi ghi bằng fixture | Hiện lỗi rõ, không báo thành công hoặc tự gửi lại lệnh; khi không chắc kết quả phải tải lại kiểm tra | Unit transport/coordinator; test tay đọc và thao tác trên phiên giả |
+| Chuyển tiếp / restart | Kiểm tra cutoff trên DB thử, restart backend local | Cutoff/chính sách không gia hạn; token cũ bị chặn đúng mốc; worker nghiệp vụ vẫn chạy ở chế độ thường | MySQL integration kiểm tra ranh giới; không thay cutoff DB hiện tại để thử |
+
+**Lệnh kiểm thử có thể chạy lại:**
+
+```powershell
+node --test backend\tests\accessTokens.test.js backend\tests\refreshTokens.test.js backend\tests\sessionConfig.test.js frontend\src\features\identity\sessionCoordinator.test.js frontend\src\features\identity\sessionRequest.test.js
+npm --prefix backend run test:auth:integration
+```
+
+Integration tự tạo/dọn MySQL riêng, cần image `mysql:8.0.44-debian`. Các kiểm tra quản lý phiên được gọi trong integration, gồm cạnh tranh refresh/thu hồi, phiên còn lại, JWT cũ, tài khoản không có phiên mới, xung đột phiên bản và tự thu hồi.
+
+Browser trên bản build Docker cần `E2E_BASE_URL=http://localhost:5173`, `SESSION_TEST_EMAIL`/`SESSION_TEST_PASSWORD` của **SUPER_ADMIN giả riêng**, và `SESSION_TEST_ADMIN_EMAIL`/`SESSION_TEST_ADMIN_PASSWORD` của **ADMIN giả riêng** trong môi trường tiến trình chạy test:
+
+```powershell
+npx playwright test FE-session-deployment FE-session-management --project=chromium --workers=1 --trace=off
+```
+
+Bài test thu hồi toàn bộ phiên của SUPER_ADMIN fixture, không dùng tài khoản vận hành. Người chạy phải tạo/dọn đúng hai tài khoản giả và phiên của chúng; không in credentials. Dọn fixture sau kiểm tra kể cả khi test lỗi.
+
+**Nghiệm thu bổ sung đã chạy đạt:**
+
+```powershell
+$env:RUN_AUTH_MEDIA_BROWSER_TEST='1'
+$env:RUN_AUTH_SESSION_BROWSER_TEST='1'
+npm --prefix backend run test:auth:integration
+Remove-Item Env:RUN_AUTH_MEDIA_BROWSER_TEST, Env:RUN_AUTH_SESSION_BROWSER_TEST
+node --test backend\tests\securityInfrastructure.test.js
+```
+
+Integration dùng backend/MySQL/Vite riêng: PDF 3 trang lớn hơn 64 KiB có nhiều request Range, cuộn trang cuối; FileListPopup tải ZIP qua session và so toàn bộ bytes hai entry. Đây là harness thật, không phải API giả, nhưng không đại diện toàn bộ UI nghiệp vụ. SMTP unit test không gửi thư.
+
+Hai ca trên **bản build Docker local** tự tạo/dọn đúng hai tài khoản CTV giả và các file của chúng, không đụng hồ sơ nghiệp vụ:
+
+```powershell
+$env:RUN_LOCAL_SESSION_ACCEPTANCE='1'
+$env:E2E_BASE_URL='http://localhost:5173'
+npx playwright test FE-session-local-acceptance --project=chromium --workers=1 --trace=off
+Remove-Item Env:RUN_LOCAL_SESSION_ACCEPTANCE, Env:E2E_BASE_URL
+```
+
+Test chỉ chấp nhận loopback có origin trùng cấu hình phiên của `station-backend`, chặn request browser ra ngoài, tắt trace/video/screenshot. Cần container backend/frontend/MySQL đang chạy, schema hiện tại và dependencies Playwright/ExcelJS/JSZip đã cài. Đã đạt upload thật DOCX/XLSX, xem trước Word qua LibreOffice/PDF và bảng Excel, download API đúng bytes, UI chặn người khác, đổi mật khẩu Profile, đăng xuất tab khác và access cũ 401. Trang xem file không có nút download; download ở ca này kiểm qua API, còn download ZIP UI được kiểm trong harness ở trên.
+
+Test tự cleanup theo ID/email fixture, gồm file PDF cache do Word preview tạo ra. Nếu bị cưỡng bức dừng hoặc cleanup báo lỗi, phải đối chiếu fixture của đúng lượt rồi dọn; không xóa tài khoản/file bằng wildcard. Không cần rebuild Docker cho thay đổi chỉ gồm test/tài liệu.
+
+**Điều kiện chuyển sang bước thiết bị/OTP:** kiểm thử tự động đạt, hoàn thành ma trận nghiệp vụ/tệp bằng các role thực tế cần dùng, không còn lỗi chặn đăng nhập/refresh/thu hồi hoặc rò dữ liệu khi đổi tài khoản. Chưa bật giới hạn thiết bị/OTP và chưa triển khai VPS trong đợt này.
+
+Kế hoạch chi tiết và các giá trị **đề xuất chờ duyệt**: [OTP email và trình duyệt tin cậy](./Ke_hoach_OTP_email_va_trinh_duyet_tin_cay.md). Có thể duyệt kế hoạch trước khi hoàn tất các ca nghiệp vụ còn lại, nhưng chưa bật bắt buộc cho toàn bộ tài khoản.
+
 ## 2. Yêu cầu VPS
 
 - Ubuntu 22.04 / 24.04 LTS, tối thiểu **2 vCPU / 2 GB RAM** (1 GB thì bắt buộc thêm swap — Vite build dễ OOM), 40 GB SSD.

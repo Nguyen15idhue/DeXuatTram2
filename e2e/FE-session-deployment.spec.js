@@ -44,7 +44,7 @@ test('built frontend uses regular sessions with reload and cross-tab logout', as
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
     await page.waitForURL('**/login');
     await second.waitForURL('**/login');
-    expect((await context.cookies()).some(value => value.name === 'tmt_refresh')).toBe(false);
+    await expect.poll(async () => (await context.cookies()).some(value => value.name === 'tmt_refresh')).toBe(false);
   } finally {
     await context.close();
   }

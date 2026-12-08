@@ -407,8 +407,12 @@ async function runLocalAppFileTest(setup, fixtureDirectory, imagePath, pdfPath, 
   const { PDFDocument } = require('pdf-lib');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   const pdfDocument = await PDFDocument.create();
-  pdfDocument.addPage([300, 400]);
+  for (let page = 1; page <= 3; page++) {
+    pdfDocument.addPage([300, 400]).drawText(`Session fixture page ${page}`, { x: 20, y: 200, size: 12 });
+  }
+  await pdfDocument.attach(randomBytes(100000), 'fixture.bin');
   const pdf = Buffer.from(await pdfDocument.save());
+  assert.ok(pdf.length > 65536);
   const password = randomBytes(16).toString('hex');
   const hashedPassword = await bcrypt.hash(password, 4);
   fs.writeFileSync(imagePath, png);
@@ -554,7 +558,7 @@ async function runLocalAppFileTest(setup, fixtureDirectory, imagePath, pdfPath, 
     await setup.query("UPDATE help_articles SET status='archived'");
     assert.equal((await getFile('/api/files/3/image', null)).status, 403);
     if (browserTest) await exerciseRealFileBrowser(port, frontendPort, ownerToken, otherToken);
-    if (sessionBrowserTest) await exerciseRealSessionBrowser(setup, port, frontendPort, password);
+    if (sessionBrowserTest) await exerciseRealSessionBrowser(setup, port, frontendPort, password, { png, pdf });
     const logout = await fetch(`http://127.0.0.1:${port}/api/auth/session/logout`, {
       method: 'POST',
       headers: { Origin: origin, 'X-TMT-Session': '1', 'Content-Type': 'application/json', Cookie: cookie },
@@ -573,7 +577,7 @@ async function runLocalAppFileTest(setup, fixtureDirectory, imagePath, pdfPath, 
   }
 }
 
-async function exerciseRealSessionBrowser(setup, apiPort, frontendPort, password) {
+async function exerciseRealSessionBrowser(setup, apiPort, frontendPort, password, fixtures) {
   const { chromium } = require('@playwright/test');
   const frontend = path.join(__dirname, '..', '..', 'frontend');
   const cacheDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tmt-session-vite-'));
@@ -618,7 +622,7 @@ async function exerciseRealSessionBrowser(setup, apiPort, frontendPort, password
     const fileRequests = [];
     page.on('request', request => {
       if (new URL(request.url()).pathname.startsWith('/api/files/')) {
-        fileRequests.push({ url: request.url(), authorization: request.headers().authorization });
+        fileRequests.push({ url: request.url(), authorization: request.headers().authorization, range: request.headers().range });
       }
     });
     const mount = async target => {
@@ -636,6 +640,23 @@ async function exerciseRealSessionBrowser(setup, apiPort, frontendPort, password
     await app.getByAltText('Ảnh thử').waitFor();
     await app.getByRole('button', { name: 'Xem PDF thử' }).click();
     await app.locator('canvas').first().waitFor({ timeout: 30000 });
+    await app.getByText('Trang 1 / 3', { exact: true }).waitFor();
+    await app.locator('[data-pdf-page="3"]').scrollIntoViewIfNeeded();
+    await app.getByText('Trang 3 / 3', { exact: true }).waitFor();
+    await app.locator('[data-pdf-page="3"] canvas').waitFor();
+    assert.ok(await app.locator('[data-pdf-page="3"] canvas').evaluate(canvas => canvas.width > 0));
+    assert.ok(fileRequests.filter(request => request.range && new URL(request.url).pathname === '/api/files/2/preview').length > 1);
+    await app.getByRole('button', { name: 'Tải bộ tệp thử' }).click();
+    await app.getByLabel('Chọn tất cả').check();
+    const downloadReady = page.waitForEvent('download');
+    await app.getByRole('button', { name: 'Tải xuống 2 file', exact: true }).click();
+    const download = await downloadReady;
+    assert.match(download.suggestedFilename(), /^tonghop_\d+\.zip$/);
+    const zip = await require('jszip').loadAsync(fs.readFileSync(await download.path()));
+    assert.deepEqual(Object.keys(zip.files).filter(name => !zip.files[name].dir).sort(), ['files/document.pdf', 'files/image.png']);
+    assert.deepEqual(await zip.file('files/image.png').async('nodebuffer'), fixtures.png);
+    assert.deepEqual(await zip.file('files/document.pdf').async('nodebuffer'), fixtures.pdf);
+    await app.getByRole('button', { name: '✕', exact: true }).click();
     assert.ok(fileRequests.some(request => new URL(request.url).pathname === '/api/files/1/image'));
     assert.ok(fileRequests.some(request => new URL(request.url).pathname === '/api/files/2/preview'));
     for (const request of fileRequests) {
@@ -864,6 +885,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const app = express();
     app.use(express.json(), restrictLeadPortal);
     app.use('/api/auth/session', createSessionRoutes({ origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true }));
+    app.use('/api/admin/auth-sessions', require('../src/modules/identity/sessionAdmin.routes'));
     app.get('/api/admin/leads', requireAuth, (req, res) => res.json(req.user));
     app.get('/api/admin/reports', requireAuth, (req, res) => res.json(req.user));
     app.get('/api/proposals', optionalAuth, (req, res) => res.json({ role: req.user?.role || 'guest' }));
@@ -872,6 +894,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     });
     try {
       const base = `http://127.0.0.1:${server.address().port}`;
+      await require('./sessionAdministrationChecks')(setup, sessions, base);
       const portalSession = await sessions.createSession(2, 0, false);
       const portalToken = signAccessToken({ userId: 2, sessionId: portalSession.id, tokenVersion: 0 }, process.env.ACCESS_TOKEN_SECRET);
       const adminToken = signAccessToken({ userId: 1, sessionId: normal.id, tokenVersion: 0 }, process.env.ACCESS_TOKEN_SECRET);

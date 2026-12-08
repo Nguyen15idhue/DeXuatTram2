@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/identity/AuthContext";
+import { sessionMode } from "../../features/identity/sessionMode";
 import { useState, useEffect } from "react";
 import {
   canAccessCustomers,
@@ -269,6 +270,13 @@ const configGroups = [
         label: "Phân quyền",
         icon: ShieldCheck,
         roles: ["SUPER_ADMIN"],
+      },
+      {
+        path: "/admin/sessions",
+        label: "Quản lý phiên",
+        icon: ShieldCheck,
+        roles: ["SUPER_ADMIN"],
+        access: () => sessionMode,
       },
     ],
   },

@@ -8,12 +8,22 @@ import { api } from '../src/services/api';
 import { useState } from 'react';
 import AuthenticatedImage from '../src/components/common/AuthenticatedImage';
 import PdfPageViewer from '../src/components/common/PdfPageViewer';
+import FileListPopup from '../src/components/dynamic/FileListPopup';
 
 function Probe() {
   const { user, token, loading, logout } = useAuth();
   const [result, setResult] = useState('');
   const [showImage, setShowImage] = useState(false);
   const [showPdf, setShowPdf] = useState(false);
+  const [zipFiles, setZipFiles] = useState(null);
+  const openFiles = async () => {
+    try {
+      const responses = await Promise.all([1, 2].map(id => api.getWithAuth(`/files/${id}`, token)));
+      setZipFiles(responses.map(response => response.data));
+    } catch (error) {
+      setResult(error.message);
+    }
+  };
   const loadProtected = async () => {
     try {
       const response = await api.getWithAuth('/test/protected', token);
@@ -41,8 +51,10 @@ function Probe() {
       {user && <button type="button" onClick={upload}>Upload thử</button>}
       {user && <button type="button" onClick={() => setShowImage(true)}>Xem ảnh thử</button>}
       {user && <button type="button" onClick={() => setShowPdf(true)}>Xem PDF thử</button>}
+      {user && <button type="button" onClick={openFiles}>Tải bộ tệp thử</button>}
       {user && showImage && <AuthenticatedImage src="/api/files/1/image" alt="Ảnh thử" />}
       {user && showPdf && <div style={{ height: 600 }}><PdfPageViewer fileId={2} token={token} /></div>}
+      {user && zipFiles && <FileListPopup files={zipFiles} onClose={() => setZipFiles(null)} />}
       {user && <button type="button" onClick={logout}>Đăng xuất thử</button>}
     </div>
   );

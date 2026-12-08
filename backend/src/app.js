@@ -147,6 +147,7 @@ app.use('/api', testRoutes);
 if (sessionConfig) {
   const { createSessionRoutes } = require('./modules/identity/session.routes');
   app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
+  app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessionAdmin.routes'));
 }
 if (localSessionConfig) {
   app.post(['/api/auth/login', '/api/auth/register'], (req, res) =>
