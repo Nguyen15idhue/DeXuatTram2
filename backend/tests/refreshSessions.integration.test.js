@@ -1046,6 +1046,10 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     await exercisePolicyRoutes(setup, sessions);
     await exerciseLocalApp(setup);
     await require('./emailOtpChecks')(setup, runMigrationWithDelimiters);
+    await require('./passwordRecoveryChecks')(setup);
+    if (process.env.RUN_PASSWORD_RECOVERY_BROWSER_TEST === '1') {
+      await require('./passwordRecoveryBrowserChecks')(setup);
+    }
     if (process.env.RUN_AUTH_SESSION_BROWSER_TEST === '1') {
       await require('./emailOtpBrowserChecks')(setup);
     }

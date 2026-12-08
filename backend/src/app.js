@@ -4,6 +4,7 @@ const { isLocalSessionEnabled } = require('./modules/identity/localSessionConfig
 const { validateSessionConfig } = require('./modules/identity/sessionConfig');
 const sessionConfig = validateSessionConfig();
 require('./modules/identity/emailOtpConfig').getEmailOtpConfig();
+const recoveryConfig = require('./modules/identity/passwordRecoveryConfig').getPasswordRecoveryConfig();
 const localSessionConfig = isLocalSessionEnabled() ? sessionConfig : null;
 const express = require('express');
 const cors = require('cors');
@@ -227,11 +228,13 @@ app.get('/health', (req, res) => {
 // Start server
 async function startServer() {
   await require('./modules/identity/emailOtpConfig').initializeEmailOtpPolicy();
+  await require('./modules/identity/passwordRecoveryConfig').validateRecoverySchema();
   if (sessionConfig && !localSessionConfig) {
     await require('./modules/identity/legacyTransition').initializeSessionPolicy();
   }
   app.listen(PORT, localSessionConfig ? '127.0.0.1' : '0.0.0.0', () => {
   if (sessionConfig) require('./workers/authSessionCleanupWorker').start();
+  if (recoveryConfig) require('./workers/passwordRecoveryWorker').start();
   if (localSessionConfig) {
     console.log(`Auth local test server running on port ${PORT}`);
     return;

@@ -76,6 +76,7 @@ async function main() {
         RUN_AUTH_SESSION_INTEGRATION_TESTS: '1',
         RUN_AUTH_MEDIA_BROWSER_TEST: process.env.RUN_AUTH_MEDIA_BROWSER_TEST,
         RUN_AUTH_SESSION_BROWSER_TEST: process.env.RUN_AUTH_SESSION_BROWSER_TEST,
+        RUN_PASSWORD_RECOVERY_BROWSER_TEST: process.env.RUN_PASSWORD_RECOVERY_BROWSER_TEST,
       },
     });
     if (result.error) throw new Error(`Không thể chạy kiểm thử: ${result.error.message}`);
@@ -91,7 +92,10 @@ async function main() {
     const otpMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '271-email-otp-and-browser-trust.sql'), 'utf8');
     docker(mysqlArgs, otpMigration);
     docker(mysqlArgs, otpMigration);
-    console.log('[AuthSessionTest] Migrations 269–271 chạy lặp thành công bằng MySQL CLI.');
+    const recoveryMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '272-password-recovery.sql'), 'utf8');
+    docker(mysqlArgs, recoveryMigration);
+    docker(mysqlArgs, recoveryMigration);
+    console.log('[AuthSessionTest] Migrations 269–272 chạy lặp thành công bằng MySQL CLI.');
   } finally {
     if (containerId && /^[a-f0-9]{64}$/.test(containerId)) docker(['stop', '--time', '5', containerId]);
   }

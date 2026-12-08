@@ -46,6 +46,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     }
     return next();
   });
+  router.use('/recovery', require('./passwordRecovery.routes').createRecoveryRoutes({ origin }));
 
   const readCookie = (req, name = COOKIE_NAME) => {
     const values = (req.headers.cookie || '').split(';')

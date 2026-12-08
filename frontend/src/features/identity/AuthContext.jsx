@@ -216,6 +216,10 @@ export const SessionAuthProvider = ({ children }) => {
       }
       if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
       if (!response.ok || data?.success !== true || !data.data?.user) {
+        if (response.status === 401 &&
+            ["SESSION_INVALID", "PASSWORD_CHANGE_REQUIRED"].includes(data?.code)) {
+          await coordinator.observeAuthFailure(expected, currentToken, data.code, data.message);
+        }
         throw new Error(data?.message || "Không thể tải thông tin tài khoản.");
       }
       if (mounted.current) {
@@ -264,6 +268,13 @@ export const SessionAuthProvider = ({ children }) => {
         setToken((previous) => coordinator.getToken() || previous);
         return;
       }
+      if (window.location.pathname === "/forgot-password") {
+        activeGeneration.current = null;
+        setAccount(null);
+        setToken(null);
+        setLoading(false);
+        return;
+      }
       activeGeneration.current = state.generation;
       setActivityMessage("");
       setAccount(null);
@@ -299,6 +310,20 @@ export const SessionAuthProvider = ({ children }) => {
       onStorage({ key: STORAGE_KEY });
     };
     window.addEventListener("focus", reconcile);
+    const onRecoveryExit = () => {
+      if (window.location.pathname === "/forgot-password") return;
+      const current = coordinator.getState();
+      if (current?.status !== "active" || activeGeneration.current !== current.generation) {
+        reconcile();
+        return;
+      }
+      loadSession().catch(error => {
+        if (active && matchesGeneration(current.generation)) {
+          setSessionMessage(error.message || "Không thể kiểm tra lại phiên.");
+        }
+      });
+    };
+    window.addEventListener("recovery:exit", onRecoveryExit);
     document.addEventListener("visibilitychange", reconcile);
     try {
       sync(coordinator.getState());
@@ -314,6 +339,7 @@ export const SessionAuthProvider = ({ children }) => {
       unregisterCoordinator();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", reconcile);
+      window.removeEventListener("recovery:exit", onRecoveryExit);
       document.removeEventListener("visibilitychange", reconcile);
     };
   }, [coordinator, loadSession]);
@@ -323,7 +349,8 @@ export const SessionAuthProvider = ({ children }) => {
     let active = true;
     let pending = false;
     const onActivity = (event) => {
-      if (!event.isTrusted || event.repeat || document.visibilityState !== "visible" || pending) return;
+      if (window.location.pathname === "/forgot-password" || !event.isTrusted || event.repeat ||
+          document.visibilityState !== "visible" || pending) return;
       const expected = account.session;
       pending = true;
       coordinator.activity(expected).then(() => {

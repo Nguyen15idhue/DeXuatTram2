@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import ErrorMessage from '../../../components/ErrorMessage';
 import { LogIn } from 'lucide-react';
+import { recoveryAvailable } from '../recoveryCoordinator';
+import { sessionMode } from '../sessionMode';
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState('');
@@ -15,10 +17,28 @@ const LoginPage = () => {
   const [otpCode, setOtpCode] = useState('');
   const [trustBrowser, setTrustBrowser] = useState(false);
   const [clock, setClock] = useState(Date.now());
+  const [recoveryEnabled, setRecoveryEnabled] = useState(false);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const { login, logout, sessionState, sessionMessage, retrySession, changeExpiredPassword,
     verifyOtp, resendOtp, cancelOtp, abandonOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    let active = true;
+    if (!sessionMode || !navigator.locks?.request) return undefined;
+    setRecoveryError('');
+    recoveryAvailable(window.fetch.bind(window)).then(enabled => {
+      if (active) setRecoveryEnabled(enabled);
+    }).catch(cause => {
+      if (active) {
+        setRecoveryEnabled(false);
+        setRecoveryError(cause.message || 'Không thể kiểm tra chức năng khôi phục.');
+      }
+    });
+    return () => { active = false; };
+  }, [recoveryAttempt]);
 
   useEffect(() => {
     setOtpCode('');
@@ -222,6 +242,15 @@ const LoginPage = () => {
               {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
             </button>
           </div>
+          {recoveryEnabled && <div className="text-center mt-3">
+            <Link to="/forgot-password" className="link link-primary">Quên mật khẩu?</Link>
+          </div>}
+          {recoveryError && <div className="text-center mt-3">
+            <p role="status" className="text-sm">{recoveryError}</p>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRecoveryAttempt(value => value + 1)}>
+              Thử kiểm tra khôi phục
+            </button>
+          </div>}
         </form>
         )}
         {needsLogout && <button type="button" className="btn btn-outline mt-3" disabled={loading} onClick={retryLogout}>Thử xác nhận đăng xuất</button>}

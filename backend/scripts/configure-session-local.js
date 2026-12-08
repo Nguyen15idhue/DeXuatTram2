@@ -17,6 +17,7 @@ const filename = path.resolve(__dirname, '../../.env');
 const original = fs.readFileSync(filename, 'utf8');
 const parsed = dotenv.parse(original);
 const enableOtp = process.argv.includes('--enable-email-otp');
+const enableRecovery = process.argv.includes('--enable-password-recovery');
 if (!parsed.JWT_SECRET) throw new Error('Cần giữ JWT_SECRET hiện có để chuyển tiếp JWT cũ');
 if (parsed.ACCESS_TOKEN_SECRET &&
     (!/^[0-9a-f]{64}$/i.test(parsed.ACCESS_TOKEN_SECRET) ||
@@ -43,6 +44,15 @@ if (enableOtp) {
   Object.assign(updates, {
     AUTH_EMAIL_OTP_ENABLED: 'true', AUTH_BROWSER_TRUST_ENABLED: 'true', OTP_HMAC_SECRET: secret,
   });
+}
+if (enableRecovery) {
+  const { getPasswordRecoveryConfig } = require('../src/modules/identity/passwordRecoveryConfig');
+  const recoveryUpdates = {
+    AUTH_PASSWORD_RECOVERY_ENABLED: 'true',
+    PASSWORD_RECOVERY_HMAC_SECRET: parsed.PASSWORD_RECOVERY_HMAC_SECRET || randomBytes(32).toString('hex'),
+  };
+  getPasswordRecoveryConfig({ ...parsed, ...updates, ...recoveryUpdates });
+  Object.assign(updates, recoveryUpdates);
 }
 const seen = new Set();
 const newline = original.includes('\r\n') ? '\r\n' : '\n';

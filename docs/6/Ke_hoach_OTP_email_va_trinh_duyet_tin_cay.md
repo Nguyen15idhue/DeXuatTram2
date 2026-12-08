@@ -19,6 +19,8 @@ Mục tiêu tiếp theo:
 
 “Trình duyệt tin cậy” là một browser profile giữ cookie bí mật, không chứng minh thiết bị vật lý. Profile khác, chế độ riêng tư hoặc xóa cookie có thể yêu cầu OTP mới. Cookie bị đánh cắp vẫn là rủi ro; OTP email không chống phishing và không được quảng bá là MFA chống phishing hoặc đạt chuẩn bảo đảm cao.
 
+Thiết kế, trạng thái triển khai và hướng dẫn bật bước tiếp theo: [Quên và khôi phục mật khẩu](./Ke_hoach_quen_va_khoi_phuc_mat_khau.md). Recovery dùng challenge/key riêng, không thay đổi hoặc bỏ qua policy OTP hiện có; việc bật trên DB đang dùng được thực hiện riêng sau nghiệm thu.
+
 ## 2. Bằng chứng nghiệm thu nền tảng
 
 | Phần | Bằng chứng | Giới hạn |

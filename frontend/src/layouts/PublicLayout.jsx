@@ -1,12 +1,13 @@
 import { Suspense } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../features/identity/AuthContext';
 import RouteFallback from '../components/RouteFallback';
 
 const PublicLayout = () => {
   const { isAuthenticated, canAccessPanel } = useAuth();
+  const { pathname } = useLocation();
 
-  if (isAuthenticated) {
+  if (isAuthenticated && pathname !== '/forgot-password') {
     return <Navigate to={canAccessPanel ? '/admin' : '/map'} replace />;
   }
 

@@ -30,6 +30,7 @@ import { isOnStationFullManager } from "./utils/chargingFulfillment";
 import { canAccessRefund } from "./utils/refundAccess";
 
 const LoginPage = lazy(() => import("./features/identity/pages/LoginPage"));
+const ForgotPasswordPage = lazy(() => import("./features/identity/pages/ForgotPasswordPage"));
 const RegisterPage = lazy(() => import("./features/identity/pages/RegisterPage"));
 
 const MapPage = lazy(() => import("./pages/user/MapPage"));
@@ -202,7 +203,7 @@ const SIGNING_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "CTV", "NPP"];
 const ESIGN_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"];
 const PANEL_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"];
 const CHARGING_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "CTV", "NPP"];
-const HIDE_ASSISTANT_PATHS = ["/login", "/register", "/map"];
+const HIDE_ASSISTANT_PATHS = ["/login", "/register", "/forgot-password", "/map"];
 
 import "./App.css";
 
@@ -253,6 +254,9 @@ function AppRoutes() {
     return (
       <Routes>
         <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
+        <Route element={<PublicLayout />}>
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        </Route>
         <Route element={<UserLayout />}>
           <Route path="/map" element={<MapPage />} />
           <Route
@@ -272,6 +276,7 @@ function AppRoutes() {
         <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
         <Route element={<PublicLayout />}>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           {/* <Route path="/register" element={<RegisterPage />} /> */}
         </Route>
 

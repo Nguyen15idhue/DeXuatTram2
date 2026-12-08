@@ -325,6 +325,10 @@ Chỉ commit các thay đổi đã rà soát, không đưa `.env` local lên ser
 
 Trên server, kiểm tra worktree rồi mới `git pull --ff-only`. Nếu Git báo file local bị sửa, bao gồm file build cũ từng được theo dõi, dừng để sao lưu/đối chiếu; không dùng `git reset --hard` hoặc `git clean` để ép cập nhật. Giữ `.env` và volume server hiện có. Đối chiếu migration trước khi chọn cách build/recreate; không chạy ngay `update.sh` khi còn migration pending chưa duyệt.
 
+### 1.7 Kế hoạch quên và khôi phục mật khẩu
+
+Xem [thiết kế và hướng dẫn bật khôi phục mật khẩu](./Ke_hoach_quen_va_khoi_phuc_mat_khau.md), đặc biệt mục 14: mã 6 số gửi đến email đã lưu, yêu cầu bằng email/SĐT, không tự đăng nhập và thu hồi phiên/trust sau reset thành công. Cờ backend `AUTH_PASSWORD_RECOVERY_ENABLED` mặc định false, key `PASSWORD_RECOVERY_HMAC_SECRET` riêng 64 hex; phải đối chiếu migration recovery và backup trước khi bật. Không coi các bước này là điều kiện đã nghiệm thu của bản OTP hiện tại; chưa tự áp dụng lên DB đang dùng hoặc server.
+
 ## 2. Yêu cầu VPS
 
 - Ubuntu 22.04 / 24.04 LTS, tối thiểu **2 vCPU / 2 GB RAM** (1 GB thì bắt buộc thêm swap — Vite build dễ OOM), 40 GB SSD.

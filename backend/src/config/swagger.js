@@ -102,7 +102,7 @@ const options = {
       { name: 'Map Utils', description: 'Map utility endpoints' }
     ]
   },
-  apis: ['./src/routes/*.js', './src/modules/identity/auth.routes.js', './src/modules/identity/session.routes.js', './src/modules/identity/sessionAdmin.routes.js', './src/modules/identity/trustedBrowser.routes.js']
+  apis: ['./src/routes/*.js', './src/modules/identity/auth.routes.js', './src/modules/identity/session.routes.js', './src/modules/identity/sessionAdmin.routes.js', './src/modules/identity/trustedBrowser.routes.js', './src/modules/identity/passwordRecovery.routes.js']
 };
 
 const swaggerSpec = swaggerJsdoc(options);
