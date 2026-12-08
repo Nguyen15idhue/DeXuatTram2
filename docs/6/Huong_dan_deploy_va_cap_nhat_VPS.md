@@ -206,6 +206,125 @@ Browser mới: nhập mật khẩu → OTP email → tùy chọn tin cậy 30 ng
 
 Kiểm thử tự động dùng MySQL tạm và SMTP capture, không gửi email thật. Người dùng tự đăng nhập kiểm tra Inbox/Spam trên local; kết quả giả lập không chứng minh SMTP giao thư thật. Chưa nghiệm thu toàn bộ nghiệp vụ, proxy HTTPS, khôi phục backup và giới hạn thiết bị trên production.
 
+### 1.5 Checklist kiểm tra trước và sau khi triển khai phiên/OTP lên server
+
+**Phạm vi:** checklist vận hành, không phải lệnh triển khai tự động. Local đã được người dùng xác nhận đăng nhập/nhận email thật và kiểm tra trust/thu hồi đạt. Server chưa được kiểm tra trực tiếp; mọi ô server bên dưới để trống cho đến khi có bằng chứng. Nhận thư ở Inbox hay Spam đều chấp nhận cho đợt này, nhưng chỉ mở được cổng SMTP chưa chứng minh gửi được thư.
+
+#### A. Khảo sát server — chỉ đọc, chưa thay đổi
+
+- [ ] Ghi nhận domain HTTPS/origin frontend thực tế, commit/image đang chạy và người thực hiện.
+- [ ] Xác nhận đúng project Compose, container, DB và volume server; không dùng nhầm DB local/staging.
+- [ ] Chạy các lệnh sau tại thư mục repo trên VPS và lưu kết quả đã che thông tin nhạy cảm:
+
+  ```bash
+  git status --short
+  git rev-parse --short HEAD
+  docker compose -f docker-compose.simple.yml ps
+  bash scripts/migrate.sh status
+  ```
+
+- [ ] Xác định migration 268–271 nào thực sự đã áp dụng; kiểm tra schema và checksum tương ứng, không chỉ dựa tên file trong tracking. Nếu thiếu tracking, kiểm tra schema thủ công trước, không dùng `mark-all` để thay việc chạy SQL.
+- [ ] Nếu bảng `auth_security_policy` đã có, đọc mốc mật khẩu/cutoff hiện tại; nếu bảng `auth_email_otp_policy` đã có, đọc `enabled_at`/`legacy_revoked_at`. Không đặt lại mốc để thử nghiệm.
+- [ ] Xác nhận có quyền vận hành Docker/DB, xem log và truy cập SSH/console dự phòng khi không đăng nhập được web.
+
+**Điểm dừng:** chưa rõ DB, migration hoặc chính sách OTP hiện tại thì chưa bật/tắt cờ và chưa chạy cập nhật.
+
+#### B. Sao lưu và khả năng phục hồi
+
+- [ ] Có backup nhất quán của DB (gồm triggers/routines), volume `uploads_data` gắn `/app/storage/uploads`, `.env`, thông tin proxy/chứng chỉ và các tệp cấu hình/credentials đang dùng.
+- [ ] Backup chỉ người có quyền được đọc; không commit, gửi qua chat hoặc để trong thư mục web public.
+- [ ] Ghi lại image/commit và cấu hình hiện tại; bảo đảm lấy lại được image đã chạy.
+- [ ] Đã thử phục hồi DB và tệp trên môi trường riêng; đối chiếu được schema, bản ghi kiểm tra và tệp liên kết. Có file backup/tệp khác 0 byte chưa đủ để đánh dấu đạt.
+- [ ] Chốt cửa sổ cập nhật, người phụ trách và cách tạm bảo trì nếu đăng nhập/SMTP gặp lỗi.
+
+#### C. Cấu hình đích — chưa bật OTP bắt buộc
+
+- [ ] `AUTH_SESSION_ENABLED=true`; `AUTH_SESSION_ORIGIN` là đúng origin HTTPS frontend, không có path/dấu `/` cuối; `AUTH_SESSION_ALLOW_HTTP_LOCAL=false`.
+- [ ] `AUTH_SESSION_LOCAL_TEST=false`, `VITE_LOCAL_SESSION_TEST=false`, `VITE_LOCAL_SESSION_MANUAL=false`; không dùng helper cấu hình loopback cho VPS.
+- [ ] `ACCESS_TOKEN_SECRET` hợp lệ 64 hex, khác `JWT_SECRET`; giữ khóa server đang dùng nếu chưa có kế hoạch xoay khóa. Khi bật OTP, `OTP_HMAC_SECRET` phải hợp lệ 64 hex và khác cả hai khóa này. Không sao chép nguyên `.env` local lên server.
+- [ ] `FRONTEND_URL`, `BASE_URL` và `CORS_ORIGINS` khớp địa chỉ triển khai theo vai trò hiện có; frontend gọi cùng origin qua `/api`.
+- [ ] Frontend build với `VITE_AUTH_SESSION_ENABLED=true`, không chỉ thay biến runtime Nginx. Compose simple và `update.sh` đã truyền build arg từ `AUTH_SESSION_ENABLED`.
+- [ ] HTTPS hợp lệ; proxy giữ `Origin`, `Authorization`, `Cookie`, `Set-Cookie`, hỗ trợ Range/PDF và không cache API xác thực/dữ liệu riêng.
+- [ ] Giữ `TZ=Asia/Ho_Chi_Minh` cho backend/MySQL; đồng hồ host/DB đồng bộ, không đổi giờ để giả lập hết hạn.
+- [ ] Giai đoạn chỉ nghiệm thu phiên: OTP/trust vẫn tắt **chỉ khi DB chưa ghi mốc OTP**. Nếu DB đã bật OTP, phải giữ cấu hình tương thích, không quay về password-only.
+
+#### D. Cập nhật schema/code và nghiệm thu phiên trước
+
+- [ ] Chốt danh sách migration còn thiếu, thứ tự/phụ thuộc và tác động từng file; áp dụng có kiểm soát, ghi checksum theo cơ chế hiện có. Không sửa migration lịch sử, không drop/recreate bảng hoặc xóa volume.
+- [ ] Lưu ý `update.sh` chạy **toàn bộ migration pending trước khi build** và gọi `up -d` cả stack. Không dùng nó như lệnh chỉ áp 268–271 khi còn migration khác chưa duyệt.
+- [ ] Build code tương thích schema đã duyệt, recreate đúng service ứng dụng; không chạy worker cũ/mới trùng nhau. Không tự chạy fixture/integration trên DB server đang dùng.
+- [ ] Health backend đạt:
+
+  ```bash
+  docker exec station-backend node -e "fetch('http://127.0.0.1:3000/health').then(r=>{console.log('HTTP',r.status);if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"
+  ```
+
+  Health nằm ở `/health` backend, không phải `/api/health`. Backend production không cần publish cổng 3000 ra host.
+
+- [ ] Browser gọi `/api/auth/session/login`; access token không nằm trong Local Storage, refresh cookie HttpOnly/Secure/SameSite Strict.
+- [ ] Đăng nhập, F5, mở hai tab, refresh khi access token gần hết hạn, đăng xuất nhiều tab hoạt động đúng.
+- [ ] SUPER_ADMIN quản lý phiên được; ADMIN và role khác không được vào quản lý phiên. Dùng tài khoản fixture riêng để thử thu hồi phiên/đăng xuất tất cả và kiểm tra phạm vi.
+- [ ] Ảnh, PDF/Range, upload/download, DOCX/Excel/ZIP và các màn hình nghiệp vụ cần dùng hoạt động theo quyền; không lẫn dữ liệu khi đổi tài khoản.
+
+#### E. Kiểm tra SMTP từ chính server
+
+- [ ] Đặt `MAIL_ENABLED=true`, đúng SMTP host/port/user/password/from trong cấu hình bảo mật server. Gmail 465 dùng TLS (`SMTP_SECURE=true`); 587 dùng STARTTLS theo adapter hiện có.
+- [ ] Sau khi recreate backend để nạp cấu hình mail, kiểm tra TCP từ container. Lệnh này không xác thực SMTP, không gửi thư và không in secret:
+
+  ```bash
+  docker exec station-backend node -e "const net=require('net');const s=net.createConnection({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT)},()=>{console.log('TCP SMTP OK');s.end()});s.setTimeout(10000,()=>s.destroy(new Error('Timeout')));s.on('error',e=>{console.error(e.code||e.message);process.exitCode=1})"
+  ```
+
+- [ ] Gửi một thư thử tới người nhận đã đồng ý bằng script trong image mới:
+
+  ```bash
+  docker compose -f docker-compose.simple.yml exec backend node scripts/test-mail.js
+  ```
+
+- [ ] SMTP chấp nhận và người nhận thực sự thấy thư, ở Inbox hoặc Spam đều được. Không chỉ dựa thông báo thành công trong terminal.
+- [ ] Kiểm tra email các tài khoản quản trị cần dùng; có đầu mối hỗ trợ và quyền vận hành dự phòng nếu tài khoản mất quyền nhận email. Không đổi email/mật khẩu tài khoản thật chỉ để phục vụ test.
+
+**Điểm dừng:** TCP thất bại, SMTP từ chối, không nhận được thư hoặc email quản trị chưa sẵn sàng thì chưa bật OTP bắt buộc.
+
+#### F. Bật OTP — cần xác nhận riêng trước thời điểm chuyển đổi
+
+- [ ] Đã đạt các cửa trên; chốt thời gian và thông báo phải đăng nhập lại. **Bật OTP sẽ chặn ngay JWT legacy và phiên chưa qua OTP**, không chờ cutoff 30 ngày.
+- [ ] Đã xác định cách xử lý phiên/JWT cũ trên server. `activate-email-otp-local.js` chỉ nhận origin loopback, **không chạy trên VPS, không đổi origin HTTPS thành localhost để vượt guard**. Nếu cần đánh dấu thu hồi hàng loạt/tăng version bền vững như local, phải chuẩn bị và kiểm thử quy trình server riêng trước khi thực hiện.
+- [ ] Bật `AUTH_EMAIL_OTP_ENABLED=true`, `AUTH_BROWSER_TRUST_ENABLED=true` và secret/SMTP hợp lệ; recreate backend để nạp cấu hình.
+- [ ] Với tài khoản thử có email được đồng ý: đúng mật khẩu → nhận OTP thật → xác minh → vào ứng dụng; trước OTP không có phiên nghiệp vụ mới.
+- [ ] Sai mật khẩu không gửi OTP; sai/hết hạn/dùng lại OTP bị chặn; gửi lại sau cooldown làm mã cũ mất hiệu lực. Không cố tình gửi hàng loạt hoặc chỉnh thời gian DB production để thử giới hạn.
+- [ ] Chọn tin cậy, logout/login không cần OTP; browser profile mới cần OTP. Cookie challenge/browser HTTPS có prefix `__Host-`, HttpOnly/Secure/SameSite Strict.
+- [ ] Profile quên browser hủy phiên liên kết; SUPER_ADMIN quản lý trust người khác, ADMIN không được. Mật khẩu hết hạn phải OTP trước rồi mới đổi mật khẩu.
+- [ ] Restart có kiểm soát không reset mốc chính sách hoặc grant; không ghi OTP/password/token/cookie vào log, trace, ảnh chụp hoặc báo cáo nghiệm thu.
+
+#### G. Theo dõi và quyết định bàn giao
+
+- [ ] Theo dõi lỗi login/refresh, `OTP_SEND_FAILED`, rate limit, lỗi DB và khả năng gửi thư sau cập nhật; kiểm tra log có chọn lọc, che thông tin nhạy cảm.
+- [ ] Nếu lỗi: ghi thời điểm, API, HTTP status, mã lỗi và bước tái hiện; không tự gửi lại liên tục hoặc báo thành công khi chưa rõ kết quả.
+- [ ] Có phương án sửa tiến tới/tạm bảo trì và người hỗ trợ. Không tắt cờ OTP hoặc lùi về image không biết chính sách OTP để khôi phục password-only; không phục hồi DB cũ đè dữ liệu nghiệp vụ mới.
+- [ ] Ghi kết quả `PASS / FAIL / CHƯA KIỂM TRA` cho từng cửa, người xác nhận và bằng chứng không chứa secret. Chỉ bàn giao khi các cửa bắt buộc đạt; chưa thêm giới hạn thiết bị trong đợt này.
+
+**Việc làm đầu tiên trên server:** hoàn thành mục A và đối chiếu kết quả trước khi chốt lệnh migration/cutover. Không cần gửi toàn bộ `.env`, `docker inspect` hoặc `docker compose config` đã resolve vì có thể lộ secret.
+
+### 1.6 Chuẩn bị source để cập nhật server qua Git
+
+- Source không theo dõi `frontend/dist/` hoặc `frontend/vite.config.*.timestamp-*.mjs`. Đây là đầu ra build/cache Vite, có thể chứa đường dẫn máy local; Docker build lại từ `frontend/index.html`, cấu hình Vite và `frontend/public/`. Không cần push file build từ máy local.
+- Giữ nguyên migration, kiểm thử, script bảo trì và các file dump/datadir mà `deploy.sh` đang tham chiếu; không coi chúng là file rác để xóa. Không dùng `deploy.sh` như lệnh cập nhật server hiện hữu.
+- `.env`, các bản `.env.*` riêng, `credentials.json`, node_modules, upload, backup và kết quả test bị loại khỏi source theo quy tắc ignore. `.env.example` và hai file frontend `.env.development`/`.env.production` chỉ chứa cấu hình client công khai vẫn được giữ; không đặt secret backend trong biến `VITE_*`.
+- Docker context frontend/backend loại các bản env riêng, log, coverage và cache sinh ra; frontend vẫn nhận hai file env công khai để giữ hành vi build/dev hiện có.
+
+Trước khi commit/push, kiểm tra:
+
+```bash
+git status --short
+git diff --check
+git diff --stat
+```
+
+Chỉ commit các thay đổi đã rà soát, không đưa `.env` local lên server. Việc source đã dọn không có nghĩa server đã sẵn sàng bật phiên/OTP; thực hiện checklist 1.5, nhất là schema, HTTPS và SMTP.
+
+Trên server, kiểm tra worktree rồi mới `git pull --ff-only`. Nếu Git báo file local bị sửa, bao gồm file build cũ từng được theo dõi, dừng để sao lưu/đối chiếu; không dùng `git reset --hard` hoặc `git clean` để ép cập nhật. Giữ `.env` và volume server hiện có. Đối chiếu migration trước khi chọn cách build/recreate; không chạy ngay `update.sh` khi còn migration pending chưa duyệt.
+
 ## 2. Yêu cầu VPS
 
 - Ubuntu 22.04 / 24.04 LTS, tối thiểu **2 vCPU / 2 GB RAM** (1 GB thì bắt buộc thêm swap — Vite build dễ OOM), 40 GB SSD.

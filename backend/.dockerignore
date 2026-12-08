@@ -1,9 +1,11 @@
 node_modules
 .git
 .env
-.env.on-sheet-test
+.env.*
 storage/uploads
 dist
 test-results
 playwright-report
 *.log
+coverage
+credentials.json
