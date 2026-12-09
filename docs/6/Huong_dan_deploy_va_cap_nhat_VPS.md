@@ -91,6 +91,10 @@ Nếu chạy Node trực tiếp, dùng `REDIS_HOST`/`REDIS_PORT` của Redis có
 
 ### 1.2 Phiên access token / refresh token
 
+Nếu logout trả 401 và trang báo “Server chưa xác nhận đăng xuất”, dùng “Thử xác nhận đăng xuất”. Nếu vẫn lỗi, tại trang đăng nhập có thể xác nhận “Tôi hiểu phiên cũ có thể chưa được thu hồi” rồi chọn “Bỏ trạng thái cũ và đăng nhập lại”. Thao tác này chỉ bỏ trạng thái phiên phía trình duyệt, đồng bộ các tab cùng origin, không xác nhận đã thu hồi phiên server và không xóa cookie trình duyệt tin cậy. Không tự gửi lại đăng nhập hay logout; mật khẩu/OTP vẫn áp dụng như bình thường. Sau khi đăng nhập, có thể thu hồi phiên cũ qua quản lý phiên bằng tài khoản có quyền.
+
+Backend cho logout phiên đã hết hạn khi refresh cookie vẫn đúng phiên và đúng hash; cookie sai, thiếu, trùng tên hoặc thuộc phiên khác vẫn bị từ chối và không bị xóa. Các lỗi phiên do router xử lý có header `X-Auth-Request-Id`; dùng mã này đối chiếu log `[AuthSession] Session rejected` để phân biệt cookie thiếu/trùng, lệch phiên, hết hạn, thu hồi hoặc refresh không khớp. Log không chứa cookie/token hay thông tin tài khoản; lỗi từ middleware có thể chưa có mã này. Lỗi logout không đủ để kết luận nguyên nhân mất phiên ban đầu. Không cần migration hoặc đổi secret cho bản sửa này; cập nhật backend trước, rebuild frontend sau và tải lại các tab cũ. Kiểm thử: `node --test frontend\src\features\identity\sessionCoordinator.test.js frontend\src\features\identity\sessionRequest.test.js`, `npm --prefix backend run test:auth:integration` và `npx playwright test FE-local-session-auth --project=chromium --workers=1` với Vite thử phiên cô lập.
+
 Giữ chế độ cũ mặc định khi `AUTH_SESSION_ENABLED=false`. Không dùng `AUTH_SESSION_LOCAL_TEST` hoặc `VITE_LOCAL_SESSION_TEST` cho Docker/database thông thường. Cấu hình phiên đã hỗ trợ build production, nhưng phải nghiệm thu staging trước khi bật trên VPS.
 
 **Docker local với DB hiện tại:**

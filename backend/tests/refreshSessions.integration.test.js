@@ -959,7 +959,16 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.ok(extended[0].hours >= 719);
       const wrongSessionLogout = await post('/api/auth/session/logout', { cookie: nextCookie, body: { sessionId: portalSession.id } });
       assert.equal(wrongSessionLogout.status, 401);
+      assert.match(wrongSessionLogout.headers.get('x-auth-request-id'), /^[0-9a-f-]{36}$/);
       assert.equal(wrongSessionLogout.headers.get('set-cookie'), null);
+      const missingCookieLogout = await post('/api/auth/session/logout', { body: { sessionId: loginData.sessionId } });
+      assert.equal(missingCookieLogout.status, 401);
+      assert.equal(missingCookieLogout.headers.get('set-cookie'), null);
+      const duplicateCookieLogout = await post('/api/auth/session/logout', {
+        cookie: `${nextCookie}; ${nextCookie}`, body: { sessionId: loginData.sessionId }
+      });
+      assert.equal(duplicateCookieLogout.status, 401);
+      assert.equal(duplicateCookieLogout.headers.get('set-cookie'), null);
       assert.equal((await post('/api/auth/session/logout', { cookie: nextCookie })).status, 401);
       assert.equal((await post('/api/auth/session/logout', { cookie: nextCookie, body: { sessionId: loginData.sessionId }, requestOrigin: 'https://other.example.test' })).status, 403);
       assert.equal((await post('/api/auth/session/logout', { cookie, body: { sessionId: loginData.sessionId } })).status, 401);
@@ -969,6 +978,16 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.match(logoutResponse.headers.get('set-cookie'), /tmt_refresh=;/);
       assert.equal((await request('/api/admin/reports', refreshData.accessToken)).status, 401);
       assert.equal((await post('/api/auth/session/logout', { cookie: nextCookie, body: { sessionId: loginData.sessionId } })).status, 200);
+
+      const expiredLogin = await sessions.createSession(1, 0, false);
+      const expiredCookie = `tmt_refresh=${expiredLogin.token}`;
+      const expiredId = expiredLogin.id;
+      await setup.query('UPDATE auth_sessions SET expires_at=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE id=?', [expiredId]);
+      const expiredLogout = await post('/api/auth/session/logout', { cookie: expiredCookie, body: { sessionId: expiredId } });
+      assert.equal(expiredLogout.status, 200);
+      assert.match(expiredLogout.headers.get('set-cookie'), /tmt_refresh=;/);
+      const [[expiredRow]] = await setup.query('SELECT revoke_reason FROM auth_sessions WHERE id=?', [expiredId]);
+      assert.equal(expiredRow.revoke_reason, 'logout');
 
       const portalLogin = await post('/api/auth/session/login', { body: { email: 'portal@example.test', password: loginPassword } });
       assert.equal(portalLogin.status, 200);

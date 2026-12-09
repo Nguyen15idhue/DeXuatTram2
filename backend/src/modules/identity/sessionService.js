@@ -3,9 +3,10 @@ const { createSessionId, createRefreshToken, parseRefreshToken, sameHash } = req
 const { getPasswordStatus } = require('./passwordPolicy');
 
 class SessionError extends Error {
-  constructor(code) {
+  constructor(code, diagnostic = code) {
     super('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
     this.code = code;
+    this.diagnostic = diagnostic;
   }
 }
 
@@ -63,10 +64,10 @@ async function createSession(userId, tokenVersion, remember, enforcePasswordPoli
 async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = false) {
   if (typeof interacted !== 'boolean') throw new TypeError('Invalid activity flag');
   const parsed = parseRefreshToken(token);
-  if (!parsed) throw new SessionError('SESSION_INVALID');
+  if (!parsed) throw new SessionError('SESSION_INVALID', 'refresh_cookie_invalid');
   const result = await transaction(async connection => {
     const [lookup] = await connection.query('SELECT user_id FROM auth_sessions WHERE id = ?', [parsed.sessionId]);
-    if (!lookup.length) return { error: 'SESSION_INVALID' };
+    if (!lookup.length) return { error: 'SESSION_INVALID', diagnostic: 'session_missing' };
     const [users] = await connection.query('SELECT id, status, token_version FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
     const [rows] = await connection.query(
       `SELECT *, expires_at > UTC_TIMESTAMP(3) AS is_unexpired
@@ -74,14 +75,18 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
       [parsed.sessionId, lookup[0].user_id]
     );
     const session = rows[0];
-    if (!session || session.revoked_at || !session.is_unexpired) return { error: 'SESSION_INVALID' };
-    if (require('./emailOtpConfig').isEmailOtpEnabled() && !session.otp_verified_at) return { error: 'SESSION_INVALID' };
+    if (!session || session.revoked_at || !session.is_unexpired) return {
+      error: 'SESSION_INVALID', diagnostic: !session ? 'session_missing' : session.revoked_at ? 'session_revoked' : 'session_expired'
+    };
+    if (require('./emailOtpConfig').isEmailOtpEnabled() && !session.otp_verified_at) {
+      return { error: 'SESSION_INVALID', diagnostic: 'otp_unverified' };
+    }
     if (!users.length || users[0].status !== 'ACTIVE' || users[0].token_version !== session.token_version) {
       await connection.query(
         "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'account_changed' WHERE id = ?",
         [session.id]
       );
-      return { error: 'SESSION_INVALID' };
+      return { error: 'SESSION_INVALID', diagnostic: 'account_changed' };
     }
     if (!sameHash(parsed.hash, session.refresh_hash)) {
       const [used] = await connection.query(
@@ -95,7 +100,7 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
         );
         return { error: 'REFRESH_REUSE', userId: session.user_id };
       }
-      return { error: 'SESSION_INVALID' };
+      return { error: 'SESSION_INVALID', diagnostic: 'refresh_hash_mismatch' };
     }
     if (enforcePasswordPolicy && (await getPasswordStatus(session.user_id, connection, true)).expired) {
       return { error: 'PASSWORD_CHANGE_REQUIRED' };
@@ -121,7 +126,7 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
   if (result.error === 'REFRESH_REUSE') {
     await require('./securityAuditService').recordBestEffort({ userId: result.userId, action: 'refresh_reuse' });
   }
-  if (result.error) throw new SessionError(result.error);
+  if (result.error) throw new SessionError(result.error, result.diagnostic);
   return result;
 }
 
@@ -209,8 +214,9 @@ async function revokeSessionWithToken(token, id, userId, tokenVersion) {
 
 async function revokeSessionWithCookie(token, expectedId) {
   const parsed = parseRefreshToken(token);
-  if (!parsed || typeof expectedId !== 'string' || parsed.sessionId !== expectedId) {
-    throw new SessionError('SESSION_INVALID');
+  if (!parsed) throw new SessionError('SESSION_INVALID', 'logout_cookie_invalid');
+  if (typeof expectedId !== 'string' || parsed.sessionId !== expectedId) {
+    throw new SessionError('SESSION_INVALID', 'logout_session_mismatch');
   }
   const revoked = await transaction(async connection => {
     const [lookup] = await connection.query('SELECT user_id FROM auth_sessions WHERE id = ?', [expectedId]);
@@ -218,21 +224,20 @@ async function revokeSessionWithCookie(token, expectedId) {
     const [users] = await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
     if (!users.length) return false;
     const [rows] = await connection.query(
-      `SELECT refresh_hash, revoked_at, expires_at > UTC_TIMESTAMP(3) AS is_unexpired
+      `SELECT refresh_hash, revoked_at
        FROM auth_sessions WHERE id = ? AND user_id = ? FOR UPDATE`,
       [expectedId, lookup[0].user_id]
     );
     const session = rows[0];
     if (!session || !sameHash(parsed.hash, session.refresh_hash)) return false;
     if (session.revoked_at) return true;
-    if (!session.is_unexpired) return false;
     await connection.query(
       "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ?",
       [expectedId]
     );
     return true;
   });
-  if (!revoked) throw new SessionError('SESSION_INVALID');
+  if (!revoked) throw new SessionError('SESSION_INVALID', 'logout_session_or_credential_invalid');
 }
 
 async function assertActiveSession(id, userId, tokenVersion) {

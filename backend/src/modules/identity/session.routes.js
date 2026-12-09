@@ -1,4 +1,5 @@
 const express = require('express');
+const { randomUUID } = require('node:crypto');
 const { validateLogin, validateRegister, validateEmail, validateFullName, validatePassword } = require('../../middlewares/validators');
 const { requireAuth } = require('../../middlewares/auth');
 const { sessionLoginLimiter, sessionRefreshLimiter, sessionActivityLimiter, sessionLogoutLimiter, sessionPasswordLimiter } = require('../../middlewares/rateLimits');
@@ -64,7 +65,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   };
   const accessToken = ({ id, userId, tokenVersion }) =>
     signAccessToken({ userId, sessionId: id, tokenVersion }, secret);
-  const fail = (res, error) => {
+  const fail = (res, error, req) => {
     if (abuse.respond(res, error)) return;
     if (error instanceof otp.OtpError) {
       if (error.data?.retryAt) res.set('Retry-After', String(Math.max(1, Math.ceil((Date.parse(error.data.retryAt) - Date.now()) / 1000))));
@@ -74,6 +75,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       return res.status(error.status).json({ success: false, code: error.code, message: error.message, ...(error.data ? { data: error.data } : {}) });
     }
     if (error instanceof sessions.SessionError) {
+      const requestId = randomUUID();
+      res.set('X-Auth-Request-Id', requestId);
+      console.warn('[AuthSession] Session rejected:', {
+        requestId, operation: req?.route?.path || 'authentication', reason: error.diagnostic
+      });
       if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
         return res.status(403).json({ success: false, code: error.code, message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
       }
@@ -455,14 +461,18 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       const cookie = readCookie(req);
       const parsed = parseRefreshToken(cookie);
       if (!parsed || typeof req.body?.sessionId !== 'string' || parsed.sessionId !== req.body.sessionId) {
-        throw new sessions.SessionError('SESSION_INVALID');
+        const cookieCount = (req.headers.cookie || '').split(';')
+          .filter(part => part.trim().startsWith(`${COOKIE_NAME}=`)).length;
+        throw new sessions.SessionError('SESSION_INVALID',
+          cookieCount === 0 ? 'refresh_cookie_missing' : cookieCount > 1 ? 'refresh_cookie_duplicate'
+            : !parsed ? 'refresh_cookie_invalid' : 'refresh_session_mismatch');
       }
       const session = await sessions.rotateRefreshToken(cookie, false, enforcePasswordPolicy);
       const token = accessToken(session);
       setCookie(res, session.token, session.expiresAt);
       return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
     } catch (error) {
-      return fail(res, error);
+      return fail(res, error, req);
     }
   });
 
@@ -486,7 +496,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       setCookie(res, token, result.expiresAt);
       return res.json({ success: true });
     } catch (error) {
-      return fail(res, error);
+      return fail(res, error, req);
     }
   });
 
@@ -496,7 +506,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *   post:
    *     tags: [Auth]
    *     summary: Thu hồi phiên đăng nhập theo cookie và ID phiên dự kiến
-   *     description: Cần Origin, header X-TMT-Session là 1 và cookie refresh; không cần access token.
+   *     description: Cần Origin, header X-TMT-Session là 1 và cookie refresh đúng phiên; không cần access token. Phiên hết hạn hoặc đã thu hồi vẫn đăng xuất được khi cookie khớp.
    *     requestBody:
    *       required: true
    *       content:
@@ -515,11 +525,18 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    */
   router.post('/logout', protection.existing(sessionLogoutLimiter), async (req, res) => {
     try {
-      await sessions.revokeSessionWithCookie(readCookie(req), req.body?.sessionId);
+      const cookie = readCookie(req);
+      if (!cookie) {
+        const cookieCount = (req.headers.cookie || '').split(';')
+          .filter(part => part.trim().startsWith(`${COOKIE_NAME}=`)).length;
+        throw new sessions.SessionError('SESSION_INVALID',
+          cookieCount > 1 ? 'logout_cookie_duplicate' : 'logout_cookie_missing');
+      }
+      await sessions.revokeSessionWithCookie(cookie, req.body?.sessionId);
       res.clearCookie(COOKIE_NAME, cookieOptions);
       return res.json({ success: true });
     } catch (error) {
-      return fail(res, error);
+      return fail(res, error, req);
     }
   });
 
