@@ -442,7 +442,7 @@ const AdminProposalSignDetailPage = () => {
   return (
     <div className="p-4 md:p-6 space-y-3 pb-20">
       <PageHeader
-        title="Chi tiết trình ký"
+        title={`Chi tiết trình ký — ${detail.ma_de_xuat || `#${detail.id}`}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <ProposalLocationMapButton proposal={detail} />

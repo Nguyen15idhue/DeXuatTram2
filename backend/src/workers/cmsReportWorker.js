@@ -4,12 +4,23 @@ let lastHour = null;
 let pending = false;
 let finalizedDate = null;
 let scheduledRun = null;
+let finalFaultRun = null;
+let lastDay = null;
 const tick = (now = new Date()) => {
   const hour = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', hourCycle: 'h23'
   }).format(now);
   const day = reports.dayKey(now);
   const previous = reports.yesterday(now);
+  const minute = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh', minute: '2-digit'
+  }).format(now));
+  if (lastDay && lastDay !== day && finalFaultRun?.date !== lastDay) {
+    reports.markFaultFinalWarning(lastDay);
+  } else if (lastDay && lastDay !== day && finalFaultRun?.status !== 'SUCCESS') {
+    reports.markFaultFinalWarning(lastDay);
+  }
+  lastDay = day;
   if (scheduledRun && scheduledRun.status !== 'RUNNING') {
     if (scheduledRun.rows.some((row) => row[0] === scheduledRun.finalizeDate)) {
       finalizedDate = scheduledRun.finalizeDate;
@@ -21,7 +32,18 @@ const tick = (now = new Date()) => {
     lastHour = slot;
     pending = true;
   }
-  if (!pending || reports.getStatus().run?.status === 'RUNNING') return;
+  const status = reports.getStatus();
+  if (status.run?.status === 'RUNNING' || status.faultSnapshot?.finalRun?.status === 'RUNNING') return;
+  if (hour === '23' && minute >= 55 && !(finalFaultRun?.date === day && finalFaultRun.status === 'SUCCESS')) {
+    if (!reports.getConfig().configured) return;
+    try {
+      finalFaultRun = reports.startFinalFaultRefresh(day);
+    } catch (cause) {
+      console.error('[CmsReportWorker] Chốt trụ lỗi:', cause.message);
+    }
+    return;
+  }
+  if (!pending) return;
   if (!reports.getConfig().configured) {
     console.warn('[CmsReportWorker] Bỏ lượt theo giờ: chưa cấu hình CMS/Google Sheet');
     pending = false;

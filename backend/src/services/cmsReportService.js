@@ -80,6 +80,9 @@ const OBJECTIVE_FAULT_REASONS = new Set([
   "Mất mạng internet do nhà cung cấp",
 ]);
 let currentRun = null;
+let faultFinalRun = null;
+let latestFaultSnapshot = null;
+let faultFinalWarning = null;
 const error = (message, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
 const dayKey = (date = new Date()) =>
@@ -147,7 +150,7 @@ const timestamp = (value, label) => {
   return Date.parse(value);
 };
 const round = (value) => Math.round((value + Number.EPSILON) * 10000) / 10000;
-const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
+const aggregate = ({ date, points, customers, transactions, fetchedAt, faultFetchedAt = fetchedAt }) => {
   const groups = {
     old: { points: 0, sessions: 0, milliseconds: 0, revenue: 0 },
     new: { points: 0, sessions: 0, milliseconds: 0, revenue: 0 },
@@ -158,16 +161,21 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
   let inactive = 0;
   let excludedMissingEnd = 0;
   const includeObjectiveFaults =
-    date === dayKey(new Date(timestamp(fetchedAt, "thời điểm lấy dữ liệu")));
+    date === dayKey(new Date(timestamp(faultFetchedAt, "thời điểm lấy danh mục trụ")));
   let objectiveFaults = includeObjectiveFaults ? 0 : null;
+  const faultStats = { future: 0, excluded3kw: 0, fault: 0 };
   const cutoff = monthCutoff(date);
   for (const point of points) {
     const created = dayKey(
       new Date(timestamp(point.createdAt, "ngày tạo trụ")),
     );
-    if (created > date) continue;
+    if (created > date) {
+      faultStats.future++;
+      continue;
+    }
     // Loại trừ trụ 3kW (xe máy điện) khỏi mọi thống kê.
     if (Number(point.power) === 3000) {
+      faultStats.excluded3kw++;
       excludedPointIds.add(String(point.id));
       continue;
     }
@@ -183,9 +191,11 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
           502,
         );
       if (point.status === "FAULT") {
+        faultStats.fault++;
         if (point.reason !== null && typeof point.reason !== "string")
           throw error("CMS thiếu hoặc sai mô tả lỗi của trụ FAULT", 502);
-        if (OBJECTIVE_FAULT_REASONS.has(point.reason?.trim()))
+        const reason = point.reason?.trim();
+        if (OBJECTIVE_FAULT_REASONS.has(reason) || reason?.startsWith("Lỗi khách quan"))
           objectiveFaults++;
       }
     }
@@ -238,6 +248,8 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt }) => {
   const totalSessions = old.sessions + recent.sessions;
   const totalMs = old.milliseconds + recent.milliseconds;
   const totalRevenue = round(old.revenue + recent.revenue);
+  if (includeObjectiveFaults)
+    console.info(`[CmsReport] Trụ lỗi ${date}: tổng ${points.length}, FAULT ${faultStats.fault}, khớp ${objectiveFaults}, loại 3kW ${faultStats.excluded3kw}, tạo sau ngày báo cáo ${faultStats.future}.`);
   return [
     date,
     fetchedAt,
@@ -478,7 +490,31 @@ const createSheetWriter = async (config) => {
   }
   let nextRow = Math.max(2, rows.length + 1);
   let rowCount = initialRowCount;
+  const writeFault = async (date, faultCount, rowNumber) => {
+    if (!Number.isSafeInteger(faultCount) || faultCount < 0)
+      throw error("Thiếu hoặc sai số trụ lỗi khách quan; chưa ghi báo cáo.", 502);
+    if (date !== dayKey()) return false;
+    let written = false;
+    await sheetCall(async () => {
+      if (date !== dayKey()) return;
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: config.spreadsheetId,
+        range: `${tab}!AA${rowNumber}`,
+        valueInputOption: "RAW",
+        requestBody: { values: [[faultCount]] },
+      });
+      written = true;
+    });
+    return written;
+  };
   return {
+    async writeObjectiveFault(date, faultCount) {
+      const entry = rowByDate.get(date);
+      if (!entry || !entry.existing)
+        throw error("Chưa có dòng tổng hợp của hôm nay để cập nhật số trụ lỗi.", 409);
+      if (!(await writeFault(date, faultCount, entry.rowNumber)))
+        throw error("Đã sang ngày mới; không ghi lại số trụ lỗi của ngày cũ.", 409);
+    },
     async write(row) {
       const date = row[0];
       const faultCount = row[HEADERS.length];
@@ -565,21 +601,12 @@ const createSheetWriter = async (config) => {
       );
       entry.existing = true;
       if (date === dayKey()) {
-        await sheetCall(async () => {
-          if (date !== dayKey()) {
-            row[HEADERS.length] = null;
-            return;
-          }
-          await sheets.spreadsheets.values.update({
-            spreadsheetId: config.spreadsheetId,
-            range: `${tab}!AA${rowNumber}`,
-            valueInputOption: "RAW",
-            requestBody: { values: [[faultCount]] },
-          });
-        });
+        if (await writeFault(date, faultCount, rowNumber)) return true;
+        row[HEADERS.length] = null;
       } else {
         row[HEADERS.length] = null;
       }
+      return false;
     },
   };
 };
@@ -842,8 +869,61 @@ const getStatus = () => {
     today,
     headers: [...HEADERS, OBJECTIVE_FAULT_HEADER],
     raw: { enabled: config.rawEnabled, tabName: RAW_TAB },
+    faultSnapshot: { latest: latestFaultSnapshot, finalRun: faultFinalRun, warning: faultFinalWarning },
     run: currentRun,
   };
+};
+
+const getPointsSnapshot = async (client) => {
+  const startedAt = new Date();
+  const points = await client.getPoints();
+  const fetchedAt = new Date();
+  if (dayKey(startedAt) !== dayKey(fetchedAt))
+    throw error("Lấy danh mục trụ qua thời điểm chuyển ngày; hãy thử lại.", 502);
+  return { points, fetchedAt: fetchedAt.toISOString() };
+};
+
+const startFinalFaultRefresh = (date) => {
+  if (date !== dayKey()) throw error("Ngày chốt không phải hôm nay", 409);
+  if (currentRun?.status === "RUNNING" || faultFinalRun?.status === "RUNNING")
+    throw error("Đang có lượt thống kê CMS chạy. Hãy chờ hoàn tất.", 409);
+  const config = getConfig();
+  if (!config.configured) throw error(config.message, 503);
+  const run = { date, status: "RUNNING", startedAt: new Date().toISOString(), fetchedAt: null, error: null };
+  faultFinalRun = run;
+  setImmediate(async () => {
+    try {
+      const client = cmsApi.createClient();
+      await client.renewKey();
+      const { points, fetchedAt } = await getPointsSnapshot(client);
+      if (dayKey(new Date(fetchedAt)) !== date)
+        throw error("Đã sang ngày mới; không chốt bằng dữ liệu của ngày sau.", 409);
+      const row = aggregate({ date, points, customers: [], transactions: [], fetchedAt });
+      const writer = await module.exports.createSheetWriter(config);
+      await writer.writeObjectiveFault(date, row[HEADERS.length]);
+      run.fetchedAt = fetchedAt;
+      run.status = "SUCCESS";
+      latestFaultSnapshot = { date, fetchedAt, count: row[HEADERS.length] };
+      faultFinalWarning = null;
+      console.info(`[CmsReport] Chốt trụ lỗi ${date}: ${row[HEADERS.length]} (lấy lúc ${fetchedAt})`);
+    } catch (cause) {
+      run.status = "FAILED";
+      run.error = cause.message;
+      console.error(`[CmsReport] Chốt trụ lỗi ${date}:`, cause.message);
+    }
+  });
+  return run;
+};
+
+const markFaultFinalWarning = (date) => {
+  const latest = latestFaultSnapshot?.date === date ? latestFaultSnapshot : null;
+  faultFinalWarning = {
+    date,
+    message: latest
+      ? `Tiến trình này không xác nhận được lượt lấy cuối ngày ${date}; lần ghi hợp lệ gần nhất của nó lúc ${latest.fetchedAt}. Kiểm tra Sheet.`
+      : `Không xác nhận được lần lấy hợp lệ cuối ngày ${date} trong tiến trình này; kiểm tra Sheet.`,
+  };
+  console.warn(`[CmsReport] ${faultFinalWarning.message}`);
 };
 
 const executeRun = async (run, config) => {
@@ -871,11 +951,8 @@ const executeRun = async (run, config) => {
       (await capture("summary", null, async () => {
         run.phase = "Đang lấy danh mục trụ và khách hàng";
         const writer = await module.exports.createSheetWriter(config);
-        return {
-          writer,
-          points: await client.getPoints(),
-          customers: await client.getCustomers(),
-        };
+        const snapshot = await getPointsSnapshot(client);
+        return { writer, ...snapshot, customers: await client.getCustomers() };
       }));
     const raw = config.rawEnabled
       ? await capture("raw", null, () =>
@@ -912,8 +989,11 @@ const executeRun = async (run, config) => {
             customers: summary.customers,
             transactions,
             fetchedAt,
+            faultFetchedAt: summary.fetchedAt,
           });
-          await summary.writer.write(row);
+          const faultWritten = await summary.writer.write(row);
+          if (faultWritten)
+            latestFaultSnapshot = { date, fetchedAt: summary.fetchedAt, count: row[HEADERS.length] };
           run.rows.push(row);
         });
       if (rawRowsByDate)
@@ -949,6 +1029,8 @@ const startRun = ({
     throw error("rawOnly phải là true hoặc false");
   if (currentRun?.status === "RUNNING")
     throw error("Đang có lượt thống kê CMS chạy. Hãy chờ hoàn tất.", 409);
+  if (faultFinalRun?.status === "RUNNING")
+    throw error("Đang chốt số trụ lỗi khách quan. Hãy chờ hoàn tất.", 409);
   if (
     summaryDates !== null &&
     (trigger !== "scheduled" ||
@@ -1000,6 +1082,8 @@ module.exports = {
   monthCutoff,
   validateRange,
   aggregate,
+  startFinalFaultRefresh,
+  markFaultFinalWarning,
   getConfig,
   getStatus,
   createSheetWriter,
