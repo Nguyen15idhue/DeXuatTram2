@@ -50,6 +50,14 @@ git pull && ./update.sh
 
 `.env` do `deploy.sh` tạo và **bị gitignore** — không commit, không bị `git pull` ghi đè.
 
+Migration `275` tạo bảng nhật ký sửa chi tiết đề xuất. Trang `/admin/proposals/sua-chi-tiet/:id` và API đọc/lưu chỉ SUPER_ADMIN; cờ `PROPOSAL_DETAIL_EDIT_ENABLED` mặc định tắt. Sau khi sao lưu và áp dụng migration `275`, có thể bật cờ để sửa từng trường thông thường đã hỗ trợ. Khi cờ tắt, trang báo không thể tải hoặc lưu. Không coi việc áp migration là bật tính năng. `update.sh` sẽ áp migration pending, nên cần xem xét và sao lưu trước khi chạy.
+
+API đọc dùng snapshot MySQL cho đề xuất, trường cấu hình và các bản ghi liên quan; schema cột được kiểm tra riêng qua `information_schema`. Trang và API lưu hiện hỗ trợ từng trường liên hệ, vị trí, chủ sở hữu, mã đề xuất, các trường người và trường động đơn giản (text, số, ngày, boolean, email, điện thoại, URL). Trường động danh mục, người, bảng, trụ và tài liệu chưa mở qua API lưu; không dùng service nội bộ để chỉnh trực tiếp dữ liệu thực. Lưu chỉ ghi trường đã chọn và audit trong cùng giao dịch; cập nhật sequence khi mã phù hợp. Các trường người hiển thị độc lập với chủ sở hữu `user_id`. Trạng thái chỉ sửa bằng nút Đổi trạng thái; thông tin vận hành sửa tại ON trạm. Trụ chốt có ON và tài liệu đã ký chưa được hỗ trợ tại trang này. Kiểm thử bằng `RUN_DETAIL_EDIT_SQL_TEST=1 node --test backend\tests\proposalDetailEditReadSql.test.js` với MySQL thử nghiệm riêng, `DB_NAME` bắt đầu bằng `detail_edit_test_`; test tạo và xóa schema fixture riêng.
+
+Khi cờ được bật, hai luồng sửa nội dung đề xuất thông thường admin/owner kiểm tra nhật ký `proposal_detail_edit_audits` dưới khóa trước khi ghi; nếu có lượt sửa đặc quyền sau lúc đọc, trả 409 và yêu cầu tải lại. Phải áp dụng migration `275` trước khi bật cờ; nếu thiếu bảng, các lượt sửa này báo lỗi thay vì bỏ qua kiểm tra. Các writer/worker khác chưa được bảo vệ đầy đủ; cần xem xét đồng thời khi sử dụng phần đã mở.
+
+Theo kế hoạch, khi sửa chủ đề xuất bắt buộc chọn tài khoản tồn tại, không được xóa chủ. Service thử nghiệm có chuyển các yêu cầu đang mở xác định là của chủ cũ; với đề xuất cũ chưa có chủ, chỉ chuyển task không có người nhận được ghi rõ dành cho người đề xuất. Tác vụ mơ hồ và chuyên môn không tự chuyển. Các luồng tạo yêu cầu dành riêng cho chủ qua `createRequest` lấy chủ hiện tại tại lúc ghi; luồng chấm điểm dùng khóa đề xuất hiện có. Chưa bảo đảm phối hợp với mọi luồng tạo và xử lý task nên vẫn chưa được bật API lưu.
+
 ### 1.1 Redis và email chuẩn bị cho bảo mật
 
 Redis là hạ tầng chuẩn bị; SMTP được dùng cho OTP email khi bật riêng tính năng ở mục 1.4. Chưa có CAPTCHA đăng nhập. Access/refresh token dùng MySQL khi bật cấu hình phiên ở mục 1.2, không phụ thuộc Redis; chỉ luồng OTP phụ thuộc SMTP. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên.

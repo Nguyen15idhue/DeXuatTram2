@@ -499,6 +499,12 @@ export const adminProposalService = {
   getById(id, token) {
     return api.getWithAuth(`/admin/proposals/${id}`, token);
   },
+  getDetailEdit(id, token) {
+    return dedupGetWithAuth(`/admin/proposals/${encodeURIComponent(id)}/detail-edit`, token);
+  },
+  updateDetailEdit(id, data, token) {
+    return runProposalTaskMutation(() => api.patchWithAuth(`/admin/proposals/${encodeURIComponent(id)}/detail-edit`, data, token));
+  },
   getChargingStation(id, token) {
     return api.getWithAuth(`/admin/proposals/${id}/charging-station`, token);
   },

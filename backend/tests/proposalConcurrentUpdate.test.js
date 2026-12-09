@@ -5,6 +5,7 @@ const dynamic = require('../src/services/dynamicUtils');
 const enrichment = require('../src/services/addressEnrichment');
 const admin = require('../src/services/adminProposalService');
 const owner = require('../src/services/myProposalService');
+const detailEditConcurrency = require('../src/services/proposalDetailEditConcurrency');
 
 const row = {
   user_id: 7, status: 'PENDING', custom_data: '{}', latitude: 21, longitude: 105,
@@ -50,5 +51,25 @@ test('admin edit rejects a status changed after the controller checked permissio
   t.mock.method(pool, 'query', async () => [[{ ...row, status: 'GRADING' }]]);
   await assert.rejects(admin.updateProposal(1, {}, { expectedStatus: 'PENDING' }), { statusCode: 409 });
 });
+
+for (const kind of ['admin', 'owner']) {
+  test(`${kind} edit rejects a later privileged edit before updating`, async (t) => {
+    mockFields(t);
+    t.mock.method(detailEditConcurrency, 'enabled', () => true);
+    let updated = false;
+    t.mock.method(pool, 'query', async sql => {
+      if (sql.includes('proposal_detail_edit_audits WHERE')) return [[{ id: '4' }]];
+      if (sql.includes('SELECT id FROM station_proposals')) return [[{ id: 1 }]];
+      if (/^\s*SELECT/i.test(sql)) return [[{ ...row, detail_edit_version: '3' }]];
+      if (/^\s*UPDATE station_proposals/i.test(sql)) updated = true;
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const operation = kind === 'admin'
+      ? admin.updateProposal(1, {}, { expectedStatus: 'PENDING' })
+      : owner.updateProposal(1, 7, {}, { actorRole: 'CTV' });
+    await assert.rejects(operation, { statusCode: 409, message: /sửa chi tiết/ });
+    assert.equal(updated, false);
+  });
+}
 
 test.after(async () => pool.end());

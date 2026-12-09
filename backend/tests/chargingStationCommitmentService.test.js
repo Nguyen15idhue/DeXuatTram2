@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
 const service = require('../src/services/chargingStationCommitmentService');
+const commitmentAmounts = require('../src/services/proposalCommitmentAmounts');
 
 const superAdmin = { id: 8, role: 'SUPER_ADMIN' };
 test.after(() => pool.end());
@@ -135,6 +136,25 @@ test('invalid inputs are rejected and decimal totals are exact', async t => {
   assert.equal(result.total, '30.15');
   assert.equal(result.rows[0].thanh_tien, '30.15');
   assert.equal(calls.some(c => c.sql.includes('fulfillment_review_required=0')), false);
+});
+
+test('commitment amounts use explicitly supplied prices, including zero and the decimal limit', () => {
+  const input = [
+    { so_luong: 3, gia_chot: '0.10', thanh_tien: 'wrong', label: 'manual' },
+    { so_luong: 2, gia_chot: 0 }
+  ];
+  const result = commitmentAmounts.calculate(input);
+  assert.equal(result.total, '0.30');
+  assert.equal(result.rows[0].thanh_tien, '0.30');
+  assert.equal(result.rows[0].gia_chot, '0.10');
+  assert.equal(result.rows[0].label, 'manual');
+  assert.equal(result.rows[1].thanh_tien, '0.00');
+  assert.equal(input[0].thanh_tien, 'wrong');
+  assert.equal(commitmentAmounts.calculate([{ so_luong: 1, gia_chot: '9999999999999999.99' }]).total, '9999999999999999.99');
+  assert.throws(() => commitmentAmounts.calculate([{ so_luong: 1, gia_chot: '10000000000000000.00' }]), { statusCode: 400 });
+  for (const price of ['', null, '-1', '0.001', true, [1], {}]) {
+    assert.throws(() => commitmentAmounts.calculate([{ so_luong: 1, gia_chot: price }]), { statusCode: 400 });
+  }
 });
 
 test('real SQL preserves evidence, price, inventory and reconciles concurrent export', {

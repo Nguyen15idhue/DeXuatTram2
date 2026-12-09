@@ -1617,6 +1617,11 @@ const AdminProposalsPage = () => {
     }
     if (isSuperAdmin) {
       items.push(
+        item("detail-edit", <Pencil size={14} />, "Sửa chi tiết", () =>
+          navigate(`/admin/proposals/sua-chi-tiet/${row.id}`),
+        ),
+      );
+      items.push(
         item("force", <Repeat size={14} />, "Đổi trạng thái", () =>
           setForceModal({
             open: true,

@@ -327,6 +327,8 @@ exports.batchAutoConfirm = async ({ limit = 500, actorId = null } = {}) => {
 };
 
 exports.updateProposal = async (id, data, opts = {}) => {
+  const detailEditConcurrency = require('./proposalDetailEditConcurrency');
+  const guardDetailEdit = detailEditConcurrency.enabled();
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
   const { fixedData, dynamicData } = dynamicUtils.splitData('station_proposals', data, fieldDefs);
   await addressEnrichment.enrichDynamicData({ dynamicData, fixedData }).catch(() => {});
@@ -346,7 +348,7 @@ exports.updateProposal = async (id, data, opts = {}) => {
     dynamicData.sales_quan_ly = dynamicData.nguoi_phu_trach;
   }
 
-  const [existing] = await pool.query('SELECT user_id, latitude, longitude, owner_name, owner_phone, address, area, land_type, description, status, custom_data, note, chot_so_luong_tru FROM station_proposals WHERE id = ?', [id]);
+  const [existing] = await pool.query(`SELECT user_id, latitude, longitude, owner_name, owner_phone, address, area, land_type, description, status, custom_data, note, chot_so_luong_tru${detailEditConcurrency.versionColumn(guardDetailEdit)} FROM station_proposals WHERE id = ?`, [id]);
   if (!existing.length) {
     throw Object.assign(new Error('Không tìm thấy đề xuất'), { statusCode: 404 });
   }
@@ -387,6 +389,7 @@ exports.updateProposal = async (id, data, opts = {}) => {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    await detailEditConcurrency.assertUnchanged(connection, id, existing[0].detail_edit_version, guardDetailEdit);
     await require('./fileService').renameProposalFiles({
       dynamicData: finalDynamic, fieldDefs,
       maDeXuat: finalDynamic.ma_de_xuat || current.ma_de_xuat || `DX${id}`, connection

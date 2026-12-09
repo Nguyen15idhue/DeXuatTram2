@@ -154,6 +154,8 @@ const notifyBackOfficeOfOwnerUpdate = async (id, ownerId, actorId, customData) =
 };
 
 exports.updateProposal = async (id, userId, data, opts = {}) => {
+  const detailEditConcurrency = require('./proposalDetailEditConcurrency');
+  const guardDetailEdit = detailEditConcurrency.enabled();
   const actorId = Number(opts.actorId) || Number(userId);
   const [st] = await pool.query('SELECT status FROM station_proposals WHERE id = ? AND user_id = ?', [id, userId]);
   if (st.length === 0) {
@@ -189,7 +191,7 @@ exports.updateProposal = async (id, userId, data, opts = {}) => {
     } catch { return false; }
   }).map(f => f.key));
   Object.keys(dynamicData).forEach(k => { if (postKeys.has(k)) delete dynamicData[k]; });
-  const [existing] = await pool.query('SELECT latitude, longitude, custom_data, status, reviewed_by, owner_name, owner_phone, address, area, land_type, description, note, chot_so_luong_tru FROM station_proposals WHERE id = ? AND user_id = ?', [id, userId]);
+  const [existing] = await pool.query(`SELECT latitude, longitude, custom_data, status, reviewed_by, owner_name, owner_phone, address, area, land_type, description, note, chot_so_luong_tru${detailEditConcurrency.versionColumn(guardDetailEdit)} FROM station_proposals WHERE id = ? AND user_id = ?`, [id, userId]);
   if (!existing.length || existing[0].status !== st[0].status) {
     throw Object.assign(new Error('Trạng thái đề xuất vừa thay đổi; hãy tải lại trước khi lưu'), { statusCode: 409 });
   }
@@ -231,6 +233,7 @@ exports.updateProposal = async (id, userId, data, opts = {}) => {
   let customData;
   try {
     await connection.beginTransaction();
+    await detailEditConcurrency.assertUnchanged(connection, id, existing[0].detail_edit_version, guardDetailEdit);
     await require('./fileService').renameProposalFiles({
       dynamicData: finalDynamic, fieldDefs,
       maDeXuat: finalDynamic.ma_de_xuat || current.ma_de_xuat || `DX${id}`, connection

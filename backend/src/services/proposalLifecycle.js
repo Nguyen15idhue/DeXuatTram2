@@ -730,7 +730,8 @@ exports.transition = async (id, to, opts = {}) => {
         requestedBy: actorId || null,
         previousStatus: from,
         currentStatus: to,
-        targetUserId: proposal.user_id
+        targetUserId: proposal.user_id,
+        targetOwner: true
       });
     } else if (!isPauseTransition && !isResumeTransition && from === 'REJECTED' && to === 'PENDING') {
       await proposalRequestService.closeRequests(id, ['UPDATE_INFO', 'SUPPLEMENT'], { resolvedBy: actorId || null });
@@ -1388,6 +1389,7 @@ exports.extendDeadline = async (id, { days = 0, hours = 0, reason = '' } = {}, o
         previousStatus: proposal.status,
         currentStatus: proposal.status,
         targetUserId: proposal.user_id,
+        targetOwner: true,
         note: `Gia hạn ${d} ngày ${h} giờ`
       });
     }
@@ -1637,7 +1639,8 @@ exports.setInfoCompleted = async (id, completed, opts = {}) => {
         requestedBy: actorId || null,
         previousStatus: proposal.status,
         currentStatus: proposal.status,
-        targetUserId: proposal.user_id
+        targetUserId: proposal.user_id,
+        targetOwner: true
       });
     }
   } catch { /* silent: khong chan thao tac vi yeu cau de xuat */ }

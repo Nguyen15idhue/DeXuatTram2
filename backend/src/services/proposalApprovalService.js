@@ -307,6 +307,7 @@ exports.requestUpdate = async ({ user, id, description, ip } = {}) => {
     currentStatus: UPDATING_STATUS,
     targetUserId: proposal.user_id || null,
     targetTitle: 'Người đề xuất',
+    targetOwner: true,
     note: `Lần yêu cầu cập nhật thông tin: ${round}`,
     roundNo: round
   });

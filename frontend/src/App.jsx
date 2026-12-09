@@ -119,6 +119,9 @@ const AdminProposalSignDetailPage = lazy(
 const AdminProposalDetailPage = lazy(
   () => import("./pages/admin/proposals/chi-tiet/AdminProposalDetailPage"),
 );
+const AdminProposalDetailEditPage = lazy(
+  () => import("./pages/admin/proposals/sua-chi-tiet/AdminProposalDetailEditPage"),
+);
 const AdminProposalRequestUpdatePage = lazy(
   () =>
     import("./pages/admin/proposals/yeu-cau-cap-nhat-[id]/AdminProposalRequestUpdatePage"),
@@ -374,6 +377,14 @@ function AppRoutes() {
             element={
               <RoleRoute allowed={PROPOSAL_INFO_ROLES}>
                 <AdminProposalDetailPage />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/proposals/sua-chi-tiet/:id"
+            element={
+              <RoleRoute allowed={SUPER_ONLY}>
+                <AdminProposalDetailEditPage />
               </RoleRoute>
             }
           />
