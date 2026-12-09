@@ -26,14 +26,14 @@ async function main() {
         localStorage.removeItem('token');
         document.getElementById('root').style.display = 'none';
         const main = await (await fetch('/src/main.jsx')).text();
-        const login = await (await fetch('/src/pages/auth/LoginPage.jsx')).text();
+        const login = await (await fetch('/src/features/identity/pages/LoginPage.jsx')).text();
         const reactUrl = main.match(/from "([^"]*\/react\.js[^"]*)"/)[1];
         const domUrl = main.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
         const routerUrl = login.match(/from "([^"]*react-router-dom[^"]*)"/)[1];
         const [{ default: React }, { default: ReactDOM }, { BrowserRouter, Routes, Route, useNavigate }, { AuthProvider },
           { default: LoginPage }, { default: PublicLayout }, { default: UserHeader }, { default: UserSidebar }] = await Promise.all([
-          import(reactUrl), import(domUrl), import(routerUrl), import('/src/contexts/AuthContext.jsx'),
-          import('/src/pages/auth/LoginPage.jsx'), import('/src/layouts/PublicLayout.jsx'),
+          import(reactUrl), import(domUrl), import(routerUrl), import('/src/features/identity/AuthContext.jsx'),
+          import('/src/features/identity/pages/LoginPage.jsx'), import('/src/layouts/PublicLayout.jsx'),
           import('/src/components/layout/UserHeader.jsx'), import('/src/components/layout/UserSidebar.jsx'),
         ]);
         const host = document.createElement('div');

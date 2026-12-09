@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { formulaService } from '../../services/api';
 import { formatNumber, NUMBER_FORMAT_OPTIONS } from '../../utils/formatNumber';
 

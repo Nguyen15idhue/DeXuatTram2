@@ -1,5 +1,10 @@
 const jwt = require('jsonwebtoken');
 const { isLeadPortalId, isLeadPortalUser, canManageAllLeads } = require('../utils/leadPortal');
+const { verifyAccessToken } = require('../modules/identity/accessTokens');
+const sessionService = require('../modules/identity/sessionService');
+const { isSessionEnabled } = require('../modules/identity/sessionConfig');
+const { getPasswordStatus } = require('../modules/identity/passwordPolicy');
+const { getLegacyTransition } = require('../modules/identity/legacyTransition');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -7,34 +12,66 @@ if (!JWT_SECRET) {
   process.exit(1);
 }
 
+const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET;
+if (ACCESS_TOKEN_SECRET && !/^[0-9a-f]{64}$/i.test(ACCESS_TOKEN_SECRET)) {
+  throw new Error('ACCESS_TOKEN_SECRET phải gồm 64 ký tự hexadecimal');
+}
+
+const readToken = (req) => {
+  const header = req.headers.authorization;
+  if (header?.startsWith('Bearer ')) return { token: header.slice(7), fromQuery: false };
+  return { token: req.query?.token, fromQuery: true };
+};
+
+const isAccessToken = (token) => typeof token === 'string' && jwt.decode(token)?.type === 'access';
+
+const verifyIdentity = (token, fromQuery) => {
+  if (isAccessToken(token)) {
+    if (fromQuery || !ACCESS_TOKEN_SECRET) throw new jwt.JsonWebTokenError('Invalid access token');
+    const claims = verifyAccessToken(token, ACCESS_TOKEN_SECRET);
+    return { id: claims.userId, tokenVersion: claims.tokenVersion, sessionId: claims.sessionId };
+  }
+  return jwt.verify(token, JWT_SECRET);
+};
+
 // Middleware: Verify JWT token + refresh role/status từ DB (chống stale role, enforce LOCKED ngay)
 const requireAuth = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (req.query && req.query.token) {
-    token = req.query.token;
-  }
+  const { token, fromQuery } = readToken(req);
 
   if (!token) {
     return res.status(401).json({
       success: false,
+      code: 'AUTH_REQUIRED',
       message: 'Chưa đăng nhập'
     });
   }
 
   let decoded;
   try {
-    decoded = jwt.verify(token, JWT_SECRET);
+    decoded = verifyIdentity(token, fromQuery);
   } catch (error) {
     return res.status(401).json({
       success: false,
+      code: 'ACCESS_TOKEN_INVALID',
       message: 'Token không hợp lệ hoặc đã hết hạn'
     });
   }
 
   try {
+    if (!decoded.sessionId && (require('../modules/identity/emailOtpConfig').isEmailOtpEnabled() ||
+        (isSessionEnabled() && (await getLegacyTransition()).expired))) {
+      return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập cũ đã hết thời gian chuyển tiếp' });
+    }
+    if (decoded.sessionId) {
+      try {
+        await sessionService.assertActiveSession(decoded.sessionId, decoded.id, decoded.tokenVersion);
+      } catch (error) {
+        if (error instanceof sessionService.SessionError) {
+          return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập đã hết hạn' });
+        }
+        throw error;
+      }
+    }
     const pool = require('../utils/db');
     const [rows] = await pool.query('SELECT id, email, role, status, token_version FROM users WHERE id = ?', [decoded.id]);
     if (rows.length === 0) {
@@ -46,20 +83,26 @@ const requireAuth = async (req, res, next) => {
     if (rows[0].status === 'LOCKED') {
       return res.status(403).json({
         success: false,
+        code: 'ACCOUNT_LOCKED',
         message: 'Tài khoản đã bị khóa'
       });
     }
     if ((decoded.tokenVersion || 0) !== (rows[0].token_version || 0)) {
       return res.status(401).json({
         success: false,
+        code: 'SESSION_INVALID',
         message: 'Phiên đăng nhập đã hết hạn'
       });
+    }
+    if (isSessionEnabled() && (await getPasswordStatus(decoded.id)).expired) {
+      return res.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED', message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
     }
     req.user = {
       id: rows[0].id,
       email: rows[0].email,
       role: rows[0].role,
-      tokenVersion: rows[0].token_version || 0
+      tokenVersion: rows[0].token_version || 0,
+      ...(decoded.sessionId ? { sessionId: decoded.sessionId } : {})
     };
     next();
   } catch (error) {
@@ -170,6 +213,7 @@ const isLeadPortalRequestAllowed = (req) => {
     return /^\/api\/admin\/leads(?:\/(?:task-counts|assignee-options|\d+(?:\/(?:journey|assignments))?))?$/.test(path);
   }
   if (method === 'POST') {
+    if (['/api/auth/session/activity', '/api/auth/session/logout'].includes(path)) return true;
     if (path === '/api/admin/excel/import/preview') return query.entity === 'leads';
     if (path === '/api/admin/excel/import/confirm') return req.body?.entity === 'leads';
     return /^\/api\/admin\/leads(?:\/(?:bulk-delete|bulk-assign|\d+\/assign))?$/.test(path);
@@ -178,10 +222,16 @@ const isLeadPortalRequestAllowed = (req) => {
 };
 
 const restrictLeadPortal = (req, res, next) => {
-  const header = req.headers.authorization;
-  const token = header?.startsWith('Bearer ') ? header.split(' ')[1] : req.query?.token;
+  if (isSessionEnabled() && req.method === 'POST' && req.path === '/api/auth/session/logout') return next();
+  const { token, fromQuery } = readToken(req);
   if (typeof token !== 'string') return next();
-  if (!isLeadPortalId(jwt.decode(token)?.id)) return next();
+  let identity;
+  try {
+    identity = verifyIdentity(token, fromQuery);
+  } catch {
+    return next();
+  }
+  if (!isLeadPortalId(identity?.id)) return next();
   return requireAuth(req, res, () => {
     if (!isLeadPortalUser(req.user) || !isLeadPortalRequestAllowed(req)) {
       return res.status(403).json({ success: false, message: 'Tài khoản này chỉ có quyền sử dụng Khách hàng và Bản đồ' });
@@ -246,20 +296,15 @@ const requireChargingStationEditor = (req, res, next) => {
 
 // Optional auth: attach user if token exists, otherwise continue
 const optionalAuth = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (req.query && req.query.token) {
-    token = req.query.token;
-  }
+  const { token } = readToken(req);
+  if (token && isAccessToken(token)) return requireAuth(req, res, next);
   if (token) {
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
-      req.user = decoded;
+      jwt.verify(token, JWT_SECRET);
     } catch (error) {
-      // Invalid token, continue without user
+      return next();
     }
+    return requireAuth(req, res, next);
   }
   next();
 };

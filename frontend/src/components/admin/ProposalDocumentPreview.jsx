@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Download, Eye, FileText } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
 import FileViewer from '../dynamic/FileViewer';
+import AuthenticatedFileLink from '../common/AuthenticatedFileLink';
 
 const ProposalDocumentPreview = ({ file, height = '60vh' }) => {
-  const { token } = useAuth();
   const [fullScreenPreview, setFullScreenPreview] = useState(false);
   if (!file?.id) {
     return <div className="border rounded p-6 text-sm text-base-content/60 text-center">Chưa có file BCĐX</div>;
@@ -20,10 +19,9 @@ const ProposalDocumentPreview = ({ file, height = '60vh' }) => {
           <button type="button" className="btn btn-ghost btn-xs gap-1" onClick={() => setFullScreenPreview(true)}>
             <Eye size={14} />Xem toàn màn hình
           </button>
-          <a className="btn btn-ghost btn-xs gap-1" target="_blank" rel="noreferrer"
-            href={`${import.meta.env.VITE_API_URL || '/api'}/files/${file.id}/download?token=${encodeURIComponent(token || '')}`}>
+          <AuthenticatedFileLink className="btn btn-ghost btn-xs gap-1" file={file} download>
             <Download size={14} />Tải xuống
-          </a>
+          </AuthenticatedFileLink>
         </div>
       </div>
       <FileViewer file={file} inline inlineHeight={height} />

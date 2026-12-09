@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { X, History, ArrowDownUp } from 'lucide-react';
 import { stationService } from '../../services/api';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { getStatusLabel } from '../../utils/mapStatuses';
 
 const STATUS_DOT = {

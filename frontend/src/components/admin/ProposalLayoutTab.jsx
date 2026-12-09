@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { proposalLayoutService, API_URL } from '../../services/api';
+import { useAuth } from '../../features/identity/AuthContext';
+import { downloadAuthenticatedFile, proposalLayoutService } from '../../services/api';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import useFieldOptions from '../../hooks/useFieldOptions';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -84,6 +84,7 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success');
+  const [downloading, setDownloading] = useState(false);
 
   const [layoutModal, setLayoutModal] = useState({ open: false, record: null });
   const [actionDialog, setActionDialog] = useState({ open: false, type: null, row: null });
@@ -271,7 +272,7 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
 
   const activeFilterCount = Object.values(filters).filter(hasFilterValue).length;
 
-  const downloadUrl = useMemo(() => {
+  const downloadQuery = useMemo(() => {
     const params = new URLSearchParams();
     params.set('tab', tab);
     if (debouncedSearch) params.set('search', debouncedSearch);
@@ -288,8 +289,22 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
     Object.entries(filterKeys).forEach(([key, queryKey]) => {
       appendMultiFilter(params, queryKey, appliedFilters[key]);
     });
-    return `${API_URL}/admin/proposal-layouts/download-layout-files?${params.toString()}&token=${encodeURIComponent(token || '')}`;
-  }, [tab, debouncedSearch, appliedFilters, token]);
+    return params.toString();
+  }, [tab, debouncedSearch, appliedFilters]);
+
+  const downloadLayouts = async () => {
+    setDownloading(true);
+    try {
+      await downloadAuthenticatedFile(`/admin/proposal-layouts/download-layout-files?${downloadQuery}`, token, 'layout.zip', [
+        'application/zip', 'application/x-zip-compressed', 'application/octet-stream',
+      ]);
+    } catch (error) {
+      setToastType('error');
+      setToastMessage(error?.message || 'Không tải được file bản vẽ layout');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="space-y-2">
@@ -306,14 +321,15 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
           <Search size={14} /> <span className="hidden sm:inline">Tìm</span>
         </button>
         <FilterToggle open={showFilter} onToggle={() => setShowFilter((value) => !value)} count={activeFilterCount} />
-        <a
+        <button
+          type="button"
           className="btn btn-outline btn-primary btn-sm gap-1 shrink-0"
-          href={downloadUrl}
-          download
+          onClick={downloadLayouts}
+          disabled={downloading}
           title="Tải toàn bộ file bản vẽ layout theo bộ lọc hiện tại (ZIP)"
         >
           <Download size={14} /> <span className="hidden sm:inline">Tải bản vẽ layout (ZIP)</span>
-        </a>
+        </button>
       </div>
 
       <FilterBody

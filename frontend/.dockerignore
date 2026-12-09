@@ -1,8 +1,14 @@
 node_modules
 .git
 .env
+.env.*
+!.env.production
+!.env.development
 storage/uploads
 dist
 test-results
 playwright-report
 *.log
+vite.config.*.timestamp-*.mjs
+coverage
+credentials.json

@@ -383,7 +383,7 @@ exports.listProposals = async ({
     }
   };
 
-  exports.getProposalDetail = async (id, scope = {}) => {
+  const loadDetailProposal = async (id, scope = {}) => {
     const proposalId = Number(id);
     if (!Number.isInteger(proposalId) || proposalId <= 0) throw Object.assign(new Error('Đề xuất không hợp lệ'), { statusCode: 400 });
     const params = [proposalId];
@@ -421,8 +421,18 @@ exports.listProposals = async ({
       params
     );
     if (!rows.length) throw Object.assign(new Error('Không tìm thấy đề xuất hoặc bạn không có quyền xem đề xuất này'), { statusCode: 404 });
+    return rows[0];
+  };
+
+  exports.assertDetailReadAccess = async (id, user) => {
+    await loadDetailProposal(id, await require('./proposalGradingScope')(user));
+  };
+
+  exports.getProposalDetail = async (id, scope = {}) => {
+    const row = await loadDetailProposal(id, scope);
+    const proposalId = Number(id);
     const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
-    const proposal = mapGradingRow(dynamicUtils.mergeData(rows[0], fieldDefs));
+    const proposal = mapGradingRow(dynamicUtils.mergeData(row, fieldDefs));
     const [requests] = await pool.query(
       `SELECT id, request_type, description, target_department, target_title, target_user_id, status, created_at, note,
               grading_supplement_parts, grading_supplement_version

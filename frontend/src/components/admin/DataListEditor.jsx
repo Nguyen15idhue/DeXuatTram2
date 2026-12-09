@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { useParams, useNavigate } from 'react-router-dom';
 import { dataListService } from '../../services/api';
 import { formatNumber } from '../../utils/formatNumber';

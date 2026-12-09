@@ -10,7 +10,7 @@ test.beforeAll(async () => {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { BrowserRouter } from 'react-router-dom';
-        import { AuthProvider } from './contexts/AuthContext';
+        import { AuthProvider } from './features/identity/AuthContext';
         import Tabs from './components/admin/ChargingStationInfrastructureTabs';
         createRoot(document.getElementById('root')).render(
           <BrowserRouter><AuthProvider><Tabs /></AuthProvider></BrowserRouter>

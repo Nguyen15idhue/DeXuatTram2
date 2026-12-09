@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { getProposalStatuses } from '../../utils/mapStatuses';
 import { notifyCountdownConfigChanged } from '../../utils/countdownConfig';
 

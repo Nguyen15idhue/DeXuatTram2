@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, X } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { proposalReportService } from "../../services/api";
 import { ensureDocumentResponse } from "../../utils/proposalDocuments";
 import ProposalReportUpdateModal from "./ProposalReportUpdateModal";

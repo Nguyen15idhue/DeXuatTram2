@@ -143,23 +143,53 @@ test("objective faults count only matching FAULT points, exclude 3kW and do not 
   const input = {
     ...fixture(), fetchedAt: "2026-11-16T10:00:00+07:00", transactions: [],
     points: [
-      { id: "1", status: "FAULT", reason: " Trụ sạc mất điện do điện lực ", connected: 1 },
+      { id: "1", status: "FAULT", reason: " Trạm sạc mất điện do điện lực ", connected: 1 },
       { id: "2", status: "FAULT", reason: "Mất mạng internet do nhà cung cấp", connected: 0 },
-      { id: "3", status: "AVAILABLE", reason: "Trụ sạc mất điện do điện lực", connected: 1 },
+      { id: "3", status: "AVAILABLE", reason: "Trạm sạc mất điện do điện lực", connected: 1 },
       { id: "4", status: "DISCONNECTED", reason: "Mất mạng internet do nhà cung cấp", connected: 0 },
       { id: "5", status: "FAULT", reason: "Lỗi khác", connected: 0 },
       { id: "6", status: "FAULT", reason: null, connected: 0 },
-      { id: "7", status: "FAULT", reason: "Trụ sạc mất điện do điện lực", connected: 0, power: 3000 },
+      { id: "7", status: "FAULT", reason: "Trạm sạc mất điện do điện lực", connected: 0, power: 3000 },
       { id: "8", status: "FAULT", reason: "Mất mạng internet do nhà cung cấp", connected: 0, createdAt: "2026-11-17T00:00:00Z" },
+      { id: "9", status: "FAULT", reason: "Trụ sạc mất điện do điện lực", connected: 0 },
     ].map(point => ({ createdAt: "2026-01-01T00:00:00Z", power: 60000, ...point })),
   };
   const row = reports.aggregate(input);
   assert.equal(row[24], 2);
+  assert.equal(reports.aggregate({
+    ...input,
+    date: "2026-12-08",
+    fetchedAt: "2026-12-08T20:00:00+07:00",
+    points: [{ ...input.points[0], createdAt: "2026-12-04T02:51:10.850Z", power: 120000 }],
+  })[24], 1);
   assert.equal(reports.aggregate({ ...input, points: [] })[24], 0);
   assert.equal(reports.aggregate({ ...input, fetchedAt: "2026-11-16T17:00:00Z" })[24], null);
+  const processedLater = reports.aggregate({
+    ...input,
+    fetchedAt: "2026-11-16T17:00:00Z",
+    faultFetchedAt: "2026-11-16T16:59:00Z",
+  });
+  assert.equal(processedLater[1], "2026-11-16T17:00:00Z");
+  assert.equal(processedLater[24], 2);
   assert.throws(() => reports.aggregate({ ...input, points: [{ ...input.points[0], status: undefined }] }), /trạng thái trụ/);
   assert.throws(() => reports.aggregate({ ...input, points: [{ ...input.points[0], reason: undefined }] }), /mô tả lỗi/);
   assert.equal(reports.aggregate({ ...input, date: "2026-11-15", points: [{ ...input.points[0], status: undefined }] })[24], null);
+});
+
+test("objective faults also include reasons beginning with Lỗi khách quan", () => {
+  const point = { createdAt: "2026-01-01T00:00:00Z", power: 60000, connected: 1, status: "FAULT" };
+  const points = [
+    { ...point, id: "1", reason: "Lỗi khách quan" },
+    { ...point, id: "2", reason: " Lỗi khách quan. Mất điện " },
+    { ...point, id: "3", reason: "Lỗi khách quan - sự cố mạng" },
+    { ...point, id: "4", reason: "Khác: Lỗi khách quan" },
+    { ...point, id: "5", reason: "lỗi khách quan" },
+    { ...point, id: "6", reason: "Lỗi khách quan", status: "AVAILABLE" },
+    { ...point, id: "7", reason: "Lỗi khách quan", power: 3000 },
+  ];
+  assert.equal(reports.aggregate({
+    ...fixture(), fetchedAt: "2026-11-16T10:00:00+07:00", transactions: [], points,
+  })[24], 3);
 });
 
 test("CMS client uses the server key, reads every page and discards private fields", async (t) => {
@@ -446,6 +476,38 @@ test("summary updates and new rows preserve occupied Y/Z, historical AA and AB",
   assert.deepEqual(writes.map(item => item.requestBody.values[0].length), [23, 24]);
 });
 
+test("the next day's summary retains yesterday's AA when today's fault count is zero", async (t) => {
+  const RealDate = Date;
+  let now = "2026-11-16T22:00:00+07:00";
+  t.mock.method(global, "Date", class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(now);
+    }
+  });
+  const rows = [sheetHeaders, ["2026-11-16"]];
+  const { config } = fakeSheets(t, rows, {
+    onUpdate: request => {
+      const match = /!(A|B|AA)(\d+)(?::[A-Z]+\d+)?$/.exec(request.range);
+      assert.ok(match);
+      const index = Number(match[2]) - 1;
+      const start = { A: 0, B: 1, AA: 26 }[match[1]];
+      rows[index] ||= [];
+      request.requestBody.values[0].forEach((value, i) => { rows[index][start + i] = value; });
+    },
+  });
+  const beforeMidnight = await reports.createSheetWriter(config);
+  await beforeMidnight.write(["2026-11-16", ...Array(23).fill(""), 7]);
+  assert.equal(rows[1][26], 7);
+
+  now = "2026-11-17T00:01:00+07:00";
+  const afterMidnight = await reports.createSheetWriter(config);
+  await afterMidnight.write(["2026-11-16", ...Array(23).fill(""), null]);
+  await afterMidnight.write(["2026-11-17", ...Array(23).fill(""), 0]);
+  assert.equal(rows[1][26], 7);
+  assert.equal(rows[2][26], 0);
+});
+
 test("today writes numeric zero to explicit AA, retries on the same row and stops AA after midnight", async (t) => {
   const today = reports.dayKey();
   const { config, writes } = fakeSheets(t, [sheetHeaders], { failRange: "'CMS''s report'!AA2" });
@@ -515,6 +577,67 @@ test("an AA retry crossing midnight does not issue a second write for yesterday"
   await writer.write(row);
   assert.deepEqual(writes.map(write => write.range), ["'CMS''s report'!A2:X2", "'CMS''s report'!AA2"]);
   assert.equal(row[24], null);
+});
+
+test("end-of-day fault refresh writes only today's AA using a valid CMS snapshot", async (t) => {
+  setEnv(t, {
+    CMS_API_KEY: "fixture-key", CMS_GOOGLE_SHEETS_SPREADSHEET_ID: "fixture-sheet",
+    GOOGLE_APPLICATION_CREDENTIALS: "fixture.json",
+  });
+  t.mock.method(fs, "existsSync", () => true);
+  const date = reports.dayKey();
+  const { config, writes } = fakeSheets(t, [sheetHeaders, [date]]);
+  const reportsWriter = reports.createSheetWriter;
+  t.mock.method(reports, "createSheetWriter", () => reportsWriter(config));
+  t.mock.method(cmsApi, "createClient", () => ({
+    renewKey: async () => {},
+    getPoints: async () => [{
+      id: "1", createdAt: "2020-01-01T00:00:00Z", power: 120000,
+      connected: 0, status: "FAULT", reason: "Trạm sạc mất điện do điện lực",
+    }],
+  }));
+  const run = reports.startFinalFaultRefresh(date);
+  for (let i = 0; i < 50 && run.status === "RUNNING"; i++)
+    await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.status, "SUCCESS");
+  assert.ok(run.fetchedAt);
+  assert.deepEqual(writes.map(item => item.range), ["'CMS''s report'!AA2"]);
+  assert.deepEqual(writes[0].requestBody.values, [[1]]);
+});
+
+test("end-of-day refresh refuses to create a partial summary row", async (t) => {
+  const { config, writes } = fakeSheets(t, [sheetHeaders]);
+  const writer = await reports.createSheetWriter(config);
+  await assert.rejects(writer.writeObjectiveFault(reports.dayKey(), 0), /Chưa có dòng tổng hợp/);
+  assert.deepEqual(writes, []);
+});
+
+test("end-of-day refresh refuses snapshots collected across midnight", async (t) => {
+  setEnv(t, {
+    CMS_API_KEY: "fixture-key", CMS_GOOGLE_SHEETS_SPREADSHEET_ID: "fixture-sheet",
+    GOOGLE_APPLICATION_CREDENTIALS: "fixture.json",
+  });
+  t.mock.method(fs, "existsSync", () => true);
+  const RealDate = Date;
+  let now = "2026-11-16T23:59:59+07:00";
+  t.mock.method(global, "Date", class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(now);
+    }
+  });
+  let writerCalled = false;
+  t.mock.method(reports, "createSheetWriter", async () => { writerCalled = true; });
+  t.mock.method(cmsApi, "createClient", () => ({
+    renewKey: async () => {},
+    getPoints: async () => { now = "2026-11-17T00:00:01+07:00"; return []; },
+  }));
+  const run = reports.startFinalFaultRefresh("2026-11-16");
+  for (let i = 0; i < 50 && run.status === "RUNNING"; i++)
+    await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.status, "FAILED");
+  assert.match(run.error, /chuyển ngày/);
+  assert.equal(writerCalled, false);
 });
 
 test("a formula evaluating to empty in AA prevents automatic header initialization", async (t) => {
@@ -884,6 +1007,41 @@ test("hourly worker finalizes yesterday once, retries failures and waits for act
   starts[4].run.rows = [["2027-01-02"]];
   worker.tick(new Date("2027-01-02T17:00:00Z"));
   assert.deepEqual(starts[5].input.summaryDates, ["2027-01-02", "2027-01-03"]);
+});
+
+test("worker retries the 23:55 fault refresh and warns if no late refresh succeeds", (t) => {
+  const worker = require("../src/workers/cmsReportWorker");
+  const attempts = [];
+  const warnings = [];
+  let busy = false;
+  t.mock.method(reports, "getConfig", () => ({ configured: true }));
+  t.mock.method(reports, "getStatus", () => ({ run: { status: busy ? "RUNNING" : "SUCCESS" } }));
+  t.mock.method(reports, "markFaultFinalWarning", date => warnings.push(date));
+  t.mock.method(reports, "startRun", () => ({ status: "SUCCESS", rows: [] }));
+  t.mock.method(reports, "startFinalFaultRefresh", date => {
+    const run = { date, status: "RUNNING" };
+    attempts.push(run);
+    return run;
+  });
+  worker.tick(new Date("2027-01-03T16:55:00Z"));
+  assert.equal(attempts.length, 1);
+  attempts[0].status = "FAILED";
+  busy = true;
+  worker.tick(new Date("2027-01-03T16:55:30Z"));
+  assert.equal(attempts.length, 1);
+  busy = false;
+  worker.tick(new Date("2027-01-03T16:56:00Z"));
+  assert.equal(attempts.length, 2);
+  attempts[1].status = "FAILED";
+  worker.tick(new Date("2027-01-03T17:00:00Z"));
+  assert.deepEqual(warnings, ["2027-01-03"]);
+  worker.tick(new Date("2027-01-04T16:55:00Z"));
+  assert.equal(attempts.length, 3);
+  attempts[2].status = "SUCCESS";
+  worker.tick(new Date("2027-01-04T16:58:00Z"));
+  assert.equal(attempts.length, 3);
+  worker.tick(new Date("2027-01-04T17:00:00Z"));
+  assert.deepEqual(warnings, ["2027-01-03"]);
 });
 
 test("CMS status/run endpoints reject non-admins and never expose the CMS key", async (t) => {

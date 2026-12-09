@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Settings, Database, PanelRightOpen } from 'lucide-react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { builderService } from '../../../services/api';
 import useReportEditor from '../../../hooks/useReportEditor';
 import useReportPreviews from '../../../hooks/useReportPreviews';

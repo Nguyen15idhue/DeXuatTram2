@@ -205,7 +205,7 @@ for (const renderer of ['leaflet', 'maplibre']) {
     await page.evaluate(async () => {
       const { default: React } = await import('/node_modules/.vite/deps/react.js');
       const { default: ReactDOM } = await import('/node_modules/.vite/deps/react-dom_client.js');
-      const { AuthProvider } = await import('/src/contexts/AuthContext.jsx');
+      const { AuthProvider } = await import('/src/features/identity/AuthContext.jsx');
       const { default: Modal } = await import('/src/components/LocationMapModal.jsx');
       const root = document.createElement('div');
       document.body.appendChild(root);

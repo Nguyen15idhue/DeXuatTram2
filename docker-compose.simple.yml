@@ -3,12 +3,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
+      args:
+        VITE_AUTH_SESSION_ENABLED: ${AUTH_SESSION_ENABLED:-false}
     container_name: station-frontend
     environment:
       - VITE_API_URL=/api
       - VITE_TURNSTILE_SITE_KEY=
     ports:
-      - "${WEB_PORT:-8081}:80"
+      - "${WEB_LISTEN:-${WEB_PORT:-8081}}:80"
     restart: unless-stopped
     depends_on:
       - backend
@@ -24,6 +26,11 @@ services:
       - .env
     environment:
       - TZ=Asia/Ho_Chi_Minh
+      - AUTH_PASSWORD_RECOVERY_ENABLED=${AUTH_PASSWORD_RECOVERY_ENABLED:-false}
+      - PASSWORD_RECOVERY_HMAC_SECRET=${PASSWORD_RECOVERY_HMAC_SECRET:-}
+      - AUTH_ABUSE_MODE=${AUTH_ABUSE_MODE:-}
+      - AUTH_ABUSE_HMAC_SECRET=${AUTH_ABUSE_HMAC_SECRET:-}
+      - AUTH_TRUST_PROXY=${AUTH_TRUST_PROXY:-}
       - SIGNATURE_FONT_DIR=/app/signature-fonts
       - SIGNATURE_FONT_REGULAR=${SIGNATURE_FONT_REGULAR:-}
       - SIGNATURE_FONT_BOLD=${SIGNATURE_FONT_BOLD:-}
@@ -33,6 +40,10 @@ services:
       - PROPOSAL_SHEET_SYNC_POLL_MS=${PROPOSAL_SHEET_SYNC_POLL_MS:-3000}
       - LEAD_SHEET_SYNC_ENABLED=${LEAD_SHEET_SYNC_ENABLED:-false}
       - LEAD_GOOGLE_SHEETS_TAB_NAME=${LEAD_GOOGLE_SHEETS_TAB_NAME:-QL_khach_hang}
+      - REDIS_ENABLED=${REDIS_ENABLED:-false}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
     volumes:
       - uploads_data:/app/storage/uploads
       - type: bind
@@ -47,6 +58,33 @@ services:
     restart: unless-stopped
     networks:
       - station-network
+      - security-network
+
+  redis:
+    image: redis:7.4.7-alpine
+    profiles: ["security"]
+    user: redis
+    tmpfs:
+      - /data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in *[!0-9a-fA-F]*|'') echo "REDIS_PASSWORD must be 64 hexadecimal characters" >&2; exit 1;; esac
+        [ "$${#REDIS_PASSWORD}" -eq 64 ] || { echo "REDIS_PASSWORD must be 64 hexadecimal characters" >&2; exit 1; }
+        umask 077
+        printf 'user default off\nuser app on >%s ~* +ping +get +set +del +expire +ttl\n' "$$REDIS_PASSWORD" > /tmp/redis-users.acl
+        exec redis-server --aclfile /tmp/redis-users.acl --maxmemory 128mb --maxmemory-policy noeviction --save "" --appendonly no
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --user app ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - security-network
 
   mysql:
     image: mysql:8.0.44-debian
@@ -75,3 +113,6 @@ volumes:
 networks:
   station-network:
     driver: bridge
+  security-network:
+    driver: bridge
+    internal: true

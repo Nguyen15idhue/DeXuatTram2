@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import {
   proposalSignatureService,
   proposalApprovalService,
@@ -22,10 +22,13 @@ import ProposalDocumentRecoveryModal from "../../../../../components/admin/Propo
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { ProposalProposerCell } from "../../../../../components/admin/ProposalLinkCells";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
+import AuthenticatedImage from "../../../../../components/common/AuthenticatedImage";
+import AuthenticatedFileLink from "../../../../../components/common/AuthenticatedFileLink";
 import ConfirmDialog from "../../../../../components/ui/ConfirmDialog";
 import Toast from "../../../../../components/Toast";
 import {
@@ -440,9 +443,10 @@ const AdminProposalSignDetailPage = () => {
   return (
     <div className="p-4 md:p-6 space-y-3 pb-20">
       <PageHeader
-        title="Chi tiết trình ký"
+        title={`Chi tiết trình ký — ${detail.ma_de_xuat || `#${detail.id}`}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            <ProposalActivityButton proposalId={detail.id} context="signature" />
             <ProposalLocationMapButton proposal={detail} />
             <button
               type="button"
@@ -650,8 +654,8 @@ const AdminProposalSignDetailPage = () => {
                       })
                     }
                   >
-                    <img
-                      src={`${API_URL}/files/${file.id}/image?token=${encodeURIComponent(token || "")}`}
+                    <AuthenticatedImage
+                      src={`${API_URL}/files/${file.id}/image`}
                       alt={name}
                       className="h-24 object-contain rounded"
                     />
@@ -722,14 +726,13 @@ const AdminProposalSignDetailPage = () => {
               ))}
             </select>
             {activeDocument?.source_file?.id && (
-              <a
+              <AuthenticatedFileLink
                 className="link link-primary text-sm"
-                href={`${API_URL}/files/${activeDocument.source_file.id}/download?token=${encodeURIComponent(token || "")}`}
-                target="_blank"
-                rel="noreferrer"
+                file={activeDocument.source_file}
+                download
               >
                 Tải bản gốc
-              </a>
+              </AuthenticatedFileLink>
             )}
             {documents.length > 1 && (
               <button

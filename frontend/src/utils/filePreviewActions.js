@@ -1,21 +1,17 @@
 import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { getFileRequestHeaders, getFileRequestUrl } from './authenticatedFileUrl';
+import { sessionFetch as fetch } from '../features/identity/sessionRequest';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+export const getFileUrl = getFileRequestUrl;
 
-export const getFileUrl = (file) => {
-  if (file?.url) return file.url;
-  if (file?.id) return `${API_URL}/files/${file.id}/download`;
-  return null;
-};
-
-const fetchFileResponse = async (file, token) => {
+export const fetchFileResponse = async (file, token) => {
   const url = getFileUrl(file);
   if (!url) throw new Error('Không tìm thấy đường dẫn tải file');
 
   const response = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: getFileRequestHeaders(url, token),
   });
   if (!response.ok) throw new Error(`Tải file thất bại (HTTP ${response.status})`);
   return response;

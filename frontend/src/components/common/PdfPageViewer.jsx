@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
+import { loadPdfDocument } from '../../utils/pdfSessionLoader';
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 5;
@@ -69,12 +71,21 @@ const PdfPageViewer = ({ fileId, token, url, initialPage = 1, onPageChange }) =>
   const [containerWidth, setContainerWidth] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const pdfUrl = url || (fileId ? `${import.meta.env.VITE_API_URL || '/api'}/files/${fileId}/preview${token ? `?token=${encodeURIComponent(token)}` : ''}` : null);
+  const rawUrl = url || (fileId ? `${import.meta.env.VITE_API_URL || '/api'}/files/${fileId}/preview` : null);
+  const resolved = rawUrl ? resolveFileUrl(rawUrl) : null;
+  const pdfUrl = resolved?.url;
+  const urlError = resolved?.error;
 
   useEffect(() => {
-    if (!pdfUrl) return undefined;
+    if (!pdfUrl) {
+      setLoading(false);
+      setError(urlError || 'Không tìm thấy đường dẫn PDF');
+      return undefined;
+    }
     let cancelled = false;
     let loadingTask;
+    let rangeError;
+    const controller = new AbortController();
     setPdfDoc(null);
     setLoading(true);
     setError('');
@@ -84,20 +95,25 @@ const PdfPageViewer = ({ fileId, token, url, initialPage = 1, onPageChange }) =>
         const pdfjs = await import('pdfjs-dist');
         pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
         if (cancelled) return;
-        loadingTask = pdfjs.getDocument({ url: pdfUrl, httpHeaders: token ? { Authorization: `Bearer ${token}` } : {} });
+        loadingTask = await loadPdfDocument(pdfjs, pdfUrl, token, controller.signal, (error) => {
+          rangeError = error;
+          setError(error.message || 'Không tải được PDF');
+          loadingTask?.destroy().catch((releaseError) => console.error('[PdfPageViewer] Không thể đóng PDF:', releaseError));
+        });
+        if (cancelled) { loadingTask.destroy(); return; }
         const doc = await loadingTask.promise;
         if (!cancelled) {
           setPdfDoc(doc);
           setPage(Math.min(Math.max(1, initialPage), doc.numPages));
         }
       } catch (error) {
-        if (!cancelled) setError(error.message || 'Không tải được PDF');
+        if (!cancelled) setError(rangeError?.message || error.message || 'Không tải được PDF');
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => { cancelled = true; loadingTask?.destroy(); };
-  }, [pdfUrl, token, initialPage]);
+    return () => { cancelled = true; controller.abort(); loadingTask?.destroy(); };
+  }, [pdfUrl, token, initialPage, urlError]);
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width));

@@ -48,7 +48,7 @@ async function main() {
       const reactUrl = source.match(/from "([^"]*\/react\.js[^"]*)"/)[1];
       const domUrl = source.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
       const [{ default: React }, { default: ReactDOM }, { AuthProvider }, { default: FileViewer }, { default: DocumentPages }, { default: DocumentPreview }] = await Promise.all([
-        import(reactUrl), import(domUrl), import('/src/contexts/AuthContext.jsx'), import('/src/components/dynamic/FileViewer.jsx'),
+        import(reactUrl), import(domUrl), import('/src/features/identity/AuthContext.jsx'), import('/src/components/dynamic/FileViewer.jsx'),
         import('/src/components/admin/ProposalDocumentPages.jsx'), import('/src/components/admin/ProposalDocumentPreview.jsx'),
       ]);
       const host = document.createElement('div');

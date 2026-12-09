@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { Zap, Star } from 'lucide-react';
 import { fieldDefinitionService, dataListService } from '../../services/api';
 import Loading from '../Loading';

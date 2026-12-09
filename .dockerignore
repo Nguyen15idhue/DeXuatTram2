@@ -1,8 +1,14 @@
 node_modules
 .git
 .env
+.env.*
+!.env.example
 storage/uploads
 dist
 test-results
 playwright-report
 *.log
+coverage
+credentials.json
+backups
+test_files

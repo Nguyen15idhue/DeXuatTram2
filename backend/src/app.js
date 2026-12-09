@@ -1,5 +1,14 @@
 require('dotenv').config();
 if (!process.env.TZ) process.env.TZ = 'Asia/Ho_Chi_Minh';
+const { isLocalSessionEnabled } = require('./modules/identity/localSessionConfig');
+const { validateSessionConfig } = require('./modules/identity/sessionConfig');
+const sessionConfig = validateSessionConfig();
+require('./modules/identity/emailOtpConfig').getEmailOtpConfig();
+const recoveryConfig = require('./modules/identity/passwordRecoveryConfig').getPasswordRecoveryConfig();
+const abuse = require('./modules/identity/authAbuseService');
+const abuseConfig = abuse.config();
+const abuseHttp = require('./modules/identity/authAbuse.middleware');
+const localSessionConfig = isLocalSessionEnabled() ? sessionConfig : null;
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -8,7 +17,7 @@ const ttlCache = require('./utils/ttlCache');
 const { authLimiter, adminLimiter } = require('./middlewares/rateLimits');
 const swaggerUi = require('swagger-ui-express');
 const testRoutes = require('./routes/test');
-const authRoutes = require('./routes/auth');
+const authRoutes = require('./modules/identity/auth.routes');
 const stationsRoutes = require('./routes/stations');
 const proposalsRoutes = require('./routes/proposals');
 const adminProposalsRoutes = require('./routes/adminProposals');
@@ -54,6 +63,7 @@ const adminHelpRoutes = require('./routes/adminHelp');
 const adminAssistantRoutes = require('./routes/adminAssistant');
 const adminDocumentsRoutes = require('./routes/adminDocuments');
 const adminHelpVideosRoutes = require('./routes/adminHelpVideos');
+const adminHelpImagesRoutes = require('./routes/adminHelpImages');
 const assistantRoutes = require('./routes/assistant');
 const crmPartnerRoutes = require('./routes/crmPartner');
 const crmConfigRoutes = require('./routes/crmConfig');
@@ -71,7 +81,7 @@ const crmInboundPollingWorker = require('./workers/crmInboundPollingWorker');
 const crmOutboundWorker = require('./workers/crmOutboundWorker');
 const crmFullSyncWorker = require('./workers/crmFullSyncWorker');
 const app = express();
-app.set('trust proxy', 1);
+app.set('trust proxy', abuseConfig ? abuseConfig.trustProxy : 1);
 const PORT = process.env.PORT || 3000;
 
 // 1. Helmet — Security Headers
@@ -86,6 +96,8 @@ app.use(cors({
   origin: corsOrigins,
   credentials: true
 }));
+
+app.use('/api/auth', abuseHttp.ingress);
 
 // 3. Body parser với size limit — Chống payload attacks
 // Import Excel confirm gửi cả mảng rows (500 dòng ~ MB) nên nâng lên 50mb;
@@ -139,7 +151,23 @@ if (process.env.ENABLE_SWAGGER !== 'false') {
 // Routes
 app.use(require('./middlewares/auth').restrictLeadPortal);
 app.use('/api', testRoutes);
-app.use('/api/auth', authLimiter, authRoutes);
+app.use('/api/admin/security-audit', adminLimiter, require('./modules/identity/securityAudit.routes'));
+if (sessionConfig) {
+  const { createSessionRoutes } = require('./modules/identity/session.routes');
+  app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
+  app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessionAdmin.routes'));
+  if (require('./modules/identity/emailOtpConfig').isEmailOtpEnabled()) {
+    app.use('/api/auth/trusted-browsers', adminLimiter, require('./modules/identity/trustedBrowser.routes'));
+  }
+}
+if (localSessionConfig) {
+  app.post(['/api/auth/login', '/api/auth/register'], (req, res) =>
+    res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Dùng API phiên thử nghiệm' }));
+}
+app.use('/api/auth', (req, res, next) => {
+  if (abuseConfig?.mode === 'enforce' && /^\/(login|register)\/?$/i.test(req.path)) return next();
+  return authLimiter(req, res, next);
+}, authRoutes);
 app.use('/api/stations', stationsRoutes);
 app.use('/api/proposals', proposalsRoutes);
 app.use('/api/ev-reports', evReportsRoutes);
@@ -193,6 +221,7 @@ app.use('/api/admin/lifecycle-config', adminLimiter, lifecycleConfigRoutes);
 app.use('/api/help', helpPublicRoutes);
 app.use('/api/admin/help', adminLimiter, adminHelpRoutes);
 app.use('/api/admin/help/videos', adminLimiter, adminHelpVideosRoutes);
+app.use('/api/admin/help/images', adminLimiter, adminHelpImagesRoutes);
 app.use('/api/admin/assistant', adminLimiter, adminAssistantRoutes);
 app.use('/api/admin/documents', adminLimiter, adminDocumentsRoutes);
 app.use('/api/assistant', assistantRoutes);
@@ -206,7 +235,25 @@ app.get('/health', (req, res) => {
 });
 
 // Start server
-app.listen(PORT, '0.0.0.0', () => {
+async function startServer() {
+  await abuse.initialize();
+  await require('./modules/identity/emailOtpConfig').initializeEmailOtpPolicy();
+  await require('./modules/identity/passwordRecoveryConfig').validateRecoverySchema();
+  if (sessionConfig && !localSessionConfig) {
+    await require('./modules/identity/legacyTransition').initializeSessionPolicy();
+  }
+  app.listen(PORT, localSessionConfig ? '127.0.0.1' : '0.0.0.0', () => {
+  if (sessionConfig) require('./workers/authSessionCleanupWorker').start();
+  if (abuseConfig) require('./workers/authAbuseCleanupWorker').start();
+  if (recoveryConfig) require('./workers/passwordRecoveryWorker').start();
+  if (!sessionConfig && !recoveryConfig) require('./workers/securityAuditCleanupWorker').start();
+  if (localSessionConfig) {
+    console.log(`Auth local test server running on port ${PORT}`);
+    return;
+  }
+  require('./platform/redis/client').startRedis().catch(() => {
+    console.error('[Redis] Không thể khởi tạo; kiểm tra cấu hình và kết nối');
+  });
   require('./workers/proposalDocumentRecoveryWorker').start().catch(error => {
     console.error('[ProposalRecoveryWorker] start error:', error);
   });
@@ -256,6 +303,11 @@ app.listen(PORT, '0.0.0.0', () => {
   setInterval(runCrmLogCleanup, 24 * 60 * 60 * 1000);
   setTimeout(runCrmLogCleanup, 60 * 1000);
 });
+}
+startServer().catch(error => {
+  console.error('[AuthSession] Không thể khởi động; kiểm tra migration và cấu hình:', error.code || error.message);
+  process.exit(1);
+});
 
 const fileService = require('./services/fileService');
 const formulaService = require('./services/formulaService');
@@ -269,8 +321,10 @@ const runOrphanCleanup = async () => {
     console.error('Orphan cleanup error:', err.message);
   }
 };
-runOrphanCleanup();
-setInterval(runOrphanCleanup, 24 * 60 * 60 * 1000);
+if (!localSessionConfig) {
+  runOrphanCleanup();
+  setInterval(runOrphanCleanup, 24 * 60 * 60 * 1000);
+}
 
 const runSequenceReconcile = async () => {
   try {
@@ -280,7 +334,7 @@ const runSequenceReconcile = async () => {
     console.error('Sequence reconcile error:', err.message);
   }
 };
-runSequenceReconcile();
+if (!localSessionConfig) runSequenceReconcile();
 
 const runImportJobCleanup = async () => {
   try {
@@ -290,7 +344,9 @@ const runImportJobCleanup = async () => {
     console.error('Import job cleanup error:', err.message);
   }
 };
-runImportJobCleanup();
-setInterval(runImportJobCleanup, 24 * 60 * 60 * 1000);
+if (!localSessionConfig) {
+  runImportJobCleanup();
+  setInterval(runImportJobCleanup, 24 * 60 * 60 * 1000);
+}
 
 module.exports = app;

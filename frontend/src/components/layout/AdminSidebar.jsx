@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
+import { sessionMode } from "../../features/identity/sessionMode";
 import { useState, useEffect } from "react";
 import {
   canAccessCustomers,
@@ -270,6 +271,19 @@ const configGroups = [
         icon: ShieldCheck,
         roles: ["SUPER_ADMIN"],
       },
+      {
+        path: "/admin/sessions",
+        label: "Quản lý phiên",
+        icon: ShieldCheck,
+        roles: ["SUPER_ADMIN"],
+        access: () => sessionMode,
+      },
+      {
+        path: "/admin/security-audit",
+        label: "Nhật ký bảo mật",
+        icon: ShieldCheck,
+        roles: ["SUPER_ADMIN"],
+      },
     ],
   },
   {
@@ -419,6 +433,10 @@ const filterItemsByRole = (items, user) =>
 
 const AdminSidebar = ({ onNavClick, showBell = true }) => {
   const { user, token, logout } = useAuth();
+  const handleLogout = async () => {
+    const result = await logout();
+    if (result?.success === false) window.alert(result.message);
+  };
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [mainCollapsed, setMainCollapsed] = useState({});
@@ -941,7 +959,7 @@ const AdminSidebar = ({ onNavClick, showBell = true }) => {
           </div>
         </div>
         <button
-          onClick={logout}
+          onClick={handleLogout}
           className="btn btn-ghost w-full gap-2 justify-start text-[#6B7280] hover:text-[#DC2626] hover:bg-[#FEF2F2]"
           style={{ minHeight: "36px" }}
         >

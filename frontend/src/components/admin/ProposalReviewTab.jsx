@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { proposalRequestService, proposalReviewService } from "../../services/api";
 import useFieldOptions from "../../hooks/useFieldOptions";
 import useMediaQuery from "../../hooks/useMediaQuery";

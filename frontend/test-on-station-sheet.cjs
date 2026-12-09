@@ -17,7 +17,7 @@ const pool=require('./src/utils/db');
     console.log('null');
   } else {
     const [result]=await pool.query("INSERT INTO users (full_name,email,password,role,status,custom_data) VALUES (?,?,'not-a-login-password','SUPER_ADMIN','ACTIVE','{}')",['ON sheet test',email]);
-    console.log(JSON.stringify(require('./src/services/authService').generateToken(result.insertId,email,'SUPER_ADMIN')));
+    console.log(JSON.stringify(require('./src/modules/identity/auth.service').generateToken(result.insertId,email,'SUPER_ADMIN')));
   }
 }finally{await pool.end();}})().catch(e=>{console.error(e.message);process.exitCode=1;});
 `

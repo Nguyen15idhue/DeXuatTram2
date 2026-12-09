@@ -56,6 +56,17 @@ exports.getJourney = async (req, res) => {
 
 exports.timeline = async (req, res) => {
   try {
+    if (req.query.context !== undefined) {
+      await require('../services/proposalTimelineAccessService').assertReadAccess({
+        user: req.user, id: req.params.proposalId,
+        context: req.query.context, requestId: req.query.requestId
+      });
+      const items = await proposalActivityService.timeline(req.params.proposalId);
+      return res.json({
+        success: true,
+        data: items.map(({ ip, ...item }) => item)
+      });
+    }
     const light = await adminProposalService.getProposalById(req.params.proposalId);
     if (!light) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
@@ -67,6 +78,9 @@ exports.timeline = async (req, res) => {
     res.json({ success: true, data: items });
   } catch (error) {
     console.error('Get proposal timeline error:', error);
+    if (req.query.context !== undefined && error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     res.status(500).json({ success: false, message: 'Lỗi server' });
   }
 };

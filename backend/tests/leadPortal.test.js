@@ -5,8 +5,11 @@ const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = 'lead-portal-test';
 process.env.LEAD_PORTAL_USER_ID = '51';
+process.env.ACCESS_TOKEN_SECRET = 'a1'.repeat(32);
 const pool = require('../src/utils/db');
-const { restrictLeadPortal, requireAuth, requireLeadManager, requireLeadWriter } = require('../src/middlewares/auth');
+const sessions = require('../src/modules/identity/sessionService');
+const { signAccessToken } = require('../src/modules/identity/accessTokens');
+const { restrictLeadPortal, requireAuth, optionalAuth, requireLeadManager, requireLeadWriter } = require('../src/middlewares/auth');
 const leadAccess = require('../src/services/leadAccessService');
 
 test('only the configured active MKT can manage all leads, without changing its actor role', async () => {
@@ -71,4 +74,65 @@ test('portal access permits lead operations and map reads but denies other modul
   assert.equal((await request('/api/admin/leads', 'GET', { tokenVersion: 1 })).status, 401);
   accounts[51].status = 'LOCKED';
   assert.equal((await request('/api/admin/leads')).status, 403);
+});
+
+test('session access tokens enforce session and lead portal restrictions without URL tokens', async (t) => {
+  const oldQuery = pool.query;
+  const oldAssert = sessions.assertActiveSession;
+  const id = '0123456789abcdef'.repeat(2);
+  const accounts = {
+    51: { id: 51, role: 'MKT', status: 'ACTIVE', token_version: 0 },
+    53: { id: 53, role: 'SUPER_ADMIN', status: 'ACTIVE', token_version: 0 }
+  };
+  let valid = true;
+  pool.query = async (sql, [userId]) => {
+    assert.match(sql, /FROM users WHERE id/);
+    return [accounts[userId] ? [accounts[userId]] : []];
+  };
+  sessions.assertActiveSession = async (sessionId, userId, tokenVersion) => {
+    assert.equal(sessionId, id);
+    assert.ok(accounts[userId]);
+    assert.equal(tokenVersion, 0);
+    if (!valid) throw new sessions.SessionError('SESSION_INVALID');
+  };
+  t.after(() => {
+    pool.query = oldQuery;
+    sessions.assertActiveSession = oldAssert;
+  });
+
+  const app = express();
+  app.use(restrictLeadPortal);
+  app.get('/api/admin/leads', requireAuth, (req, res) => res.json(req.user));
+  app.get('/api/admin/reports', requireAuth, (req, res) => res.json(req.user));
+  app.get('/api/proposals', optionalAuth, (req, res) => res.json({ role: req.user?.role || 'guest' }));
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const tokenFor = userId => signAccessToken({ userId, sessionId: id, tokenVersion: 0 }, process.env.ACCESS_TOKEN_SECRET);
+  const request = (path, token) => fetch(base + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const portal = tokenFor(51);
+  const admin = tokenFor(53);
+
+  const lead = await request('/api/admin/leads', portal);
+  assert.equal(lead.status, 200);
+  assert.equal((await lead.json()).sessionId, id);
+  assert.equal((await request('/api/admin/reports', portal)).status, 403);
+  assert.equal((await request('/api/admin/reports', admin)).status, 200);
+  assert.equal((await (await request('/api/proposals', admin)).json()).role, 'SUPER_ADMIN');
+  assert.equal((await (await request('/api/proposals')).json()).role, 'guest');
+  assert.equal((await fetch(`${base}/api/admin/leads?token=${portal}`)).status, 401);
+  const forged = jwt.sign(
+    { type: 'access', sid: id, tokenVersion: 0 },
+    process.env.JWT_SECRET,
+    { subject: '53', issuer: 'tmt-egreen', audience: 'tmt-egreen-web', expiresIn: 900 }
+  );
+  assert.equal((await request('/api/admin/reports', forged)).status, 401);
+  assert.equal((await request('/api/proposals', forged)).status, 401);
+
+  valid = false;
+  assert.equal((await request('/api/admin/reports', admin)).status, 401);
+  assert.equal((await request('/api/proposals', admin)).status, 401);
+  assert.equal((await request('/api/admin/leads', portal)).status, 401);
 });

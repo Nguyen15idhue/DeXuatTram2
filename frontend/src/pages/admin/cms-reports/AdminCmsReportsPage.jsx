@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle, Play, RefreshCw } from 'lucide-react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { cmsReportService, cmsVehicleService, cmsCustomerService } from '../../../services/api';
 import PageHeader from '../../../components/ui/PageHeader';
 
@@ -50,7 +50,7 @@ const AdminCmsReportsPage = () => {
     return () => { mounted.current = false; clearInterval(timer); };
   }, [load]);
   const run = data?.run;
-  const busy = starting || run?.status === 'RUNNING';
+  const busy = starting || run?.status === 'RUNNING' || data?.faultSnapshot?.finalRun?.status === 'RUNNING';
   const endDate = mode === 'day' ? from : to;
   const maxDate = data?.raw?.enabled ? data.today || data.yesterday : data?.yesterday;
   const includesToday = Boolean(data?.yesterday && endDate > data.yesterday);
@@ -158,7 +158,11 @@ const AdminCmsReportsPage = () => {
             <p>Trụ mới: ngày tạo cách ngày báo cáo không quá 1 tháng lịch. Thống kê chỉ tính phiên FINISHED có chi phí lớn hơn 0; thời lượng và doanh thu tính theo ngày bắt đầu.</p>
             <p>Phiên FINISHED thiếu thời gian kết thúc bị loại khỏi tất cả chỉ số phiên sạc; số phiên bị loại được ghi tại cột Cảnh báo dữ liệu.</p>
             <p>Online/offline là trạng thái lúc lấy dữ liệu, không phải lịch sử. Ngày đã có trên Sheet sẽ được cập nhật, không thêm dòng trùng.</p>
-            <p>Cột AA — Số trụ lỗi do khách quan: trụ FAULT có lý do “Trụ sạc mất điện do điện lực” hoặc “Mất mạng internet do nhà cung cấp”, không tính trụ 3kW. Chỉ cập nhật hôm nay theo lịch tự động; giữ nguyên AA của ngày cũ.</p>
+            <p>Cột AA — Số trụ lỗi do khách quan: trụ FAULT có lý do “Trạm sạc mất điện do điện lực”, “Mất mạng internet do nhà cung cấp” hoặc bắt đầu bằng “Lỗi khách quan”, không tính trụ 3kW. Chỉ cập nhật hôm nay; có thêm lượt lấy từ 23:55 giờ Việt Nam và giữ nguyên AA của ngày cũ.</p>
+            <p>Thời điểm và cảnh báo dưới đây chỉ thuộc backend này, mất khi khởi động lại; hai backend cùng ghi Sheet có thể ghi đè nhau.</p>
+            {data?.faultSnapshot?.latest && <p>Lần ghi trụ lỗi gần nhất của backend này: {data.faultSnapshot.latest.date} · {formatTime(data.faultSnapshot.latest.fetchedAt)} · {data.faultSnapshot.latest.count} trụ.</p>}
+            {data?.faultSnapshot?.finalRun?.status === 'FAILED' && <p role="alert" className="text-error">Lượt lấy cuối ngày thất bại: {data.faultSnapshot.finalRun.error}</p>}
+            {data?.faultSnapshot?.warning && <p role="alert" className="text-warning">{data.faultSnapshot.warning.message}</p>}
             {data?.raw && <p>
               Tab <strong>{data.raw.tabName}</strong>: {data.raw.enabled
                 ? 'đồng bộ từng phiên không phải phiên test theo mã phiên; chạy lại sẽ cập nhật dòng cũ.'

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinned, Ruler, LayoutGrid } from 'lucide-react';
 import { stationService, proposalService, evReportService } from '../services/api';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../features/identity/AuthContext';
 import { getMarkerColor, getMapMarkerStyle } from '../utils/mapHelpers';
 import { filterMapProposals, getMapStatusLabel, getStatusLabel, getStationStatuses, getProposalMapStatus, getProposalMapStatuses, PLANNING_PRIORITY_COLORS } from '../utils/mapStatuses';
 import { getMarkerIcon, getMarkerIconBg } from '../utils/mapMarkerIcons';

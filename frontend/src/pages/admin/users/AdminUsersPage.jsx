@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { adminUserService, excelService } from '../../../services/api';
 import DynamicTable from '../../../components/dynamic/DynamicTable';
@@ -236,7 +236,7 @@ const CreateUserModal = ({ token, isSuperAdmin, isSales, isNpp, createRoleAllowl
 };
 
 const AdminUsersPage = () => {
-  const { token, user: currentUser, isSuperAdmin, isSales } = useAuth();
+  const { token, user: currentUser, isSuperAdmin, isSales, logout } = useAuth();
   const isNpp = currentUser?.role === 'NPP';
   const isBranchManager = isSales || isNpp;
   const navigate = useNavigate();
@@ -482,13 +482,22 @@ const [viewMode, setViewMode] = useState('table');
   const handleChangePassword = async () => {
     if (pwModal.id === currentUser.id && !pwOld) { setPwError('Vui lòng nhập mật khẩu hiện tại'); return; }
     if (!pw1 || pw1.length < 6) { setPwError('Mật khẩu phải có ít nhất 6 ký tự'); return; }
+    if (pwModal.id === currentUser.id && pw1 === pwOld) { setPwError('Mật khẩu mới phải khác mật khẩu hiện tại'); return; }
     if (pw1 !== pw2) { setPwError('Nhập lại mật khẩu chưa khớp'); return; }
     try {
       setPwLoading(true);
       const res = await adminUserService.changePassword(pwModal.id, pw1, token, pwModal.id === currentUser.id ? pwOld : undefined);
       if (res.success) {
+        if (pwModal.id === currentUser.id) {
+          const result = await logout();
+          const message = result?.success === false
+            ? `Đổi mật khẩu thành công. ${result.message}`
+            : 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.';
+          navigate('/login', { replace: true, state: { message: res.audit_warning ? `${message} ${res.audit_warning}` : message } });
+          return;
+        }
         setPwModal({ open: false, id: null, name: '' });
-        setToast({ message: 'Đổi mật khẩu thành công', type: 'success' });
+        setToast({ message: res.audit_warning || 'Đổi mật khẩu thành công', type: res.audit_warning ? 'warning' : 'success' });
       } else {
         setPwError(res.message || 'Đổi mật khẩu thất bại');
       }
@@ -564,7 +573,7 @@ const [viewMode, setViewMode] = useState('table');
     try {
       const res = await adminUserService.toggleLock(id, token);
       if (res.success) {
-        setToast({ message: res.message, type: 'success' });
+        setToast({ message: res.audit_warning || res.message, type: res.audit_warning ? 'warning' : 'success' });
         loadUsers();
       } else {
         setError(res.message || 'Không thể khóa/mở tài khoản');

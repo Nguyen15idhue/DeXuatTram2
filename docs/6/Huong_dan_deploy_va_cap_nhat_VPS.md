@@ -50,7 +50,299 @@ git pull && ./update.sh
 
 `.env` do `deploy.sh` tạo và **bị gitignore** — không commit, không bị `git pull` ghi đè.
 
+### 1.1 Redis và email chuẩn bị cho bảo mật
+
+Redis là hạ tầng chuẩn bị; SMTP được dùng cho OTP email khi bật riêng tính năng ở mục 1.4. Chưa có CAPTCHA đăng nhập. Access/refresh token dùng MySQL khi bật cấu hình phiên ở mục 1.2, không phụ thuộc Redis; chỉ luồng OTP phụ thuộc SMTP. Không dùng Redis không persistence này làm nguồn duy nhất để thu hồi phiên.
+
+1. Tạo mật khẩu Redis riêng cho từng môi trường bằng `node -p "require('crypto').randomBytes(32).toString('hex')"` hoặc `openssl rand -hex 32`. Ghi 64 ký tự hex vào `REDIS_PASSWORD` trong `.env` gốc, không chia sẻ hoặc commit. Giữ `REDIS_ENABLED=false` nếu chưa muốn kết nối.
+2. Với Gmail, bật xác minh hai bước và tạo [mật khẩu ứng dụng](https://support.google.com/accounts/answer/185833?hl=vi). Tính năng có thể không khả dụng tùy chính sách tài khoản. Trong `.env` gốc đặt `MAIL_ENABLED=true`, `SMTP_USER` và `MAIL_FROM` là địa chỉ Gmail, `SMTP_PASSWORD` là mật khẩu ứng dụng; giữ `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`. Cổng 587 dùng `SMTP_SECURE=false` và bắt buộc STARTTLS. Không dùng mật khẩu đăng nhập Gmail thông thường. Cần outbound TCP 465 hoặc 587; Google có thể giới hạn hoặc chặn gửi, và có thể thu hồi mật khẩu ứng dụng khi đổi mật khẩu tài khoản.
+3. Sau khi cấu hình Redis, đặt `REDIS_ENABLED=true`, build lại backend để cài dependency, rồi khởi động profile riêng. Local dùng:
+
+   ```bash
+   docker compose -f docker-compose.yml --profile security up -d redis
+   docker compose -f docker-compose.yml up -d --build backend
+   docker compose -f docker-compose.yml exec backend node scripts/test-redis.js
+   docker compose -f docker-compose.yml exec backend node scripts/test-mail.js
+   ```
+
+   Trên VPS, sau khi cập nhật `.env`, chạy `./update.sh` để build backend rồi:
+
+   ```bash
+   docker compose -f docker-compose.simple.yml --profile security up -d redis
+   docker compose -f docker-compose.simple.yml exec backend node scripts/test-redis.js
+   docker compose -f docker-compose.simple.yml exec backend node scripts/test-mail.js
+   ```
+
+   Lệnh thử email hỏi địa chỉ nhận qua terminal và gửi thư thử; SMTP chấp nhận không đảm bảo thư tới hộp nhận, cần kiểm tra Inbox/Spam. Không chạy thử gửi thư khi chưa có người nhận đồng ý. `update.sh` không tự bật profile Redis. Thay `.env` sau khi container đã chạy cần recreate backend/Redis tương ứng để nạp cấu hình mới; thao tác này làm gián đoạn service liên quan.
+4. Redis không mở cổng host, dùng ACL và mạng nội bộ không mã hóa. Mật khẩu vẫn có thể bị người có quyền Docker/host xem; hạn chế quyền Docker và bảo vệ `.env`. Redis không lưu đĩa: restart mất dữ liệu; giới hạn 128 MB `noeviction`. Chưa triển khai TLS, replication hay high availability.
+5. `LOGIN_TURNSTILE_SECRET_KEY` và `VITE_LOGIN_TURNSTILE_SITE_KEY` là tên dành riêng cho đăng nhập về sau, hiện chưa được sử dụng. Không thay các biến CAPTCHA form khách hiện có. Vite cần site key tại lúc build khi chức năng đăng nhập được triển khai; đặt biến runtime Nginx không thay nội dung bundle.
+
+Nếu chạy Node trực tiếp, dùng `REDIS_HOST`/`REDIS_PORT` của Redis có thể truy cập từ máy đó; Redis Compose ở trên không publish cổng host. Các script kiểm tra trong container dùng cấu hình môi trường của backend. Không ghi secret, nội dung thư hoặc địa chỉ nhận vào log ứng dụng.
+
 ---
+
+### 1.2 Phiên access token / refresh token
+
+Giữ chế độ cũ mặc định khi `AUTH_SESSION_ENABLED=false`. Không dùng `AUTH_SESSION_LOCAL_TEST` hoặc `VITE_LOCAL_SESSION_TEST` cho Docker/database thông thường. Cấu hình phiên đã hỗ trợ build production, nhưng phải nghiệm thu staging trước khi bật trên VPS.
+
+**Docker local với DB hiện tại:**
+
+1. Sao lưu database; xác minh migrations `268`, `269`, `270` đã chạy và có trong `schema_migrations`. Không dùng `mark-all` thay cho áp dụng SQL.
+2. Chạy `node backend\scripts\configure-session-local.js --apply --origin=http://localhost:5173` từ thư mục gốc. Script chỉ cấu hình origin loopback, giữ DB và `JWT_SECRET`, tạo `ACCESS_TOKEN_SECRET` nếu trống, không in khóa.
+3. `docker compose -f docker-compose.simple.yml up -d --build --no-deps backend frontend`.
+4. Truy cập đúng `http://localhost:5173` (hoặc origin đã chọn); đăng nhập bằng tài khoản hiện có. Không dùng `127.0.0.1` thay cho `localhost` nếu cấu hình Origin là `localhost`. Không còn yêu cầu tên DB `auth_session_test_*`.
+
+**Staging/VPS HTTPS**, đặt trong môi trường backend:
+
+```env
+AUTH_SESSION_ENABLED=true
+AUTH_SESSION_ORIGIN=https://yourdomain.com
+AUTH_SESSION_ALLOW_HTTP_LOCAL=false
+AUTH_SESSION_LOCAL_TEST=false
+VITE_LOCAL_SESSION_TEST=false
+VITE_LOCAL_SESSION_MANUAL=false
+```
+
+Đặt `ACCESS_TOKEN_SECRET` riêng gồm 64 ký tự hex ngẫu nhiên, khác `JWT_SECRET`; không thay `JWT_SECRET` nếu cần chuyển tiếp JWT cũ. Không commit hoặc in khóa. Frontend và `/api` phải cùng origin. Compose simple truyền `AUTH_SESSION_ENABLED` thành build arg `VITE_AUTH_SESSION_ENABLED`; cần **rebuild frontend**, không chỉ restart. Nếu chạy Vite ngoài Docker, đặt `VITE_AUTH_SESSION_ENABLED=true` và `VITE_API_URL=/api` trong môi trường build.
+
+`update.sh` cũng lấy cờ này từ cấu hình môi trường đã resolve của Compose và truyền vào lượt build trực tiếp. Nếu tự chạy `docker build` frontend, phải thêm `--build-arg VITE_AUTH_SESSION_ENABLED=true` khi backend bật phiên; thiếu tham số sẽ build giao diện đăng nhập cũ. Kiểm tra Network sau đăng nhập: phiên mới gọi `/api/auth/session/login`, cookie `tmt_refresh` là HttpOnly, access token chỉ nằm trong bộ nhớ (không có trong Local Storage). Script cấu hình local đặt `VITE_API_URL=/api`.
+
+Backend kiểm tra schema phiên trước khi mở cổng. Lần khởi động đầu khi bật phiên đặt hai mốc bền vững: chính sách mật khẩu và kết thúc JWT cũ sau 30 ngày theo đồng hồ MySQL. Restart/bật lại không gia hạn các mốc. Login cũ còn dùng trong giai đoạn chuyển tiếp nhưng token mới cấp bị chặn ngày hết hạn ở mốc này; đăng ký dùng endpoint phiên mới. JWT cũ, gồm URL tệp cũ, bị từ chối sau mốc; bản frontend mới yêu cầu đăng nhập lại, không tự chuyển JWT trong storage sang phiên mới. Mật khẩu đã có `password_changed_at` tính 90 ngày từ mốc đó; thiếu ngày đổi tính từ ngày bật chính sách.
+
+Cookie refresh dùng HttpOnly, SameSite Strict và Secure trên HTTPS; kiểm tra Origin chính xác và `X-TMT-Session: 1`. HTTP chỉ được phép khi bật `AUTH_SESSION_ALLOW_HTTP_LOCAL=true` và origin frontend là loopback, kể cả image Docker chạy `NODE_ENV=production`; không mở HTTP cho tên miền/IP LAN. Backend trong Docker bind mạng container bình thường và giữ các worker nghiệp vụ. Web Locks cần trình duyệt cập nhật. Video hướng dẫn nội bộ vẫn tạm ngừng trong phiên mới.
+
+Trước VPS: backup DB/upload/cấu hình, thử migration và phục hồi backup trên staging; kiểm tra login, đăng ký, hết hạn mật khẩu, khóa/đổi mật khẩu, refresh đồng thời, nhiều tab, tải/upload/PDF/Excel và scope theo vai trò. HTTPS proxy phải giữ Origin, Cookie, Set-Cookie và không cache `/api/auth/session/*`. Rate limit hiện theo tiến trình; cần đánh giá ngân sách IP/NAT và số replica. Chưa nghiệm thu toàn bộ nghiệp vụ chỉ bằng kiểm thử đăng nhập.
+
+Rollback phải được diễn tập: giữ image và secret cũ, không xóa bảng/cột phiên hoặc đặt lại mốc. Tắt phiên sẽ quay lại đường xác thực legacy và không còn thực thi chính sách/cutoff của phiên mới; không coi đây là rollback an toàn sau ngày cutoff hoặc khi cần thu hồi JWT cũ. Khi đó ưu tiên sửa tiến tới hoặc tạm bảo trì. Không tự phục hồi bản DB cũ đè dữ liệu nghiệp vụ phát sinh sau triển khai.
+
+Kiểm thử cấu hình: `node --test backend\tests\sessionConfig.test.js frontend\vite.session.test.js`. MySQL cô lập: `npm --prefix backend run test:auth:integration`. Browser bản build Docker: `npx playwright test FE-session-deployment --project=chromium --workers=1`, chỉ chạy loopback, cần `E2E_BASE_URL`, `SESSION_TEST_EMAIL`, `SESSION_TEST_PASSWORD` của tài khoản fixture riêng, không dùng tài khoản thật trong test.
+
+Khi bật OTP theo mục 1.4, JWT legacy và phiên chưa qua OTP bị chặn ngay, không chờ cutoff 30 ngày. Không tắt cờ để quay về password-only sau khi DB đã ghi mốc OTP.
+
+### 1.3 Quản lý phiên và kế hoạch nghiệm thu local
+
+**Màn hình quản lý phiên:** đăng nhập SUPER_ADMIN → Hệ thống → Quản lý phiên (`/admin/sessions`). Sidebar chỉ hiện khi frontend bật phiên mới. API `/api/admin/auth-sessions` chỉ được gắn khi backend bật phiên mới; cả API và route frontend chặn mọi role khác, kể cả ADMIN.
+
+- SUPER_ADMIN xem và thu hồi phiên của mọi tài khoản, kể cả SUPER_ADMIN khác. Bộ lọc tên/email, tài khoản, trạng thái kết hợp AND; phân trang tại SQL. Danh mục chọn tài khoản dùng options đang hoạt động hiện có; tìm kiếm bảng và trạng thái Tất cả vẫn bao gồm phiên của tài khoản bị khóa.
+- Hiển thị tài khoản, mã phiên rút gọn, phiên hiện tại, ghi nhớ, thời gian tạo/hoạt động/hết hạn, trạng thái và lý do thu hồi. API không trả access token, refresh token, hash hoặc mật khẩu; response không cache.
+- **Thu hồi phiên** chỉ ảnh hưởng phiên mới đã chọn; **Đăng xuất tất cả** tăng `users.token_version` và đánh dấu phiên trong cùng transaction, nên chặn cả JWT cũ. Có thể chọn một tài khoản đang hoạt động để thu hồi tất cả ngay cả khi bảng chưa có phiên mới của tài khoản đó.
+- Thu hồi tất cả dùng phiên bản tài khoản từ danh sách. Xung đột trả 409 và phải kiểm tra lại trước khi xác nhận lần nữa. Backend khóa tài khoản và kiểm tra lại quyền/phiên người thực hiện; thao tác ghi không tự gửi lại khi lỗi mạng.
+- Có xác nhận trước thao tác; nếu bao gồm phiên đang dùng thì cảnh báo và đưa về đăng nhập, đồng bộ các tab cùng phiên. Thu hồi áp dụng với yêu cầu tiếp theo, không thu hồi dữ liệu đã tải hoặc hoàn tác yêu cầu đã bắt đầu. Không đổi mật khẩu hoặc khóa tài khoản; đăng nhập mới sau thao tác vẫn được phép.
+- `revoke_reason` lưu loại thu hồi; log vận hành `[SessionAdmin]` ghi ID người thực hiện/tài khoản và số phiên, không ghi token. Nhật ký bảo mật bổ sung được mô tả ở mục 1.9; đây là ghi sau transaction, có thể thiếu khi lỗi.
+- Đây là danh sách phiên còn được lưu, không phải lịch sử đăng nhập hoặc danh sách thiết bị vật lý. “Còn hiệu lực” không có nghĩa đang online; trạng thái phản ánh tài khoản, phiên bản token, thu hồi và hạn DB tại lúc tải. Worker có thể dọn phiên hết hạn. Chưa thu thập IP/User-Agent hoặc giới hạn thiết bị; OTP/browser trust được bổ sung riêng ở mục 1.4.
+
+**Nguyên tắc nghiệm thu:**
+
+1. Dùng đúng origin local đã cấu hình và browser context/profile riêng. Không đổi đồng hồ máy, cutoff chung hoặc thời gian/mật khẩu của tài khoản thật để giả lập hết hạn.
+2. Các ca thay đổi mật khẩu/khóa/thu hồi/chuyển tài khoản chỉ dùng tài khoản giả chuyên dụng. Các ca thay đổi nghiệp vụ dùng dữ liệu giả trong môi trường cô lập; không thao tác trên hồ sơ đang dùng.
+3. Với mỗi lỗi, ghi bước tái hiện, role, đường dẫn API, HTTP status và thông báo đã che thông tin nhạy cảm. Không chụp/lưu access token, refresh cookie, mật khẩu hoặc payload khách hàng. Tắt Playwright trace khi chạy với backend local có dữ liệu hiện tại.
+4. Chạy tự động trước, sau đó test tay các luồng còn thiếu. Nghiệm thu local không thay thế HTTPS/proxy, NAT/rate limit, migration/khôi phục backup và kiểm thử staging.
+
+| Nhóm | Thao tác nghiệm thu | Kết quả bắt buộc | Bằng chứng tự động / phần cần test tay |
+|---|---|---|---|
+| Đăng nhập và lưu token | Đăng nhập, F5, mở tab mới, đăng xuất | Login gọi `/auth/session/login`; refresh cookie HttpOnly; không có access token trong Local Storage; các tab cùng phiên đăng xuất | `FE-session-deployment`; người dùng đã thử đăng nhập và một số tệp, cần tiếp tục các nhóm dưới |
+| Access token 15 phút | Gần hết hạn, tiếp tục đọc dữ liệu | Refresh thành công, cookie rotation, không gián đoạn màn hình; không yêu cầu đăng nhập lại khi phiên còn hiệu lực | `FE-session-management` dùng đồng hồ browser riêng trước ngưỡng hết hạn; có thể bổ sung test tay để tab >15 phút rồi thao tác |
+| Không hoạt động / ghi nhớ | Kiểm tra hạn 7 ngày/30 ngày; focus/polling không phải tương tác | Không tự gia hạn chỉ do request/focus; tương tác thật được giới hạn tối đa một lần/60 giây giữa các tab | MySQL integration + unit coordinator; không chờ nhiều ngày hoặc chỉnh DB đang dùng |
+| Nhiều tab / chuyển tài khoản | Hai tab truy vấn, đổi tài khoản ở tab còn lại | Không dùng token hoặc hiển thị response của tài khoản trước; không gửi lại thao tác ghi/stream | Unit coordinator/transport và browser session harness; test tay đổi tài khoản với hai tài khoản giả |
+| Quản lý phiên | SUPER_ADMIN xem, lọc, phân trang, hủy xác nhận, thu hồi phiên khác | Một phiên bị chặn access/refresh, phiên khác còn dùng; danh sách không lộ token/hash; thời gian đọc từ DB UTC | MySQL integration + `FE-session-management`; test tay thêm trên màn hình hẹp |
+| Đăng xuất tất cả | Thu hồi tài khoản có nhiều phiên và tài khoản chỉ dùng JWT cũ | Access/refresh/JWT cũ đều bị chặn; phiên mới sau đó đăng nhập bình thường; bản xác nhận cũ trả 409 | MySQL integration; browser kiểm tra tự thu hồi và đăng xuất nhiều tab |
+| Quyền quản lý | ADMIN/SALES/CTV/NPP/MKT vào URL hoặc gọi API trực tiếp | Không thấy menu; frontend không mở màn hình, API trả 403; khách trả 401 | MySQL integration kiểm tra mọi role; browser kiểm tra ADMIN |
+| Mật khẩu / khóa | Đổi/reset mật khẩu, khóa/mở khóa tài khoản giả; mật khẩu quá hạn | Phiên trước bị vô hiệu; quá hạn chỉ được đổi mật khẩu rồi đăng nhập lại, không truy cập nghiệp vụ | MySQL integration; `FE-session-local-acceptance` đổi mật khẩu qua Profile thật và kiểm tra tab/access cũ; harness cô lập kiểm tra quá hạn, không sửa ngày của tài khoản thật |
+| Tệp và nghiệp vụ | Ảnh, PDF nhiều trang, DOCX/Excel, upload, download, ZIP, xuất Excel; xem bản đồ/đề xuất/Lead theo role | Tệp được phép mở/tải đúng, ngoài quyền bị chặn; không mang dữ liệu tài khoản trước sau đổi phiên | Đã bổ sung DOCX/Excel thật trên Docker, upload/preview/download API khớp bytes và UI ngoài quyền; harness cô lập đạt PDF 3 trang/Range và ZIP khớp bytes. Chưa thay thế kiểm thử các endpoint xuất Excel/ZIP nghiệp vụ và scope từng phân hệ |
+| Mất mạng / lỗi server | Tắt mạng khi đọc; thử hủy thu hồi; mô phỏng lỗi ghi bằng fixture | Hiện lỗi rõ, không báo thành công hoặc tự gửi lại lệnh; khi không chắc kết quả phải tải lại kiểm tra | Unit transport/coordinator; test tay đọc và thao tác trên phiên giả |
+| Chuyển tiếp / restart | Kiểm tra cutoff trên DB thử, restart backend local | Cutoff/chính sách không gia hạn; token cũ bị chặn đúng mốc; worker nghiệp vụ vẫn chạy ở chế độ thường | MySQL integration kiểm tra ranh giới; không thay cutoff DB hiện tại để thử |
+
+**Lệnh kiểm thử có thể chạy lại:**
+
+```powershell
+node --test backend\tests\accessTokens.test.js backend\tests\refreshTokens.test.js backend\tests\sessionConfig.test.js frontend\src\features\identity\sessionCoordinator.test.js frontend\src\features\identity\sessionRequest.test.js
+npm --prefix backend run test:auth:integration
+```
+
+Integration tự tạo/dọn MySQL riêng, cần image `mysql:8.0.44-debian`. Các kiểm tra quản lý phiên được gọi trong integration, gồm cạnh tranh refresh/thu hồi, phiên còn lại, JWT cũ, tài khoản không có phiên mới, xung đột phiên bản và tự thu hồi.
+
+Browser trên bản build Docker cần `E2E_BASE_URL=http://localhost:5173`, `SESSION_TEST_EMAIL`/`SESSION_TEST_PASSWORD` của **SUPER_ADMIN giả riêng**, và `SESSION_TEST_ADMIN_EMAIL`/`SESSION_TEST_ADMIN_PASSWORD` của **ADMIN giả riêng** trong môi trường tiến trình chạy test:
+
+```powershell
+npx playwright test FE-session-deployment FE-session-management --project=chromium --workers=1 --trace=off
+```
+
+Bài test thu hồi toàn bộ phiên của SUPER_ADMIN fixture, không dùng tài khoản vận hành. Người chạy phải tạo/dọn đúng hai tài khoản giả và phiên của chúng; không in credentials. Dọn fixture sau kiểm tra kể cả khi test lỗi.
+
+**Nghiệm thu bổ sung đã chạy đạt:**
+
+```powershell
+$env:RUN_AUTH_MEDIA_BROWSER_TEST='1'
+$env:RUN_AUTH_SESSION_BROWSER_TEST='1'
+npm --prefix backend run test:auth:integration
+Remove-Item Env:RUN_AUTH_MEDIA_BROWSER_TEST, Env:RUN_AUTH_SESSION_BROWSER_TEST
+node --test backend\tests\securityInfrastructure.test.js
+```
+
+Integration dùng backend/MySQL/Vite riêng: PDF 3 trang lớn hơn 64 KiB có nhiều request Range, cuộn trang cuối; FileListPopup tải ZIP qua session và so toàn bộ bytes hai entry. Đây là harness thật, không phải API giả, nhưng không đại diện toàn bộ UI nghiệp vụ. SMTP unit test không gửi thư.
+
+Hai ca trên **bản build Docker local** tự tạo/dọn đúng hai tài khoản CTV giả và các file của chúng, không đụng hồ sơ nghiệp vụ:
+
+```powershell
+$env:RUN_LOCAL_SESSION_ACCEPTANCE='1'
+$env:E2E_BASE_URL='http://localhost:5173'
+npx playwright test FE-session-local-acceptance --project=chromium --workers=1 --trace=off
+Remove-Item Env:RUN_LOCAL_SESSION_ACCEPTANCE, Env:E2E_BASE_URL
+```
+
+Test chỉ chấp nhận loopback có origin trùng cấu hình phiên của `station-backend`, chặn request browser ra ngoài, tắt trace/video/screenshot. Cần container backend/frontend/MySQL đang chạy, schema hiện tại và dependencies Playwright/ExcelJS/JSZip đã cài. Đã đạt upload thật DOCX/XLSX, xem trước Word qua LibreOffice/PDF và bảng Excel, download API đúng bytes, UI chặn người khác, đổi mật khẩu Profile, đăng xuất tab khác và access cũ 401. Trang xem file không có nút download; download ở ca này kiểm qua API, còn download ZIP UI được kiểm trong harness ở trên.
+
+Test tự cleanup theo ID/email fixture, gồm file PDF cache do Word preview tạo ra. Nếu bị cưỡng bức dừng hoặc cleanup báo lỗi, phải đối chiếu fixture của đúng lượt rồi dọn; không xóa tài khoản/file bằng wildcard. Không cần rebuild Docker cho thay đổi chỉ gồm test/tài liệu.
+
+**Điều kiện trước VPS/giới hạn thiết bị:** kiểm thử tự động đạt, hoàn thành ma trận nghiệp vụ/tệp bằng các role thực tế cần dùng, không còn lỗi chặn đăng nhập/refresh/thu hồi hoặc rò dữ liệu khi đổi tài khoản. OTP local được triển khai riêng dưới đây; chưa giới hạn thiết bị hoặc triển khai VPS.
+
+### 1.4 OTP email và trình duyệt tin cậy trên local
+
+Code OTP đã bổ sung migration `271` và dùng trực tiếp phiên thông thường/DB local hiện tại, không yêu cầu cờ thử hoặc tên DB `auth_session_test_*`. Cấu hình riêng `AUTH_EMAIL_OTP_ENABLED`, `AUTH_BROWSER_TRUST_ENABLED`, `OTP_HMAC_SECRET` và SMTP phải hợp lệ. Không tự bật trên VPS khi cập nhật code.
+
+Quy trình backup, áp dụng riêng migration, helper cấu hình, build/recreate và chuyển đổi một lần: [hướng dẫn OTP mục 11](./Ke_hoach_OTP_email_va_trinh_duyet_tin_cay.md#11-triển-khai-otp-và-sử-dụng-trên-local). Việc thu hồi toàn bộ phiên/JWT cũ cần xác nhận rõ; script chuyển đổi không chạy lại khi restart. Sau khi DB ghi mốc OTP, thiếu/tắt cấu hình OTP phải lỗi startup, không fallback password-only.
+
+Browser mới: nhập mật khẩu → OTP email → tùy chọn tin cậy 30 ngày. Cookie proof HttpOnly, grant riêng mỗi tài khoản, không fingerprint hoặc suy loại thiết bị. Logout giữ trust; Profile/SUPER_ADMIN thu hồi grant sẽ hủy phiên liên kết. Đăng xuất tất cả và đổi password/email/status vô hiệu grant phiên bản cũ. Quản lý phiên bổ sung phương thức đăng nhập và liên kết browser, không trả secret/hash.
+
+Kiểm thử tự động dùng MySQL tạm và SMTP capture, không gửi email thật. Người dùng tự đăng nhập kiểm tra Inbox/Spam trên local; kết quả giả lập không chứng minh SMTP giao thư thật. Chưa nghiệm thu toàn bộ nghiệp vụ, proxy HTTPS, khôi phục backup và giới hạn thiết bị trên production.
+
+### 1.5 Checklist kiểm tra trước và sau khi triển khai phiên/OTP lên server
+
+**Phạm vi:** checklist vận hành, không phải lệnh triển khai tự động. Local đã được người dùng xác nhận đăng nhập/nhận email thật và kiểm tra trust/thu hồi đạt. Server chưa được kiểm tra trực tiếp; mọi ô server bên dưới để trống cho đến khi có bằng chứng. Nhận thư ở Inbox hay Spam đều chấp nhận cho đợt này, nhưng chỉ mở được cổng SMTP chưa chứng minh gửi được thư.
+
+#### A. Khảo sát server — chỉ đọc, chưa thay đổi
+
+- [ ] Ghi nhận domain HTTPS/origin frontend thực tế, commit/image đang chạy và người thực hiện.
+- [ ] Xác nhận đúng project Compose, container, DB và volume server; không dùng nhầm DB local/staging.
+- [ ] Chạy các lệnh sau tại thư mục repo trên VPS và lưu kết quả đã che thông tin nhạy cảm:
+
+  ```bash
+  git status --short
+  git rev-parse --short HEAD
+  docker compose -f docker-compose.simple.yml ps
+  bash scripts/migrate.sh status
+  ```
+
+- [ ] Xác định migration 268–271 nào thực sự đã áp dụng; kiểm tra schema và checksum tương ứng, không chỉ dựa tên file trong tracking. Nếu thiếu tracking, kiểm tra schema thủ công trước, không dùng `mark-all` để thay việc chạy SQL.
+- [ ] Nếu bảng `auth_security_policy` đã có, đọc mốc mật khẩu/cutoff hiện tại; nếu bảng `auth_email_otp_policy` đã có, đọc `enabled_at`/`legacy_revoked_at`. Không đặt lại mốc để thử nghiệm.
+- [ ] Xác nhận có quyền vận hành Docker/DB, xem log và truy cập SSH/console dự phòng khi không đăng nhập được web.
+
+**Điểm dừng:** chưa rõ DB, migration hoặc chính sách OTP hiện tại thì chưa bật/tắt cờ và chưa chạy cập nhật.
+
+#### B. Sao lưu và khả năng phục hồi
+
+- [ ] Có backup nhất quán của DB (gồm triggers/routines), volume `uploads_data` gắn `/app/storage/uploads`, `.env`, thông tin proxy/chứng chỉ và các tệp cấu hình/credentials đang dùng.
+- [ ] Backup chỉ người có quyền được đọc; không commit, gửi qua chat hoặc để trong thư mục web public.
+- [ ] Ghi lại image/commit và cấu hình hiện tại; bảo đảm lấy lại được image đã chạy.
+- [ ] Đã thử phục hồi DB và tệp trên môi trường riêng; đối chiếu được schema, bản ghi kiểm tra và tệp liên kết. Có file backup/tệp khác 0 byte chưa đủ để đánh dấu đạt.
+- [ ] Chốt cửa sổ cập nhật, người phụ trách và cách tạm bảo trì nếu đăng nhập/SMTP gặp lỗi.
+
+#### C. Cấu hình đích — chưa bật OTP bắt buộc
+
+- [ ] `AUTH_SESSION_ENABLED=true`; `AUTH_SESSION_ORIGIN` là đúng origin HTTPS frontend, không có path/dấu `/` cuối; `AUTH_SESSION_ALLOW_HTTP_LOCAL=false`.
+- [ ] `AUTH_SESSION_LOCAL_TEST=false`, `VITE_LOCAL_SESSION_TEST=false`, `VITE_LOCAL_SESSION_MANUAL=false`; không dùng helper cấu hình loopback cho VPS.
+- [ ] `ACCESS_TOKEN_SECRET` hợp lệ 64 hex, khác `JWT_SECRET`; giữ khóa server đang dùng nếu chưa có kế hoạch xoay khóa. Khi bật OTP, `OTP_HMAC_SECRET` phải hợp lệ 64 hex và khác cả hai khóa này. Không sao chép nguyên `.env` local lên server.
+- [ ] `FRONTEND_URL`, `BASE_URL` và `CORS_ORIGINS` khớp địa chỉ triển khai theo vai trò hiện có; frontend gọi cùng origin qua `/api`.
+- [ ] Frontend build với `VITE_AUTH_SESSION_ENABLED=true`, không chỉ thay biến runtime Nginx. Compose simple và `update.sh` đã truyền build arg từ `AUTH_SESSION_ENABLED`.
+- [ ] HTTPS hợp lệ; proxy giữ `Origin`, `Authorization`, `Cookie`, `Set-Cookie`, hỗ trợ Range/PDF và không cache API xác thực/dữ liệu riêng.
+- [ ] Giữ `TZ=Asia/Ho_Chi_Minh` cho backend/MySQL; đồng hồ host/DB đồng bộ, không đổi giờ để giả lập hết hạn.
+- [ ] Giai đoạn chỉ nghiệm thu phiên: OTP/trust vẫn tắt **chỉ khi DB chưa ghi mốc OTP**. Nếu DB đã bật OTP, phải giữ cấu hình tương thích, không quay về password-only.
+
+#### D. Cập nhật schema/code và nghiệm thu phiên trước
+
+- [ ] Chốt danh sách migration còn thiếu, thứ tự/phụ thuộc và tác động từng file; áp dụng có kiểm soát, ghi checksum theo cơ chế hiện có. Không sửa migration lịch sử, không drop/recreate bảng hoặc xóa volume.
+- [ ] Lưu ý `update.sh` chạy **toàn bộ migration pending trước khi build** và gọi `up -d` cả stack. Không dùng nó như lệnh chỉ áp 268–271 khi còn migration khác chưa duyệt.
+- [ ] Build code tương thích schema đã duyệt, recreate đúng service ứng dụng; không chạy worker cũ/mới trùng nhau. Không tự chạy fixture/integration trên DB server đang dùng.
+- [ ] Health backend đạt:
+
+  ```bash
+  docker exec station-backend node -e "fetch('http://127.0.0.1:3000/health').then(r=>{console.log('HTTP',r.status);if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"
+  ```
+
+  Health nằm ở `/health` backend, không phải `/api/health`. Backend production không cần publish cổng 3000 ra host.
+
+- [ ] Browser gọi `/api/auth/session/login`; access token không nằm trong Local Storage, refresh cookie HttpOnly/Secure/SameSite Strict.
+- [ ] Đăng nhập, F5, mở hai tab, refresh khi access token gần hết hạn, đăng xuất nhiều tab hoạt động đúng.
+- [ ] SUPER_ADMIN quản lý phiên được; ADMIN và role khác không được vào quản lý phiên. Dùng tài khoản fixture riêng để thử thu hồi phiên/đăng xuất tất cả và kiểm tra phạm vi.
+- [ ] Ảnh, PDF/Range, upload/download, DOCX/Excel/ZIP và các màn hình nghiệp vụ cần dùng hoạt động theo quyền; không lẫn dữ liệu khi đổi tài khoản.
+
+#### E. Kiểm tra SMTP từ chính server
+
+- [ ] Đặt `MAIL_ENABLED=true`, đúng SMTP host/port/user/password/from trong cấu hình bảo mật server. Gmail 465 dùng TLS (`SMTP_SECURE=true`); 587 dùng STARTTLS theo adapter hiện có.
+- [ ] Sau khi recreate backend để nạp cấu hình mail, kiểm tra TCP từ container. Lệnh này không xác thực SMTP, không gửi thư và không in secret:
+
+  ```bash
+  docker exec station-backend node -e "const net=require('net');const s=net.createConnection({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT)},()=>{console.log('TCP SMTP OK');s.end()});s.setTimeout(10000,()=>s.destroy(new Error('Timeout')));s.on('error',e=>{console.error(e.code||e.message);process.exitCode=1})"
+  ```
+
+- [ ] Gửi một thư thử tới người nhận đã đồng ý bằng script trong image mới:
+
+  ```bash
+  docker compose -f docker-compose.simple.yml exec backend node scripts/test-mail.js
+  ```
+
+- [ ] SMTP chấp nhận và người nhận thực sự thấy thư, ở Inbox hoặc Spam đều được. Không chỉ dựa thông báo thành công trong terminal.
+- [ ] Kiểm tra email các tài khoản quản trị cần dùng; có đầu mối hỗ trợ và quyền vận hành dự phòng nếu tài khoản mất quyền nhận email. Không đổi email/mật khẩu tài khoản thật chỉ để phục vụ test.
+
+**Điểm dừng:** TCP thất bại, SMTP từ chối, không nhận được thư hoặc email quản trị chưa sẵn sàng thì chưa bật OTP bắt buộc.
+
+#### F. Bật OTP — cần xác nhận riêng trước thời điểm chuyển đổi
+
+- [ ] Đã đạt các cửa trên; chốt thời gian và thông báo phải đăng nhập lại. **Bật OTP sẽ chặn ngay JWT legacy và phiên chưa qua OTP**, không chờ cutoff 30 ngày.
+- [ ] Đã xác định cách xử lý phiên/JWT cũ trên server. `activate-email-otp-local.js` chỉ nhận origin loopback, **không chạy trên VPS, không đổi origin HTTPS thành localhost để vượt guard**. Nếu cần đánh dấu thu hồi hàng loạt/tăng version bền vững như local, phải chuẩn bị và kiểm thử quy trình server riêng trước khi thực hiện.
+- [ ] Bật `AUTH_EMAIL_OTP_ENABLED=true`, `AUTH_BROWSER_TRUST_ENABLED=true` và secret/SMTP hợp lệ; recreate backend để nạp cấu hình.
+- [ ] Với tài khoản thử có email được đồng ý: đúng mật khẩu → nhận OTP thật → xác minh → vào ứng dụng; trước OTP không có phiên nghiệp vụ mới.
+- [ ] Sai mật khẩu không gửi OTP; sai/hết hạn/dùng lại OTP bị chặn; gửi lại sau cooldown làm mã cũ mất hiệu lực. Không cố tình gửi hàng loạt hoặc chỉnh thời gian DB production để thử giới hạn.
+- [ ] Chọn tin cậy, logout/login không cần OTP; browser profile mới cần OTP. Cookie challenge/browser HTTPS có prefix `__Host-`, HttpOnly/Secure/SameSite Strict.
+- [ ] Profile quên browser hủy phiên liên kết; SUPER_ADMIN quản lý trust người khác, ADMIN không được. Mật khẩu hết hạn phải OTP trước rồi mới đổi mật khẩu.
+- [ ] Restart có kiểm soát không reset mốc chính sách hoặc grant; không ghi OTP/password/token/cookie vào log, trace, ảnh chụp hoặc báo cáo nghiệm thu.
+
+#### G. Theo dõi và quyết định bàn giao
+
+- [ ] Theo dõi lỗi login/refresh, `OTP_SEND_FAILED`, rate limit, lỗi DB và khả năng gửi thư sau cập nhật; kiểm tra log có chọn lọc, che thông tin nhạy cảm.
+- [ ] Nếu lỗi: ghi thời điểm, API, HTTP status, mã lỗi và bước tái hiện; không tự gửi lại liên tục hoặc báo thành công khi chưa rõ kết quả.
+- [ ] Có phương án sửa tiến tới/tạm bảo trì và người hỗ trợ. Không tắt cờ OTP hoặc lùi về image không biết chính sách OTP để khôi phục password-only; không phục hồi DB cũ đè dữ liệu nghiệp vụ mới.
+- [ ] Ghi kết quả `PASS / FAIL / CHƯA KIỂM TRA` cho từng cửa, người xác nhận và bằng chứng không chứa secret. Chỉ bàn giao khi các cửa bắt buộc đạt; chưa thêm giới hạn thiết bị trong đợt này.
+
+**Việc làm đầu tiên trên server:** hoàn thành mục A và đối chiếu kết quả trước khi chốt lệnh migration/cutover. Không cần gửi toàn bộ `.env`, `docker inspect` hoặc `docker compose config` đã resolve vì có thể lộ secret.
+
+### 1.6 Chuẩn bị source để cập nhật server qua Git
+
+- Source không theo dõi `frontend/dist/` hoặc `frontend/vite.config.*.timestamp-*.mjs`. Đây là đầu ra build/cache Vite, có thể chứa đường dẫn máy local; Docker build lại từ `frontend/index.html`, cấu hình Vite và `frontend/public/`. Không cần push file build từ máy local.
+- Giữ nguyên migration, kiểm thử, script bảo trì và các file dump/datadir mà `deploy.sh` đang tham chiếu; không coi chúng là file rác để xóa. Không dùng `deploy.sh` như lệnh cập nhật server hiện hữu.
+- `.env`, các bản `.env.*` riêng, `credentials.json`, node_modules, upload, backup và kết quả test bị loại khỏi source theo quy tắc ignore. `.env.example` và hai file frontend `.env.development`/`.env.production` chỉ chứa cấu hình client công khai vẫn được giữ; không đặt secret backend trong biến `VITE_*`.
+- Docker context frontend/backend loại các bản env riêng, log, coverage và cache sinh ra; frontend vẫn nhận hai file env công khai để giữ hành vi build/dev hiện có.
+
+Trước khi commit/push, kiểm tra:
+
+```bash
+git status --short
+git diff --check
+git diff --stat
+```
+
+Chỉ commit các thay đổi đã rà soát, không đưa `.env` local lên server. Việc source đã dọn không có nghĩa server đã sẵn sàng bật phiên/OTP; thực hiện checklist 1.5, nhất là schema, HTTPS và SMTP.
+
+Trên server, kiểm tra worktree rồi mới `git pull --ff-only`. Nếu Git báo file local bị sửa, bao gồm file build cũ từng được theo dõi, dừng để sao lưu/đối chiếu; không dùng `git reset --hard` hoặc `git clean` để ép cập nhật. Giữ `.env` và volume server hiện có. Đối chiếu migration trước khi chọn cách build/recreate; không chạy ngay `update.sh` khi còn migration pending chưa duyệt.
+
+### 1.7 Kế hoạch quên và khôi phục mật khẩu
+
+Xem [thiết kế và hướng dẫn bật khôi phục mật khẩu](./Ke_hoach_quen_va_khoi_phuc_mat_khau.md), đặc biệt mục 14: mã 6 số gửi đến email đã lưu, yêu cầu bằng email/SĐT, không tự đăng nhập và thu hồi phiên/trust sau reset thành công. Cờ backend `AUTH_PASSWORD_RECOVERY_ENABLED` mặc định false, key `PASSWORD_RECOVERY_HMAC_SECRET` riêng 64 hex; phải đối chiếu migration recovery và backup trước khi bật. Không coi các bước này là điều kiện đã nghiệm thu của bản OTP hiện tại; chưa tự áp dụng lên DB đang dùng hoặc server.
+
+### 1.8 Kế hoạch tăng cường chống dò mật khẩu và bot
+
+Đã có code bộ đếm MySQL tập trung, hạn mức login/OTP/recovery tách biệt, admission trước bcrypt và UI thời gian chờ; **chưa kích hoạt trên DB local đang dùng hoặc production**. Xem [mục 15 của kế hoạch chống dò](./Ke_hoach_chong_do_mat_khau_va_bot.md#15-code-đã-thực-hiện-và-cách-kích-hoạt-có-kiểm-soát) để biết migration `273`, `AUTH_ABUSE_MODE=observe|enforce`, khóa riêng và `AUTH_TRUST_PROXY` dạng JSON IP/CIDR. Mode rỗng giữ trạng thái chưa kích hoạt. Không tự bật Redis, CAPTCHA hoặc đổi phiên/OTP.
+
+### 1.9 Nhật ký bảo mật và cảnh báo trong ứng dụng
+
+- Trang `/admin/security-audit` và API tương ứng chỉ dành cho SUPER_ADMIN, không dùng tab thông báo chung. Nhật ký đọc `auth_security_events` của migration `271`: OTP/recovery/trình duyệt và sự kiện mới về đăng nhập mật khẩu thành công, thu hồi phiên, dùng lại refresh token, khóa/mở khóa, đổi role, đổi/reset mật khẩu qua quản lý user, hồ sơ cá nhân và mật khẩu hết hạn. Đăng nhập OTP/trình duyệt tin cậy dùng sự kiện hiện có; không ghi trùng. Không phải lịch sử đầy đủ của mọi đường thay đổi tài khoản; không backfill.
+- Cảnh báo trực tiếp từ sự kiện thu hồi mọi phiên hoặc dùng lại refresh token. Trạng thái mới/đã tiếp nhận/đã xử lý lưu lịch sử người thực hiện trong `security_alert_reviews` (migration `274`), kiểm tra phiên bản để tránh ghi đè đồng thời. Dùng lại refresh token có thể do race, không tự kết luận tấn công. Không có cảnh báo theo ngưỡng, email hoặc hệ thống giám sát độc lập ở bước này.
+- Sao lưu và kiểm tra migration `271`, `273`, `274` trước triển khai; `274` phụ thuộc bảng của `271`. Không tự áp migration lên DB đang dùng chỉ để thử; `update.sh` áp **tất cả migration pending**. Thiếu `271` thì nhật ký không khả dụng, thiếu `274` thì mục cảnh báo báo lỗi. Migration mới không bật chống dò; nếu `AUTH_ABUSE_MODE` tắt, thống kê ghi rõ không có dữ liệu. Thống kê 24 giờ theo bucket giờ, bỏ phần giờ đầu chưa đủ, chỉ phản ánh lớp chống dò mới và không chứng minh đã quan sát đủ 24 giờ.
+- Nhật ký thao tác mới ghi sau transaction bằng kết nối giới hạn: lỗi ghi không hoàn tác thao tác, được log ở backend và các thao tác quản trị được nối sẽ báo cảnh báo. Có thể mất sự kiện khi tiến trình dừng hoặc DB lỗi; không được coi đây là audit đầy đủ hay cơ chế cảnh báo khi backend/MySQL ngừng. Lọc ngày theo UTC; thời gian hiển thị theo trình duyệt.
+- Giữ chính sách hiện tại: sự kiện 90 ngày, metric 30 ngày; lịch sử xử lý cảnh báo bị xóa theo sự kiện gốc. Cleanup sự kiện chạy cùng worker phiên/recovery, hoặc worker riêng khi cả hai tắt; dọn theo lô nên dữ liệu quá hạn có thể chưa được xóa ngay. Không ghi token, mật khẩu, OTP, IP, email/SĐT hoặc request vào sự kiện mới.
+- Kiểm thử: `node --test backend\tests\securityAudit.test.js`; `npm --prefix backend run test:auth:integration` dùng MySQL Docker tạm, kiểm tra migration và cập nhật trạng thái đồng thời; `npx playwright test FE-security-audit --project=chromium --workers=1` dùng Vite local và API giả lập. Cần nghiệm thu staging, proxy và giám sát độc lập trước khi dựa vào tính năng này trên VPS.
+
+VPS có host Nginx trước frontend Docker cần xác minh real-IP/scheme và đóng đường đi tắt trước khi bật. `WEB_LISTEN` tùy chọn cho phép bind loopback; cấu hình tin host và burst ở `docker/nginx/*.example` chỉ là mẫu opt-in, không tự nạp. Nếu dùng `docker-compose.host-proxy.yml`, mọi lượt deploy/recreate về sau phải giữ override; `update.sh` mặc định chưa tích hợp override này. Chưa nghiệm thu tải/NAT/TLS/CDN/VPS thật; không xem kiểm thử cô lập là phê duyệt production.
 
 ## 2. Yêu cầu VPS
 

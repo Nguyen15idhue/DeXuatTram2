@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { api, chargingStationCareService } from '../../services/api';
 import { Button, ConfirmDialog, DataTable, Dialog, Input, Loading } from '../ui';
 

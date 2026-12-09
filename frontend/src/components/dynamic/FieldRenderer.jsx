@@ -8,6 +8,8 @@ import { formatNumber, parseLeadingNumber } from '../../utils/formatNumber';
 import { formatDate, formatDateTime } from '../../utils/formatDateTime';
 import { getDataListLabelFromMap } from '../../utils/dataListLabel';
 import { computeFooterValue, formatFooterValue, getFooterConfig, hasFooter } from '../../utils/tableFooter';
+import AuthenticatedImage from '../common/AuthenticatedImage';
+import { resolveFileRequestUrl } from '../../utils/authenticatedFileUrl';
 
 const math = create(all);
 const customFunctions = {
@@ -45,17 +47,6 @@ const formatTableCellValue = (col, v) => {
     if (ISO_DATE_RE.test(s)) return formatDate(s);
   }
   return v;
-};
-
-const getFileUrl = (file, entity, entityId) => {
-  if (!file) return '';
-  if (file.link) return file.link;
-  if (file.id) {
-    const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-    const t = localStorage.getItem('token') || '';
-    return t ? `${base}/files/${file.id}/image?token=${encodeURIComponent(t)}` : `${base}/files/${file.id}/image`;
-  }
-  return '';
 };
 
 const normalizeFileEntries = (value) => {
@@ -218,7 +209,7 @@ const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, e
       }
       if (isAvatarField) {
         const firstFile = files[0];
-        const imgUrl = getFileUrl(firstFile, entity, entityId);
+        const { url: imgUrl, error: imgError } = resolveFileRequestUrl(firstFile, 'image');
         return (
           <>
             <div
@@ -227,7 +218,9 @@ const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, e
               title={firstFile.original_name || firstFile.name || 'Xem ảnh'}
             >
               {imgUrl ? (
-                <img src={imgUrl} alt={firstFile.original_name || ''} />
+                <AuthenticatedImage src={imgUrl} alt={firstFile.original_name || ''} />
+              ) : imgError ? (
+                <span role="alert">{imgError}</span>
               ) : (
                 <span className="avatar-placeholder">?</span>
               )}
@@ -236,7 +229,7 @@ const FieldRenderer = ({ field, value, entity, entityId, dataListOptions = {}, e
               <div className="avatar-popup-overlay" onClick={() => setShowAvatarPopup(false)}>
                 <div className="avatar-popup" onClick={(e) => e.stopPropagation()}>
                   <button className="avatar-popup-close" onClick={() => setShowAvatarPopup(false)}>✕</button>
-                  <img src={imgUrl} alt={firstFile.original_name || ''} />
+                  <AuthenticatedImage src={imgUrl} alt={firstFile.original_name || ''} />
                   <div className="avatar-popup-name">{firstFile.original_name || ''}</div>
                 </div>
               </div>

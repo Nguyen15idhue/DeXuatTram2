@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -6,7 +6,7 @@ import {
   Navigate,
   useLocation,
 } from "react-router-dom";
-import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { AuthProvider, useAuth } from "./features/identity/AuthContext";
 
 import PublicLayout from "./layouts/PublicLayout";
 import GuestLayout from "./layouts/GuestLayout";
@@ -29,8 +29,9 @@ import RouteFallback from "./components/RouteFallback";
 import { isOnStationFullManager } from "./utils/chargingFulfillment";
 import { canAccessRefund } from "./utils/refundAccess";
 
-const LoginPage = lazy(() => import("./pages/auth/LoginPage"));
-const RegisterPage = lazy(() => import("./pages/auth/RegisterPage"));
+const LoginPage = lazy(() => import("./features/identity/pages/LoginPage"));
+const ForgotPasswordPage = lazy(() => import("./features/identity/pages/ForgotPasswordPage"));
+const RegisterPage = lazy(() => import("./features/identity/pages/RegisterPage"));
 
 const MapPage = lazy(() => import("./pages/user/MapPage"));
 const MyProposalsPage = lazy(() => import("./pages/user/MyProposalsPage"));
@@ -40,8 +41,9 @@ const GuestProposalPage = lazy(
 const EvReportGuestPage = lazy(
   () => import("./pages/public/nhu-cau-sac-xe/EvReportGuestPage"),
 );
-const ProfilePage = lazy(() => import("./pages/user/ProfilePage"));
+const ProfilePage = lazy(() => import("./features/identity/pages/ProfilePage"));
 const HelpPage = lazy(() => import("./pages/public/HelpPage"));
+const FileAccessPage = lazy(() => import("./pages/public/FileAccessPage"));
 
 const AdminDashboard = lazy(
   () => import("./pages/admin/dashboard/AdminDashboard"),
@@ -155,6 +157,8 @@ const AdminMapConfigPage = lazy(
   () => import("./pages/admin/map-config/AdminMapConfigPage"),
 );
 const AdminRolesPage = lazy(() => import("./pages/admin/roles/AdminRolesPage"));
+const AdminSessionsPage = lazy(() => import("./pages/admin/sessions/AdminSessionsPage"));
+const AdminSecurityAuditPage = lazy(() => import("./pages/admin/security/AdminSecurityAuditPage"));
 const AdminAuditLogPage = lazy(
   () => import("./pages/admin/dashboard/AdminAuditLogPage"),
 );
@@ -200,7 +204,7 @@ const SIGNING_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "CTV", "NPP"];
 const ESIGN_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"];
 const PANEL_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"];
 const CHARGING_ROLES = ["SUPER_ADMIN", "ADMIN", "SALES", "CTV", "NPP"];
-const HIDE_ASSISTANT_PATHS = ["/login", "/register", "/map"];
+const HIDE_ASSISTANT_PATHS = ["/login", "/register", "/forgot-password", "/map"];
 
 import "./App.css";
 
@@ -250,6 +254,10 @@ function AppRoutes() {
   if (isLeadPortal(user)) {
     return (
       <Routes>
+        <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
+        <Route element={<PublicLayout />}>
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        </Route>
         <Route element={<UserLayout />}>
           <Route path="/map" element={<MapPage />} />
           <Route
@@ -266,8 +274,10 @@ function AppRoutes() {
     <>
       <GlobalAssistantChat />
       <Routes>
+        <Route path="/xem-tep/:id" element={<Suspense fallback={<RouteFallback />}><FileAccessPage /></Suspense>} />
         <Route element={<PublicLayout />}>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           {/* <Route path="/register" element={<RegisterPage />} /> */}
         </Route>
 
@@ -786,6 +796,22 @@ function AppRoutes() {
             element={
               <RoleRoute allowed={SUPER_ONLY}>
                 <AdminRolesPage />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/sessions"
+            element={
+              <RoleRoute allowed={SUPER_ONLY}>
+                <AdminSessionsPage />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/security-audit"
+            element={
+              <RoleRoute allowed={SUPER_ONLY}>
+                <AdminSecurityAuditPage />
               </RoleRoute>
             }
           />

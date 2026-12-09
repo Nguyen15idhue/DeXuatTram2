@@ -35,10 +35,11 @@ import {
   Eye,
   WifiOff,
 } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { GUIDE, resolveFlowStep } from "../../help/guideData";
 import { helpApi, clearHelpCache } from "../../services/helpApi";
-import { VideoBlock, Gallery } from "../../components/help/HelpMedia";
+import { VideoBlock, Gallery, HelpImage } from "../../components/help/HelpMedia";
+import HelpHtml from "../../components/help/HelpHtml";
 
 const SECTION_ICONS = {
   User,
@@ -350,7 +351,7 @@ function StepCard({
             onClick={() => (onZoom ? onZoom() : setOpen((v) => !v))}
             title="Xem lớn"
           >
-            <img
+            <HelpImage
               src={step.image}
               alt={step.title}
               loading="lazy"
@@ -430,10 +431,7 @@ function ArticleCard({
             )}
             {step.html && <MatchedSnippet html={step.html} q={q} />}
             {step.html && (
-              <div
-                className="prose prose-sm max-w-none mt-1"
-                dangerouslySetInnerHTML={{ __html: step.html }}
-              />
+              <HelpHtml className="prose prose-sm max-w-none mt-1" html={step.html} />
             )}
             <div className="flex items-center gap-2 mt-2 flex-wrap">
               {step.route && (
@@ -565,7 +563,7 @@ function Lightbox({ slides, index, onClose, onNav }) {
         onClick={(e) => e.stopPropagation()}
       >
         {slide.src ? (
-          <img
+          <HelpImage
             src={slide.src}
             alt={slide.title}
             className="rounded-lg max-w-none"

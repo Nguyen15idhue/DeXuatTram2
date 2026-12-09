@@ -1,6 +1,26 @@
 import { useState } from 'react';
 import { Play } from 'lucide-react';
 import { helpFileUrl, youtubeEmbedUrl, youtubeVideoId } from '../../services/helpApi';
+import { sessionMode } from '../../features/identity/sessionRequest';
+import AuthenticatedImage from '../common/AuthenticatedImage';
+import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
+
+export function HelpImage(props) {
+  const resolved = props.src ? resolveFileUrl(props.src) : null;
+  if (resolved?.url) {
+    const url = new URL(resolved.url, window.location.origin);
+    const tokenKeys = [...url.searchParams.keys()].filter(key => key.toLowerCase() === 'token');
+    if (sessionMode && tokenKeys.length && !resolved.isApi) {
+      return <span role="alert">Đường dẫn ảnh không an toàn</span>;
+    }
+    if (resolved.isApi) {
+      if (!sessionMode && new URL(props.src, window.location.origin).searchParams.has('token')) return <img {...props} />;
+      tokenKeys.forEach(key => url.searchParams.delete(key));
+      return <AuthenticatedImage {...props} src={url.href} />;
+    }
+  }
+  return sessionMode ? <AuthenticatedImage {...props} /> : <img {...props} />;
+}
 
 export function VideoBlock({ videos, token }) {
   const [playing, setPlaying] = useState({});
@@ -39,6 +59,14 @@ export function VideoBlock({ videos, token }) {
           );
         }
         if (v.type === 'file' && v.file_id) {
+          if (sessionMode) {
+            return (
+              <div key={i}>
+                {v.title && <p className="text-xs font-medium mb-1">{v.title}</p>}
+                <p role="status" className="text-sm text-base-content/60">Video nội bộ chưa hỗ trợ trong chế độ phiên thử nghiệm.</p>
+              </div>
+            );
+          }
           return (
             <div key={i}>
               {v.title && <p className="text-xs font-medium mb-1">{v.title}</p>}
@@ -57,13 +85,13 @@ export function Gallery({ images, title, onZoom }) {
   return (
     <div>
       <button type="button" className="block w-full" onClick={() => onZoom(0)} title="Xem lớn">
-        <img src={images[0]} alt={title} loading="lazy" className="w-full rounded-lg border border-base-300 max-h-80 object-contain bg-base-200" />
+        <HelpImage src={images[0]} alt={title} loading="lazy" className="w-full rounded-lg border border-base-300 max-h-80 object-contain bg-base-200" />
       </button>
       {images.length > 1 && (
         <div className="flex gap-2 mt-2 overflow-x-auto">
           {images.slice(1).map((src, i) => (
             <button key={i} type="button" onClick={() => onZoom(i + 1)} className="shrink-0" title="Xem lớn">
-              <img src={src} alt={`${title} ${i + 2}`} loading="lazy" className="h-16 rounded border border-base-300 object-contain bg-base-200" />
+              <HelpImage src={src} alt={`${title} ${i + 2}`} loading="lazy" className="h-16 rounded border border-base-300 object-contain bg-base-200" />
             </button>
           ))}
         </div>

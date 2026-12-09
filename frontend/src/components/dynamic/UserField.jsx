@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import SearchableSelect from '../ui/SearchableSelect';
+import { useAuth } from '../../features/identity/AuthContext';
+import { sessionFetch as fetch } from '../../features/identity/sessionRequest';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
@@ -53,8 +55,10 @@ const buildOptions = (users) => {
 };
 
 const UserField = ({ field, value, onChange, disabled, error }) => {
+  const { token } = useAuth();
   const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const selectedId = resolveUserId(value);
   const selectedUser = options.find(o => Number(o.id) === Number(selectedId));
   const pool = poolOfField(field);
@@ -68,28 +72,27 @@ const UserField = ({ field, value, onChange, disabled, error }) => {
     let cancelled = false;
     const load = async () => {
       try {
-        const token = localStorage.getItem('token') || '';
         const url = `${API_URL}/admin/users/options/all${pool ? `?pool=${pool}` : ''}`;
         const res = await fetch(url, {
           headers: token ? { Authorization: `Bearer ${token}` } : {}
         });
         const data = await res.json();
-        if (!cancelled && data.success) setOptions(data.data || []);
-      } catch {
-        if (!cancelled) setOptions([]);
+        if (!data.success) throw new Error(data.message || 'Không thể tải danh sách người dùng.');
+        if (!cancelled) { setOptions(data.data || []); setLoadError(''); }
+      } catch (error) {
+        if (!cancelled) { setOptions([]); setLoadError(error.message || 'Không thể tải danh sách người dùng.'); }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [pool]);
+  }, [pool, token]);
 
   useEffect(() => {
     if (loading || !selectedId) return;
     if (options.some(o => Number(o.id) === Number(selectedId))) return;
     let cancelled = false;
-    const token = localStorage.getItem('token') || '';
     fetch(`${API_URL}/admin/users/${selectedId}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     })
@@ -101,7 +104,7 @@ const UserField = ({ field, value, onChange, disabled, error }) => {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [loading, selectedId, options]);
+  }, [loading, selectedId, options, token]);
 
   return (
     <div className={`dynamic-field-user${error ? ' has-error' : ''}`}>
@@ -119,6 +122,7 @@ const UserField = ({ field, value, onChange, disabled, error }) => {
         </div>
       )}
       {error && <div className="text-error text-xs mt-1">{error}</div>}
+      {loadError && <div role="alert" className="text-error text-xs mt-1">{loadError}</div>}
     </div>
   );
 };

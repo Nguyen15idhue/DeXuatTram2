@@ -10,6 +10,11 @@ services:
       - ./frontend/index.html:/app/index.html
       - ./frontend/vite.config.js:/app/vite.config.js
       - ./frontend/.env:/app/.env
+    environment:
+      - VITE_API_URL=/api
+      - VITE_AUTH_SESSION_ENABLED=${AUTH_SESSION_ENABLED:-false}
+      - VITE_LOCAL_SESSION_TEST=false
+      - VITE_LOCAL_SESSION_MANUAL=false
     depends_on:
       - backend
     networks:
@@ -44,9 +49,33 @@ services:
       - SIGNATURE_FONT_REGULAR=${SIGNATURE_FONT_REGULAR:-}
       - SIGNATURE_FONT_BOLD=${SIGNATURE_FONT_BOLD:-}
       - JWT_SECRET=station-mgmt-dev-secret-2024-xK9mPz
+      - AUTH_SESSION_ENABLED=${AUTH_SESSION_ENABLED:-false}
+      - AUTH_SESSION_ORIGIN=${AUTH_SESSION_ORIGIN:-http://localhost:5173}
+      - AUTH_SESSION_ALLOW_HTTP_LOCAL=${AUTH_SESSION_ALLOW_HTTP_LOCAL:-false}
+      - AUTH_SESSION_LOCAL_TEST=false
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET:-}
+      - AUTH_EMAIL_OTP_ENABLED=${AUTH_EMAIL_OTP_ENABLED:-false}
+      - AUTH_BROWSER_TRUST_ENABLED=${AUTH_BROWSER_TRUST_ENABLED:-false}
+      - OTP_HMAC_SECRET=${OTP_HMAC_SECRET:-}
+      - AUTH_PASSWORD_RECOVERY_ENABLED=${AUTH_PASSWORD_RECOVERY_ENABLED:-false}
+      - PASSWORD_RECOVERY_HMAC_SECRET=${PASSWORD_RECOVERY_HMAC_SECRET:-}
+      - AUTH_ABUSE_MODE=${AUTH_ABUSE_MODE:-}
+      - AUTH_ABUSE_HMAC_SECRET=${AUTH_ABUSE_HMAC_SECRET:-}
+      - AUTH_TRUST_PROXY=${AUTH_TRUST_PROXY:-[]}
       - LEAD_PORTAL_USER_ID=${LEAD_PORTAL_USER_ID:-}
       - CAPTCHA_ENABLED=false
       - TURNSTILE_SECRET_KEY=
+      - REDIS_ENABLED=${REDIS_ENABLED:-false}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - MAIL_ENABLED=${MAIL_ENABLED:-false}
+      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_SECURE=${SMTP_SECURE:-true}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
       - ORPHAN_FILE_TTL_HOURS=24
       - TZ=Asia/Ho_Chi_Minh
       - ASSISTANT_ENABLED=${ASSISTANT_ENABLED:-true}
@@ -73,9 +102,35 @@ services:
         condition: service_healthy
     networks:
       - station-network
+      - security-network
     dns:
       - 8.8.8.8
       - 1.1.1.1
+
+  redis:
+    image: redis:7.4.7-alpine
+    profiles: ["security"]
+    user: redis
+    tmpfs:
+      - /data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in *[!0-9a-fA-F]*|'') echo "REDIS_PASSWORD must be 64 hexadecimal characters" >&2; exit 1;; esac
+        [ "$${#REDIS_PASSWORD}" -eq 64 ] || { echo "REDIS_PASSWORD must be 64 hexadecimal characters" >&2; exit 1; }
+        umask 077
+        printf 'user default off\nuser app on >%s ~* +ping +get +set +del +expire +ttl\n' "$$REDIS_PASSWORD" > /tmp/redis-users.acl
+        exec redis-server --aclfile /tmp/redis-users.acl --maxmemory 128mb --maxmemory-policy noeviction --save "" --appendonly no
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --user app ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - security-network
 
   mysql:
     image: mysql:8.0
@@ -102,3 +157,6 @@ volumes:
 networks:
   station-network:
     driver: bridge
+  security-network:
+    driver: bridge
+    internal: true

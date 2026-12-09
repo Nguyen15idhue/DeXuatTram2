@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../features/identity/AuthContext";
+import { sessionFetch as fetch, sessionMode } from "../../../features/identity/sessionRequest";
+import { downloadAuthenticatedFile } from "../../../services/api";
 import PageHeader from "../../../components/ui/PageHeader";
 import CrmFullSyncPanel from "../../../components/admin/CrmFullSyncPanel";
 
@@ -190,7 +192,7 @@ const AdminCrmPage = () => {
     setLogDetail(res.data);
   };
 
-  const exportLogs = () => {
+  const exportLogs = async () => {
     const params = new URLSearchParams();
     if (logFilter.direction) params.set("direction", logFilter.direction);
     if (logFilter.status) params.set("status", logFilter.status);
@@ -199,7 +201,16 @@ const AdminCrmPage = () => {
     if (logFilter.crm_lead_id) params.set("crm_lead_id", logFilter.crm_lead_id);
     if (logFilter.date_from) params.set("date_from", logFilter.date_from);
     if (logFilter.date_to) params.set("date_to", logFilter.date_to);
-    window.open(`/api/admin/crm/logs/export?${params.toString()}`, "_blank");
+    const endpoint = `/admin/crm/logs/export?${params.toString()}`;
+    if (!sessionMode) {
+      window.open(`/api${endpoint}`, "_blank");
+      return;
+    }
+    try {
+      await downloadAuthenticatedFile(endpoint, token, "crm_webhook_logs.xlsx", ["spreadsheetml"]);
+    } catch (error) {
+      alert(error.message || "Không thể tải nhật ký CRM.");
+    }
   };
 
   return (

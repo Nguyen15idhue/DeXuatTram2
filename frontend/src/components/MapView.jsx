@@ -17,7 +17,7 @@ import MapCanvas from './map/MapCanvas';
 import useMediaQuery from '../hooks/useMediaQuery';
 import { formatDistanceM, haversineM, measureTotalM } from '../utils/formatDistance';
 import { normalizeClusterOptions } from '../utils/mapCluster';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../features/identity/AuthContext';
 import { formatWorkflowElapsed, parseWorkflowTime } from '../utils/workflowElapsed';
 
 const EMPTY_PAIRS = [];

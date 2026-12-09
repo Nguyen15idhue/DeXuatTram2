@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { Map, ClipboardList, User, Settings, LogOut, X, BookOpen, Users } from 'lucide-react';
 import { getAdminPanelRedirect } from '../../utils/adminPanelRedirect';
 import { isLeadPortal } from '../../utils/leadAccess';
@@ -16,6 +16,10 @@ const UserSidebar = ({ isOpen, onClose }) => {
   const location = useLocation();
   const portal = isLeadPortal(user);
   const items = portal ? [menuItems[0], { path: '/leads', label: 'Khách hàng', icon: Users }] : menuItems;
+  const handleLogout = async () => {
+    const result = await logout();
+    if (result?.success === false) window.alert(result.message);
+  };
 
   const isActive = (path) => {
     if (path === '/map') return location.pathname === '/map';
@@ -74,7 +78,7 @@ const UserSidebar = ({ isOpen, onClose }) => {
         {/* Footer */}
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-base-300 bg-base-100">
           <div className="text-sm font-medium text-base-content mb-2">{user?.full_name}</div>
-          <button onClick={logout} className="btn btn-sm btn-error btn-outline w-full gap-2">
+          <button onClick={handleLogout} className="btn btn-sm btn-error btn-outline w-full gap-2">
             <LogOut size={14} />
             Đăng xuất
           </button>

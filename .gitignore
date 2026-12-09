@@ -3,6 +3,11 @@ npm-debug.log
 frontend/node_modules
 backend/node_modules
 .env
+.env.*
+!.env.example
+!frontend/.env.development
+!frontend/.env.production
+/credentials.json
 backend/.env.on-sheet-test
 backend/storage/uploads/*
 10
@@ -12,6 +17,8 @@ test_files/
 frontend/tests
 
 frontend/dist/
+frontend/vite.config.*.timestamp-*.mjs
+coverage/
 frontend/public/pmtiles/*.pmtiles
 test-results/
 playwright-report/

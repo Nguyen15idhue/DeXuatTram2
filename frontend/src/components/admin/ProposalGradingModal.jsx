@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalGradingService } from '../../services/api';
 import { AlertTriangle, FileText, Paperclip, X } from 'lucide-react';
 import FileViewer from '../dynamic/FileViewer';

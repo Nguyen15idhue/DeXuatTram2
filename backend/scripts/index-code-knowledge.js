@@ -21,8 +21,8 @@ const EXCLUDE_PATH = [
 ];
 
 const FUNCTION_DIRS = [
-  /backend\/src\/(services|routes|middlewares|utils|workers|controllers)/i,
-  /frontend\/src\/(components|pages|hooks|utils|services|contexts|layouts)/i,
+  /backend\/src\/(services|routes|middlewares|utils|workers|controllers|modules)/i,
+  /frontend\/src\/(components|pages|hooks|utils|services|contexts|layouts|features)/i,
 ];
 
 const SECRET_PATTERNS = [

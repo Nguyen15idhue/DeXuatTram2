@@ -286,7 +286,7 @@ exports.getFilterOptions = async ({ user } = {}) => {
   };
 };
 
-exports.getProposalDetail = async ({ user, id } = {}) => {
+const loadDetailProposal = async ({ user, id } = {}) => {
   const scope = await resolveScope(user);
   if (!scope.isAdmin) assertCanManage(scope);
   const proposalId = Number(id);
@@ -315,14 +315,20 @@ exports.getProposalDetail = async ({ user, id } = {}) => {
     [SUPPLEMENT_REQUEST_TYPE, proposalId, ...statuses]
   );
   if (rows.length === 0) throw err('Không tìm thấy đề xuất trong phạm vi đánh giá layout', 404);
+  return { scope, proposal: rows[0] };
+};
 
+exports.assertDetailReadAccess = loadDetailProposal;
+
+exports.getProposalDetail = async ({ user, id } = {}) => {
+  const { scope, proposal: row } = await loadDetailProposal({ user, id });
   const fieldDefinitions = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
   const proposal = {
-    ...mapLayoutRow(dynamicUtils.mergeData(rows[0], fieldDefinitions)),
-    can_manage: scope.roleKey === LAYOUT_ROLE && MANAGEABLE_STATUSES.includes(rows[0].status)
+    ...mapLayoutRow(dynamicUtils.mergeData(row, fieldDefinitions)),
+    can_manage: scope.roleKey === LAYOUT_ROLE && MANAGEABLE_STATUSES.includes(row.status)
   };
   const people = await require('./proposalPeopleService').enrichProposalPeople(proposal, fieldDefinitions, user);
-  const progress = await require('./proposalProgressService').getProgress(proposalId);
+  const progress = await require('./proposalProgressService').getProgress(Number(id));
   return { proposal: people.proposal, fieldDefinitions, userDetailAccess: people.userDetailAccess, progress };
 };
 

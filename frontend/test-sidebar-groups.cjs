@@ -32,7 +32,7 @@ async function main() {
       const domUrl = main.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)[1];
       const routerUrl = source.match(/from "([^"]*react-router-dom[^"]*)"/)[1];
       const [{ default: React }, { default: ReactDOM }, { BrowserRouter }, { AuthProvider }, { default: Sidebar }] = await Promise.all([
-        import(reactUrl), import(domUrl), import(routerUrl), import('/src/contexts/AuthContext.jsx'),
+        import(reactUrl), import(domUrl), import(routerUrl), import('/src/features/identity/AuthContext.jsx'),
         import('/src/components/layout/AdminSidebar.jsx'),
       ]);
       const host = document.createElement('div');

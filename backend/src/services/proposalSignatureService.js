@@ -375,14 +375,16 @@ const loadRevisionRequests = async (proposalId) => {
   return rows;
 };
 
-const buildDetail = async (proposal, scope) => {
+const buildDetail = async (proposal, scope, { readOnly = false } = {}) => {
   const [rounds] = await pool.query(
     'SELECT id, back_office_note, chairman_printed, version, signing_completed_at, chairman_uploaded_at, completion_source FROM proposal_signature_rounds WHERE proposal_id=? ORDER BY created_at DESC,id DESC LIMIT 1',
     [proposal.id]
   );
   const configs = await loadConfigs(proposal.id);
   const initialConfigs = await loadInitialConfigs(proposal.id);
-  const documents = await getSigningDocuments(proposal.id);
+  const documents = readOnly
+    ? await proposalReportDocumentService.getSigningDocumentsReadOnly(proposal.id)
+    : await getSigningDocuments(proposal.id);
   const legacyDocument = documents.length === 1 ? documents[0] : null;
   const mappedConfigs = configs.map((config) => {
     const document = documents.find((item) => (config.document_id && documentIdOf(item) === config.document_id)
@@ -544,7 +546,7 @@ exports.setChairmanPrinted = async ({ user, id, printed, expectedRoundId, expect
     });
 };
 
-exports.getDetail = async ({ user, id } = {}) => {
+const loadDetailAccess = async ({ user, id, readOnly = false } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
   const outsideSigning = proposal.status !== SIGNATURE_PENDING
@@ -554,7 +556,7 @@ exports.getDetail = async ({ user, id } = {}) => {
   if (outsideSigning && !historyAccess) {
     throw err('Đề xuất không ở trạng thái trình ký', 400);
   }
-  const detail = await buildDetail(proposal, scope);
+  const detail = await buildDetail(proposal, scope, { readOnly });
   const financeCanView = scope.canHandleChairman && (historyAccess && !!proposal.signed_file_id
     || await exports.canReadChairmanProposal({ user, id: proposal.id }));
   const canView = scope.isManager || !!detail.can_sign || !!detail.is_my_signed || !!detail.is_my_initial
@@ -593,6 +595,15 @@ exports.getDetail = async ({ user, id } = {}) => {
       my_config: visibleSigners.find((config) => Number(config.user_id) === Number(scope.userId)) || null
     };
   }
+  return { scope, proposal, detail, visibleDetail, canView };
+};
+
+exports.assertDetailReadAccess = async ({ user, id } = {}) => {
+  await loadDetailAccess({ user, id, readOnly: true });
+};
+
+exports.getDetail = async ({ user, id } = {}) => {
+  const { scope, proposal, detail, visibleDetail, canView } = await loadDetailAccess({ user, id });
   let progress = { requests: [], activity: [] };
   let fieldDefinitions = [];
   let initialProposalData = null;

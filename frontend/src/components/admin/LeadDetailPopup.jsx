@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { leadService, dynamicService, formService } from "../../services/api";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import { useNavigate, useLocation } from "react-router-dom";
 import FieldRenderer from "../dynamic/FieldRenderer";
 import DynamicForm from "../dynamic/DynamicForm";

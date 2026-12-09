@@ -3,7 +3,7 @@ const { HEADERS, OBJECTIVE_FAULT_HEADER } = require('../backend/src/services/cms
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 
-const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false, scheduled = false, objectiveFaults = 0, customer = false, customerFail = false } = {}) => {
+const setup = async (page, { role = 'ADMIN', configured = true, runError = false, partial = false, sheetError = false, raw = false, scheduled = false, objectiveFaults = 0, customer = false, customerFail = false, faultSnapshot = null } = {}) => {
   let started = scheduled;
   let statusReads = scheduled ? 2 : 0;
   const posts = [];
@@ -28,6 +28,7 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
         yesterday: '2026-11-16', today: '2026-11-17', headers: [...HEADERS, OBJECTIVE_FAULT_HEADER],
         schedule: 'Mỗi giờ (Asia/Ho_Chi_Minh) — tổng hợp hôm nay, chốt hôm qua; raw từ hôm qua đến hiện tại',
         spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/cms-fixture/edit',
+        ...(faultSnapshot && { faultSnapshot }),
         ...(customer && { customers: { enabled: true, configured: true, tabName: 'Danh_sach_khach_hang',
           run: customerStarted ? { status: customerFail ? 'FAILED' : 'SUCCESS',
             startedAt: '2026-11-17T00:00:00Z', finishedAt: '2026-11-17T00:00:05Z',
@@ -78,6 +79,21 @@ const setup = async (page, { role = 'ADMIN', configured = true, runError = false
   });
   return { posts, vehiclePosts, customerPosts, errors, cmsRequests };
 };
+
+test('shows the last in-memory fault snapshot and a failed final refresh warning', async ({ page }) => {
+  const { errors } = await setup(page, {
+    faultSnapshot: {
+      latest: { date: '2026-11-16', fetchedAt: '2026-11-16T15:00:00Z', count: 6 },
+      finalRun: { status: 'FAILED', error: 'CMS không khả dụng' },
+      warning: { message: 'Kiểm tra Sheet vì lượt cuối ngày thất bại.' },
+    },
+  });
+  await page.goto('/admin/cms-reports');
+  await expect(page.getByText(/Lần ghi trụ lỗi gần nhất của backend này/)).toContainText('6 trụ');
+  await expect(page.getByRole('alert').filter({ hasText: 'CMS không khả dụng' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Kiểm tra Sheet' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 for (const customerFail of [false, true]) {
   test(`customer sync works independently of raw and displays ${customerFail ? 'errors' : 'counts'}`, async ({ page }) => {
@@ -168,8 +184,9 @@ for (const count of [0, 2]) {
     await page.goto('/admin/cms-reports');
     await expect(page.getByRole('columnheader', { name: OBJECTIVE_FAULT_HEADER, exact: true })).toBeVisible();
     await expect(page.getByRole('table').getByRole('row').last().getByRole('cell').nth(24)).toHaveText(String(count));
-    await expect(page.getByText(/Chỉ cập nhật hôm nay theo lịch tự động/)).toBeVisible();
-    await expect(page.getByText(/Chỉ cập nhật hôm nay theo lịch tự động/)).toContainText('Trụ sạc mất điện do điện lực');
+    await expect(page.getByText(/Chỉ cập nhật hôm nay; có thêm lượt lấy từ 23:55/)).toBeVisible();
+    await expect(page.getByText(/có thêm lượt lấy từ 23:55/)).toContainText('Trạm sạc mất điện do điện lực');
+    await expect(page.getByText(/có thêm lượt lấy từ 23:55/)).toContainText('bắt đầu bằng “Lỗi khách quan”');
     expect(errors).toEqual([]);
   });
 }

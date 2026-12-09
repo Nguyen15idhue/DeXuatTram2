@@ -6,7 +6,8 @@ import {
   adminUserService,
   adminProposalService,
 } from "../../services/api";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
+import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
 import { useNavigate } from "react-router-dom";
 import FieldRenderer from "../dynamic/FieldRenderer";
 import DynamicField from "../dynamic/DynamicField";
@@ -173,24 +174,25 @@ const RecordDetailPopup = ({
 
   useEffect(() => {
     let cancelled = false;
-    loadCountdownConfig().then((cfg) => {
+    const report = (error) => console.error('[RecordDetailPopup] Không tải được countdown:', error);
+    loadCountdownConfig(false, token).then((cfg) => {
       if (cancelled || !cfg) return;
       setConfirmStatuses(getSupplementStatuses(cfg));
       setCountdownFlags(getCountdownFlags(cfg));
-    });
+    }).catch(report);
     const refresh = () => {
-      loadCountdownConfig(true).then((cfg) => {
+      loadCountdownConfig(true, token).then((cfg) => {
         if (cancelled || !cfg) return;
         setConfirmStatuses(getSupplementStatuses(cfg));
         setCountdownFlags(getCountdownFlags(cfg));
-      });
+      }).catch(report);
     };
     window.addEventListener(COUNTDOWN_CONFIG_EVENT, refresh);
     return () => {
       cancelled = true;
       window.removeEventListener(COUNTDOWN_CONFIG_EVENT, refresh);
     };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!recordProp && recordId && entity) {
@@ -606,7 +608,8 @@ const RecordDetailPopup = ({
         } else if (res.infoCompleted?.confirmed) {
           toastMsg += " · Đã tự xác nhận đủ thông tin";
         }
-        setToast({ message: toastMsg, type: res.infoCompleted?.error ? "error" : "success" });
+        if (res.audit_warning) toastMsg += ` · ${res.audit_warning}`;
+        setToast({ message: toastMsg, type: res.infoCompleted?.error ? "error" : res.audit_warning ? "warning" : "success" });
         setRecord({ ...record, ...formData, ...saved });
         setMode("view");
         notifyBellRefresh();

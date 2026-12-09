@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Crosshair, FileText, Plus, Send, Trash2 } from "lucide-react";
 import PageHeader from "../../../../../../components/ui/PageHeader";
+import ProposalActivityButton from "../../../components/ProposalActivityButton";
 import ProposalDocumentPages from "../../../../../../components/admin/ProposalDocumentPages";
-import { useAuth } from "../../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../../features/identity/AuthContext";
 import {
   proposalApprovalService,
   proposalReportService,
@@ -583,6 +584,7 @@ const ProposalSignatureConfigPage = () => {
         title={`Cấu hình ký BCĐX — ${proposal.ma_de_xuat || `#${proposal.id}`}`}
         actions={
           <div className="flex items-center gap-3">
+            <ProposalActivityButton proposalId={proposal.id} context="signature-config" />
             <ProposalGoogleMapLink proposal={proposal} />
             <ProposalLocationMapButton proposal={proposal} />
           </div>

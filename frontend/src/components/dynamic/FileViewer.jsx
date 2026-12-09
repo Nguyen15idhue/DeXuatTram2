@@ -13,19 +13,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
+import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
 import PdfPageViewer from "../common/PdfPageViewer";
 import { downloadFile, openFileInNewTab } from "../../utils/filePreviewActions";
+import { getFileRequestHeaders, resolveFileRequestUrl } from "../../utils/authenticatedFileUrl";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 const MIN_IMAGE_ZOOM = 0.25;
 const MAX_IMAGE_ZOOM = 5;
-
-const getViewUrl = (file) => {
-  if (file.url) return file.url;
-  if (file.id) return `${API_URL}/files/${file.id}/download`;
-  return null;
-};
 
 const detectType = (file) => {
   const mime = (file.mime_type || "").toLowerCase();
@@ -107,9 +102,10 @@ const FileViewer = ({
   const [error, setError] = useState("");
   const [docxRenderVersion, setDocxRenderVersion] = useState(0);
   const [docxOverlayPage, setDocxOverlayPage] = useState(null);
-  const url = getViewUrl(file);
   const fileType = detectType(file);
-  const usesPdfPreview = (fileType === "word" || fileType === "pdf") && !!file.id;
+  const resolved = resolveFileRequestUrl(file, fileType === "pdf" && file.id ? "preview" : "download");
+  const url = resolved.url;
+  const usesPdfPreview = fileType === "word" && !!file.id;
   const name = file.original_name || file.name || "File";
   const objectUrlRef = useRef(null);
   const docxContainerRef = useRef(null);
@@ -150,6 +146,8 @@ const FileViewer = ({
 
   useEffect(() => {
     if (!url) return undefined;
+    let cancelled = false;
+    const abortController = new AbortController();
     setLoading(true);
     setError("");
     setHtmlContent("");
@@ -174,10 +172,10 @@ const FileViewer = ({
       return undefined;
     }
 
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const headers = getFileRequestHeaders(url, token);
 
     if (fileType === "word") {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: abortController.signal })
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.arrayBuffer();
@@ -185,26 +183,33 @@ const FileViewer = ({
         .then(async (buf) => {
           try {
             const { renderAsync } = await import("docx-preview");
+            if (cancelled) return;
             if (!docxContainerRef.current)
               throw new Error("Không tìm thấy vùng xem trước tài liệu");
-            docxContainerRef.current.innerHTML = "";
             await new Promise((r) => requestAnimationFrame(() => r()));
-            await renderAsync(buf, docxContainerRef.current, null, {
+            if (cancelled) return;
+            const rendered = document.createElement("div");
+            await renderAsync(buf, rendered, null, {
               className: "approval-docx",
               breakPages: true,
             });
-            if (docxContainerRef.current) docxContainerRef.current.scrollTop = 0;
+            if (cancelled) return;
+            if (docxContainerRef.current) {
+              docxContainerRef.current.replaceChildren(...rendered.childNodes);
+              docxContainerRef.current.scrollTop = 0;
+            }
             setDocxRenderVersion((version) => version + 1);
           } catch (renderError) {
+            if (cancelled) return;
             if (inline) throw renderError;
             const result = await mammoth.convertToHtml({ arrayBuffer: buf });
-            setHtmlContent(result.value);
+            if (!cancelled) setHtmlContent(result.value);
           }
         })
-        .catch((err) => setError("Lỗi đọc file Word: " + err.message))
-        .finally(() => setLoading(false));
+        .catch((err) => { if (!cancelled) setError("Lỗi đọc file Word: " + err.message); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     } else if (fileType === "excel") {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: abortController.signal })
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.arrayBuffer();
@@ -215,35 +220,38 @@ const FileViewer = ({
             name,
             data: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1 }),
           }));
-          setXlsxData(sheets);
+          if (!cancelled) setXlsxData(sheets);
         })
-        .catch((err) => setError("Lỗi đọc file Excel: " + err.message))
-        .finally(() => setLoading(false));
+        .catch((err) => { if (!cancelled) setError("Lỗi đọc file Excel: " + err.message); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     } else if (fileType === "text") {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: abortController.signal })
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.text();
         })
-        .then((t) => setTextContent(t))
-        .catch(() => setError("Không thể đọc nội dung file"))
-        .finally(() => setLoading(false));
+        .then((t) => { if (!cancelled) setTextContent(t); })
+        .catch(() => { if (!cancelled) setError("Không thể đọc nội dung file"); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     } else {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: abortController.signal })
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.blob();
         })
         .then((blob) => {
+          if (cancelled) return;
           const objUrl = URL.createObjectURL(blob);
           objectUrlRef.current = objUrl;
           setObjectUrl(objUrl);
         })
-        .catch((err) => setError("Không thể tải file: " + err.message))
-        .finally(() => setLoading(false));
+        .catch((err) => { if (!cancelled) setError("Không thể tải file: " + err.message); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     }
 
     return () => {
+      cancelled = true;
+      abortController.abort();
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
@@ -378,7 +386,7 @@ const FileViewer = ({
 
   if (!url) {
     if (inline) {
-      return <div className="alert alert-error">Không thể hiển thị file</div>;
+      return <div role="alert" className="alert alert-error">{resolved.error || "Không thể hiển thị file"}</div>;
     }
     const missingFileModal = (
       <div className="modal-overlay" onClick={onClose} style={fullScreen ? { position: "fixed", inset: 0, zIndex: 10000 } : undefined}>
@@ -388,7 +396,7 @@ const FileViewer = ({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="text-center p-6 text-gray-400">
-            Không thể hiển thị file
+            {resolved.error || "Không thể hiển thị file"}
           </div>
           <div className="form-actions">
             <button className="btn btn-secondary" onClick={onClose}>
@@ -401,27 +409,8 @@ const FileViewer = ({
     return fullScreen ? createPortal(missingFileModal, document.body) : missingFileModal;
   }
 
-const getPreviewUrl = (file) => {
-  if (file.url) return file.url;
-  if (file.id) return `${API_URL}/files/${file.id}/preview?token=${encodeURIComponent(token || "")}`;
-  return null;
-};
-
   const renderContent = () => {
-    if (fileType === "pdf" && file?.id) {
-      const src = getPreviewUrl(file);
-      if (src) {
-        return (
-          <iframe
-            src={src}
-            title={name || "Xem PDF"}
-            className="h-full w-full border-0"
-            style={{ minHeight: inline ? "420px" : "70vh" }}
-          />
-        );
-      }
-    }
-    if ((fileType === "word" || fileType === "pdf") && file?.id) {
+    if (fileType === "word" && file?.id) {
       return <PdfPageViewer fileId={file.id} token={token} initialPage={pdfPage} />;
     }
     if (fileType === "word") {

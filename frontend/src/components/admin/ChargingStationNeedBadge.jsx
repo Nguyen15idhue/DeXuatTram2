@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { chargingStationService } from '../../services/api';
 import { CHARGING_STATION_TASK_COUNTS_CHANGED_EVENT } from '../../utils/chargingStationTaskCounts';
 

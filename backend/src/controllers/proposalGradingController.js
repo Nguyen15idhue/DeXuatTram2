@@ -1,26 +1,5 @@
 const proposalGradingService = require('../services/proposalGradingService');
-const adminProposalService = require('../services/adminProposalService');
-
-const scopeFor = async (user) => {
-  if (!user) return { role: null };
-  if (user.role === 'SUPER_ADMIN') {
-    return { all: true, role: user.role, userId: user.id, gradeRole: proposalGradingService.BOTH_ROLE };
-  }
-  const department = await proposalGradingService.getUserDepartment(user.id);
-  const gradeRole = ['ADMIN', 'SALES'].includes(user.role)
-    ? proposalGradingService.resolveGradingRole(department) : null;
-  if (user.role === 'ADMIN' || gradeRole) {
-    return { all: true, role: user.role, userId: user.id, gradeRole, department };
-  }
-  if (user.role === 'SALES') {
-    const branchIds = await adminProposalService.getBranchUserIds(user.id);
-    return { role: 'SALES', branchIds, userId: user.id, gradeRole: null };
-  }
-  if (user.role === 'CTV' || user.role === 'NPP') {
-    return { role: user.role, userId: user.id, gradeRole: null };
-  }
-  return { role: user.role, gradeRole: null };
-};
+const scopeFor = require('../services/proposalGradingScope');
 
 exports.list = async (req, res) => {
   try {

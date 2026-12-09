@@ -1,6 +1,7 @@
 import { notifyProposalTaskCountsChanged } from '../utils/proposalTaskCounts';
 import { notifyChargingStationTaskCountsChanged } from '../utils/chargingStationTaskCounts';
 import { notifyLeadTaskCountsChanged } from '../utils/leadTaskCounts';
+import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../features/identity/sessionRequest';
 
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
@@ -49,6 +50,14 @@ const triggerDownload = (href, filename) => {
   setTimeout(() => { try { a.remove(); } catch { /* silent */ } }, 5000);
 };
 
+const saveDownloadResponse = async (response, fallbackName) => {
+  const filename = parseDispositionFilename(response.headers.get('content-disposition')) || fallbackName;
+  const objectUrl = URL.createObjectURL(await response.blob());
+  triggerDownload(objectUrl, filename);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+  return filename;
+};
+
 const parseJsonSafe = async (response) => {
   const text = await response.text();
   if (!text) throw new Error(`Server không trả dữ liệu (HTTP ${response.status}). Có thể request bị ngắt do xử lý quá lâu — hãy chia file nhỏ hơn, tắt check trùng/geocode rồi thử lại.`);
@@ -80,7 +89,13 @@ let authExpiredNotified = false;
 
 export const resetAuthExpiredFlag = () => { authExpiredNotified = false; };
 
+export const trustedBrowserService = {
+  list: (token, userId) => api.getWithAuth(`/auth/trusted-browsers${userId ? `?user_id=${encodeURIComponent(userId)}` : ''}`, token),
+  revoke: (token, id, version) => api.postWithAuth(`/auth/trusted-browsers/${encodeURIComponent(id)}/revoke`, { expected_version: version }, token),
+};
+
 const handleUnauthorized = (response) => {
+  if (sessionMode) return;
   if (response.status === 401) {
     let hadToken = false;
     try {
@@ -147,7 +162,8 @@ export const api = {
     }
     try {
       return await response.json();
-    } catch {
+    } catch (error) {
+      if (error?.code === 'SESSION_CHANGED') throw error;
       throw new Error(`API ${endpoint} trả về JSON không hợp lệ (HTTP ${response.status}).`);
     }
   },
@@ -248,6 +264,15 @@ export const api = {
   }
 };
 
+export const downloadAuthenticatedFile = async (endpoint, token, filename, contentTypes) => {
+  const response = await api.downloadWithAuth(endpoint, token);
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (!contentTypes.some(type => contentType.includes(type))) {
+    throw new Error(`Máy chủ trả về định dạng file không hợp lệ (${contentType || 'không rõ định dạng'}).`);
+  }
+  return saveDownloadResponse(response, filename);
+};
+
 export const cmsReportService = {
   getStatus: token => api.getWithAuth('/admin/cms-reports/status', token),
   run: (from, to, token, { rawOnly = false } = {}) =>
@@ -263,6 +288,7 @@ export const cmsCustomerService = {
 };
 
 const _pendingGets = new Map();
+const _pendingAuthGets = new Map();
 function dedupGet(endpoint) {
   if (_pendingGets.has(endpoint)) return _pendingGets.get(endpoint);
   const p = api.get(endpoint).finally(() => _pendingGets.delete(endpoint));
@@ -270,10 +296,18 @@ function dedupGet(endpoint) {
   return p;
 }
 function dedupGetWithAuth(endpoint, token) {
-  const key = `auth:${endpoint}`;
-  if (_pendingGets.has(key)) return _pendingGets.get(key);
-  const p = api.getWithAuth(endpoint, token).finally(() => _pendingGets.delete(key));
-  _pendingGets.set(key, p);
+  assertSessionToken(token);
+  let requests = _pendingAuthGets.get(token);
+  if (!requests) {
+    requests = new Map();
+    _pendingAuthGets.set(token, requests);
+  }
+  if (requests.has(endpoint)) return requests.get(endpoint);
+  const p = api.getWithAuth(endpoint, token).finally(() => {
+    requests.delete(endpoint);
+    if (!requests.size) _pendingAuthGets.delete(token);
+  });
+  requests.set(endpoint, p);
   return p;
 }
 
@@ -1281,6 +1315,33 @@ export const adminUserService = {
   }
 };
 
+export const sessionAdminService = {
+  getAll(params, token) {
+    return api.getWithAuth(`/admin/auth-sessions?${new URLSearchParams(params)}`, token);
+  },
+  revoke(id, userId, token) {
+    return api.postWithAuth(`/admin/auth-sessions/${id}/revoke`, { user_id: userId }, token);
+  },
+  revokeAll(userId, expectedVersion, token) {
+    return api.postWithAuth(`/admin/auth-sessions/users/${userId}/revoke-all`, { expected_version: expectedVersion }, token);
+  },
+};
+
+export const securityAuditService = {
+  events(params, token) {
+    return api.getWithAuth(`/admin/security-audit/events?${new URLSearchParams(params)}`, token);
+  },
+  metrics(token) {
+    return api.getWithAuth('/admin/security-audit/metrics', token);
+  },
+  alerts(params, token) {
+    return api.getWithAuth(`/admin/security-audit/alerts?${new URLSearchParams(params)}`, token);
+  },
+  reviewAlert(id, state, expectedVersion, token) {
+    return api.postWithAuth(`/admin/security-audit/alerts/${id}/review`, { state, expected_version: expectedVersion }, token);
+  },
+};
+
 export const authService = {
   login(identifier, password, remember = false) {
     return api.post('/auth/login', { email: identifier, password, remember });
@@ -1534,12 +1595,7 @@ export const excelService = {
       throw new Error(message);
     }
 
-    const serverName = parseDispositionFilename(response.headers.get('content-disposition')) || filename;
-    try { if (response.body && response.body.cancel) await response.body.cancel(); } catch { /* silent */ }
-
-    const sep = url.includes('?') ? '&' : '?';
-    triggerDownload(`${API_URL}${url}${sep}token=${encodeURIComponent(token)}`, serverName);
-    return serverName;
+    return saveDownloadResponse(response, filename);
   },
 
   async exportData(entity, token, filters = {}) {
@@ -1818,8 +1874,12 @@ export const proposalLogService = {
     });
     return api.getWithAuth(`/admin/proposal-logs?${params.toString()}`, token);
   },
-  timeline(proposalId, token) {
-    return api.getWithAuth(`/admin/proposal-logs/${proposalId}/timeline`, token);
+  timeline(proposalId, token, { context, requestId } = {}) {
+    const params = new URLSearchParams();
+    if (context) params.set('context', context);
+    if (requestId) params.set('requestId', requestId);
+    const query = params.toString();
+    return api.getWithAuth(`/admin/proposal-logs/${proposalId}/timeline${query ? `?${query}` : ''}`, token);
   },
   journeyLogs(filters, token) {
     const params = new URLSearchParams();
@@ -1935,7 +1995,9 @@ export const documentService = {
     return api.postWithAuth(`/admin/documents/templates/${id}/versions/${versionId}/restore`, {}, token);
   },
   async fetchTemplateBytes(fileId, token) {
-    const response = await fetch(`${API_URL}/files/${fileId}/download?token=${encodeURIComponent(token)}`);
+    const response = await fetch(`${API_URL}/files/${fileId}/download`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
     handleUnauthorized(response);
     if (!response.ok) {
       let message = 'Không tải được file template';

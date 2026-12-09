@@ -264,6 +264,13 @@ exports.findByIdWithRole = async (id) => {
   return users.length > 0 ? users[0] : null;
 };
 
+exports.findSecuritySnapshot = async (id) => {
+  const [users] = await pool.query(
+    'SELECT id, full_name, email, phone, role, status, parent_id, custom_data, password, token_version FROM users WHERE id = ?', [id]
+  );
+  return users[0] || null;
+};
+
 exports.findByIdWithStatus = async (id) => {
   const [users] = await pool.query('SELECT id, status FROM users WHERE id = ?', [id]);
   return users.length > 0 ? users[0] : null;
@@ -279,24 +286,32 @@ exports.createUser = async (fullName, email, phone, hashedPassword, role, status
   return user[0];
 };
 
-exports.updateUser = async (id, fullName, email, phone, role, status, customData, parentId) => {
+exports.updateUser = async (id, fullName, email, phone, role, status, customData, parentId, expected) => {
   const cd = (customData !== undefined && customData !== null)
     ? (typeof customData === 'object' ? JSON.stringify(customData) : customData)
     : null;
-  await pool.query(
-    'UPDATE users SET full_name = ?, email = ?, phone = ?, role = ?, status = ?, custom_data = ?, parent_id = ?, updated_at = NOW() WHERE id = ?',
-    [fullName, email, phone || '', role, status, cd, parentId !== undefined ? parentId : null, id]
+  const [result] = await pool.query(
+    `UPDATE users SET token_version = token_version + IF(status <> ?, 1, 0),
+     full_name = ?, email = ?, phone = ?, role = ?, status = ?, custom_data = ?, parent_id = ?, updated_at = NOW()
+     WHERE id = ? AND token_version = ? AND status = ? AND role = ? AND parent_id <=> ?`,
+    [status, fullName, email, phone || '', role, status, cd, parentId !== undefined ? parentId : null,
+      id, expected.token_version, expected.status, expected.role, expected.parent_id]
   );
+  return result.affectedRows === 1;
 };
 
-exports.updateUserWithPassword = async (id, fullName, email, phone, hashedPassword, role, status, customData, parentId) => {
+exports.updateUserWithPassword = async (id, fullName, email, phone, hashedPassword, role, status, customData, parentId, expected) => {
   const cd = (customData !== undefined && customData !== null)
     ? (typeof customData === 'object' ? JSON.stringify(customData) : customData)
     : null;
-  await pool.query(
-    'UPDATE users SET full_name = ?, email = ?, phone = ?, password = ?, role = ?, status = ?, custom_data = ?, parent_id = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?',
-    [fullName, email, phone || '', hashedPassword, role, status, cd, parentId !== undefined ? parentId : null, id]
+  const [result] = await pool.query(
+    `UPDATE users SET full_name = ?, email = ?, phone = ?, password = ?, role = ?, status = ?,
+     custom_data = ?, parent_id = ?, token_version = token_version + 1, updated_at = NOW()
+     WHERE id = ? AND token_version = ? AND status = ? AND role = ? AND parent_id <=> ?`,
+    [fullName, email, phone || '', hashedPassword, role, status, cd, parentId !== undefined ? parentId : null,
+      id, expected.token_version, expected.status, expected.role, expected.parent_id]
   );
+  return result.affectedRows === 1;
 };
 
 exports.deleteUser = async (id) => {
@@ -319,14 +334,24 @@ exports.deleteUserWithOrphan = async (id, newOwnerId) => {
   }
 };
 
-exports.updateStatus = async (id, status) => {
-  await pool.query('UPDATE users SET status = ?, updated_at = NOW() WHERE id = ?', [status, id]);
+exports.updateStatus = async (id, status, expected) => {
+  const [result] = await pool.query(
+    `UPDATE users SET token_version = token_version + IF(status <> ?, 1, 0),
+     status = ?, updated_at = NOW() WHERE id = ? AND token_version = ? AND status = ? AND role = ?`,
+    [status, status, id, expected.token_version, expected.status, expected.role]
+  );
+  return result.affectedRows === 1;
 };
 
 exports.updateRole = async (id, role) => {
   await pool.query('UPDATE users SET role = ?, updated_at = NOW() WHERE id = ?', [role, id]);
 };
 
-exports.updatePassword = async (id, hashedPassword) => {
-  await pool.query('UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?', [hashedPassword, id]);
+exports.updatePassword = async (id, hashedPassword, expected) => {
+  const [result] = await pool.query(
+    `UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW()
+     WHERE id = ? AND token_version = ? AND status = ? AND role = ? AND parent_id <=> ? AND BINARY password = BINARY ?`,
+    [hashedPassword, id, expected.token_version, expected.status, expected.role, expected.parent_id, expected.password]
+  );
+  return result.affectedRows === 1;
 };

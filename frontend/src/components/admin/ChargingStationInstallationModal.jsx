@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { chargingStationService } from '../../services/api';
 import { Button, Dialog, Input } from '../ui';
 import { isOnStationFullManager, portionUnavailable, requestKeyForIntent } from '../../utils/chargingFulfillment';

@@ -1,6 +1,6 @@
 import { useState, Suspense } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../features/identity/AuthContext';
 import UserHeader from '../components/layout/UserHeader';
 import UserSidebar from '../components/layout/UserSidebar';
 import RouteFallback from '../components/RouteFallback';

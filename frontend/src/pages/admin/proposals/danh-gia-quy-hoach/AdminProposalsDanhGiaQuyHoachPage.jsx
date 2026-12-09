@@ -1,5 +1,5 @@
 import { useSearchParams } from "react-router-dom";
-import { useAuth } from "../../../../contexts/AuthContext";
+import { useAuth } from "../../../../features/identity/AuthContext";
 import PageHeader from "../../../../components/ui/PageHeader";
 import ProposalGradingTab from "../../../../components/admin/ProposalGradingTab";
 import { resolveGradingRole } from "../../../../utils/proposalGrading";

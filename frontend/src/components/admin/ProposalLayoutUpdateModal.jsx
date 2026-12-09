@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { proposalLayoutService } from '../../services/api';
 import FileUpload from '../dynamic/FileUpload';
 import FileViewer from '../dynamic/FileViewer';

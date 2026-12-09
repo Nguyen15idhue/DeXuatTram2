@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { leadService } from '../../services/api';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import ProcessTimeline from './ProcessTimeline';
 import { X, Route, ChevronDown, ChevronRight, ExternalLink, Building2, FileText } from 'lucide-react';
 

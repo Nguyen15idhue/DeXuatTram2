@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../features/identity/AuthContext";
 import RecordDetailPopup from "../admin/RecordDetailPopup";
 
 const resolveUserId = (value) => {

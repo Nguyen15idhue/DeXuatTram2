@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { Map, User, Settings, Menu, LogOut, Users } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import { getAdminPanelRedirect } from '../../utils/adminPanelRedirect';
@@ -17,6 +17,10 @@ const UserHeader = ({ onMenuToggle }) => {
   const location = useLocation();
   const portal = isLeadPortal(user);
   const items = portal ? [navItems[0], { path: '/leads', label: 'Khách hàng', icon: Users }] : navItems;
+  const handleLogout = async () => {
+    const result = await logout();
+    if (result?.success === false) window.alert(result.message);
+  };
 
   const isActive = (path) => {
     if (path === '/map') return location.pathname === '/map';
@@ -66,7 +70,7 @@ const UserHeader = ({ onMenuToggle }) => {
 
       <div className="navbar-end gap-1">
         {!portal && <NotificationBell />}
-        <button onClick={logout} className="btn btn-sm btn-ghost text-error gap-1 hidden lg:inline-flex" title="Đăng xuất">
+        <button onClick={handleLogout} className="btn btn-sm btn-ghost text-error gap-1 hidden lg:inline-flex" title="Đăng xuất">
           <LogOut size={16} />
           <span>Đăng xuất</span>
         </button>

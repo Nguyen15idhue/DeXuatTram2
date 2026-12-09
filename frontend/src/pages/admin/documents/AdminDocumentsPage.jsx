@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../features/identity/AuthContext';
 import { documentService } from '../../../services/api';
 import { FileText, Plus, X, Trash2, Pencil, Network, LayoutTemplate } from 'lucide-react';
 import Loading from '../../../components/Loading';

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { dynamicService, dataListService, fieldDefinitionService, formService, geocodeService } from '../../services/api';
 import DynamicField from './DynamicField';
 import { create, all } from 'mathjs';

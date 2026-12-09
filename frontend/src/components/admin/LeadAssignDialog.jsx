@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { leadService } from '../../services/api';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 import { X, Users, Split } from 'lucide-react';
 import { canAssignLead, isLeadAreaDirector } from '../../utils/leadAccess';
 

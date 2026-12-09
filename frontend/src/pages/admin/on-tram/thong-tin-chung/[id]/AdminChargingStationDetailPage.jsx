@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, FileText } from "lucide-react";
-import { useAuth } from "../../../../../contexts/AuthContext";
+import { useAuth } from "../../../../../features/identity/AuthContext";
 import { chargingStationService } from "../../../../../services/api";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
 import PageHeader from "../../../../../components/ui/PageHeader";

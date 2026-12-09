@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import FileUpload from '../dynamic/FileUpload';
 import FileViewer from '../dynamic/FileViewer';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../features/identity/AuthContext';
 
 const KINDS = [{ key: 'EQUIPMENT', label: 'Nghiệm thu thiết bị' }, { key: 'INFRASTRUCTURE', label: 'Nghiệm thu hạ tầng' }];
 const DOCUMENT_MIMES = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
