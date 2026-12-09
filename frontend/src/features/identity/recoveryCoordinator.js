@@ -1,3 +1,5 @@
+import { readAuthResponse, authResponseError, isPreAdmissionFailure } from './authRetry.js';
+
 export const RECOVERY_STORAGE_KEY = 'tmt.password-recovery.state';
 const LOCK_NAME = 'tmt.password-recovery.cookie';
 const TIMEOUT_MS = 20000;
@@ -11,8 +13,7 @@ export async function recoveryPost(fetcher, action, body) {
       headers: { 'Content-Type': 'application/json', 'X-TMT-Session': '1' },
       body: JSON.stringify(body),
     });
-    const payload = await response.json();
-    return { status: response.status, payload };
+    return await readAuthResponse(response);
   } catch {
     throw new Error('Không nhận được phản hồi hợp lệ từ server.');
   } finally {
@@ -24,7 +25,7 @@ export async function recoveryAvailable(fetcher) {
   const result = await recoveryPost(fetcher, 'state', {});
   if (result.status < 200 || result.status >= 300 || result.payload?.success !== true ||
       typeof result.payload.data?.enabled !== 'boolean') {
-    throw new Error('Không thể kiểm tra tính khả dụng khôi phục. Vui lòng thử lại.');
+    throw authResponseError(result, 'Không thể kiểm tra tính khả dụng khôi phục. Vui lòng thử lại.');
   }
   return result.payload.data.enabled;
 }
@@ -69,6 +70,8 @@ export function createRecoveryCoordinator({ storage, locks, fetch: fetcher, newR
   const uncertain = (previous, operation) => write({
     stage: 'UNCERTAIN', operation,
     ...(previous?.recoveryId ? { recoveryId: previous.recoveryId, generation: previous.generation } : {}),
+    ...(previous?.expiresAt ? { expiresAt: previous.expiresAt } : {}),
+    ...(previous?.resendAt ? { resendAt: previous.resendAt } : {}),
   });
   const reconcileLocked = async current => {
     if (!current?.recoveryId) return current;
@@ -76,13 +79,15 @@ export function createRecoveryCoordinator({ storage, locks, fetch: fetcher, newR
     try {
       result = await recoveryPost(fetcher, 'state', { recoveryId: current.recoveryId });
       assertCurrent(current);
+      if (isPreAdmissionFailure(result) || result.status === 503) throw authResponseError(result, 'Không thể kiểm tra trạng thái.');
       if (result.payload?.success === true && result.payload.data?.enabled === true) {
         const next = metadata(result.payload.data);
         if (next.recoveryId !== current.recoveryId) throw new Error();
         return write(next);
       }
-    } catch {
+    } catch (error) {
       assertCurrent(current);
+      if (error.status === 429 || error.status === 503) throw error;
     }
     return uncertain(current, current.operation || 'state');
   };
@@ -114,11 +119,15 @@ export function createRecoveryCoordinator({ storage, locks, fetch: fetcher, newR
         if (result.payload?.success === true) return write(metadata(result.payload.data));
       } catch (error) {
         if (!same(pending)) throw error;
-        throw new Error('Chưa rõ yêu cầu đã được ghi nhận hay chưa. Hãy kiểm tra email trước khi bắt đầu lại.');
+        throw new Error('Dịch vụ tạm thời không khả dụng. Chưa rõ yêu cầu đã được ghi nhận hay chưa. Hãy kiểm tra email trước khi bắt đầu lại.');
+      }
+      if (isPreAdmissionFailure(result)) {
+        write(null);
+        throw authResponseError(result, 'Không thể ghi nhận yêu cầu.');
       }
       if (result.status >= 400 && result.status < 500) {
         write(null);
-        throw new Error(result.payload?.message || 'Không thể ghi nhận yêu cầu.');
+        throw authResponseError(result, 'Không thể ghi nhận yêu cầu.');
       }
       throw new Error('Chưa rõ yêu cầu đã được ghi nhận hay chưa. Hãy kiểm tra email trước khi bắt đầu lại.');
     }),
@@ -132,7 +141,7 @@ export function createRecoveryCoordinator({ storage, locks, fetch: fetcher, newR
         assertCurrent(pending);
       } catch (error) {
         if (!same(pending)) throw error;
-        throw new Error('Chưa rõ kết quả thao tác. Hãy kiểm tra trạng thái trước khi tiếp tục.');
+        throw new Error('Dịch vụ tạm thời không khả dụng. Chưa rõ kết quả thao tác. Hãy kiểm tra trạng thái trước khi tiếp tục.');
       }
       if (result.payload?.success === true) {
         if (action === 'cancel') return write(null);
@@ -148,9 +157,13 @@ export function createRecoveryCoordinator({ storage, locks, fetch: fetcher, newR
         await reconcileLocked(pending);
         throw new Error('Trạng thái đã thay đổi. Vui lòng kiểm tra lại.');
       }
+      if (isPreAdmissionFailure(result)) {
+        write(expected);
+        throw authResponseError(result, 'Không thể xử lý yêu cầu.');
+      }
       if (result.status >= 400 && result.status < 500 && result.status !== 401) {
         write(expected);
-        throw new Error(result.payload?.message || 'Không thể xử lý yêu cầu.');
+        throw authResponseError(result, 'Không thể xử lý yêu cầu.');
       }
       throw new Error('Chưa rõ kết quả thao tác. Hãy kiểm tra trạng thái trước khi tiếp tục.');
     }),

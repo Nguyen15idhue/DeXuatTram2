@@ -115,6 +115,12 @@ router.post('/register', validateRegister, authController.register);
  *         description: Email/Số điện thoại hoặc mật khẩu không đúng
  *       403:
  *         description: Tài khoản đã bị khóa
+ *       413:
+ *         description: Body auth vượt 16 KiB khi bật bảo vệ mới
+ *       429:
+ *         description: Giới hạn đăng nhập; đọc Retry-After và data.retryAt, không tự gửi lại
+ *       503:
+ *         description: AUTH_PROTECTION_UNAVAILABLE; không phát hành thông tin đăng nhập
  */
 router.post('/login', validateLogin, authController.login);
 

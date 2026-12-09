@@ -5,6 +5,7 @@ import ErrorMessage from '../../../components/ErrorMessage';
 import { LogIn } from 'lucide-react';
 import { recoveryAvailable } from '../recoveryCoordinator';
 import { sessionMode } from '../sessionMode';
+import useAuthRetry from '../useAuthRetry';
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState('');
@@ -24,15 +25,22 @@ const LoginPage = () => {
     verifyOtp, resendOtp, cancelOtp, abandonOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const retry = useAuthRetry();
 
   useEffect(() => {
     let active = true;
     if (!sessionMode || !navigator.locks?.request) return undefined;
+    if (retry.seconds('recovery-state') > 0) {
+      setRecoveryEnabled(false);
+      setRecoveryError('Không thể kiểm tra chức năng khôi phục ngay lúc này.');
+      return undefined;
+    }
     setRecoveryError('');
     recoveryAvailable(window.fetch.bind(window)).then(enabled => {
       if (active) setRecoveryEnabled(enabled);
     }).catch(cause => {
       if (active) {
+        retry.record('recovery-state', cause);
         setRecoveryEnabled(false);
         setRecoveryError(cause.message || 'Không thể kiểm tra chức năng khôi phục.');
       }
@@ -62,12 +70,14 @@ const LoginPage = () => {
 
     try {
       const result = await login(identifier, password, remember);
+      retry.record('login', result);
       if (result.success) {
         navigateAfterLogin();
       } else {
         if (result.code !== 'PASSWORD_CHANGE_REQUIRED' && result.code !== 'OTP_REQUIRED') setError(result.message);
       }
     } catch (cause) {
+      retry.record('login', cause);
       setError(cause instanceof TypeError ? 'Không kết nối được server. Vui lòng thử lại sau.' : cause.message || 'Đăng nhập thất bại.');
     } finally {
       setPassword('');
@@ -91,11 +101,13 @@ const LoginPage = () => {
       }
       const result = action === 'verify' ? await verifyOtp(expected, otpCode, trustBrowser)
         : action === 'resend' ? await resendOtp(expected) : await cancelOtp(expected);
+      retry.record(`otp-${action}`, result);
       if (result.success && action === 'verify') navigateAfterLogin();
       else if (!result.success && !['OTP_REQUIRED', 'PASSWORD_CHANGE_REQUIRED'].includes(result.code)) {
         setError(result.message || 'Không thể xử lý yêu cầu OTP.');
       }
     } catch (cause) {
+      retry.record(`otp-${action}`, cause);
       setError(cause.message || 'Không thể xử lý yêu cầu OTP.');
     } finally {
       setOtpCode('');
@@ -111,12 +123,14 @@ const LoginPage = () => {
     setLoading(true);
     try {
       const result = await changeExpiredPassword(newPassword);
+      retry.record('expired-password', result);
       if (result.success) {
         setNewPassword('');
         setConfirmPassword('');
         setPassword('');
       } else setError(result.message || 'Đổi mật khẩu thất bại.');
     } catch (cause) {
+      retry.record('expired-password', cause);
       setError(cause.message || 'Đổi mật khẩu thất bại.');
     } finally {
       setLoading(false);
@@ -139,6 +153,12 @@ const LoginPage = () => {
   const resendSeconds = otp ? Math.max(0, Math.ceil((Date.parse(sessionState.resendAt) - clock) / 1000)) : 0;
   const needsLogout = !!sessionState?.pendingLogout ||
     (sessionState?.status === 'uncertain' && !!sessionState.sessionId);
+  const loginWait = retry.seconds('login');
+  const verifyWait = retry.seconds('otp-verify');
+  const resendWait = Math.max(resendSeconds, retry.seconds('otp-resend'));
+  const passwordWait = retry.seconds('expired-password');
+  const cancelWait = retry.seconds('otp-cancel');
+  const recoveryStateWait = retry.seconds('recovery-state');
 
   return (
     <div className="card bg-base-100 shadow-xl w-full max-w-md">
@@ -164,10 +184,12 @@ const LoginPage = () => {
               <input type="checkbox" className="checkbox checkbox-sm" checked={trustBrowser} onChange={(e) => setTrustBrowser(e.target.checked)} />
               <span className="label-text">Tin cậy trình duyệt này</span>
             </label>}
-            <button type="submit" className="btn btn-primary w-full" disabled={loading || !expiresSeconds}>Xác thực</button>
-            <button type="button" className="btn btn-outline w-full mt-2" disabled={loading || resendSeconds > 0}
-              onClick={() => handleOtp('resend')}>{resendSeconds ? `Gửi lại sau ${resendSeconds} giây` : 'Gửi lại mã'}</button>
-            <button type="button" className="btn btn-ghost w-full mt-2" disabled={loading} onClick={() => handleOtp('cancel')}>Hủy yêu cầu</button>
+            <button type="submit" className="btn btn-primary w-full" disabled={loading || !expiresSeconds || verifyWait > 0}>{verifyWait ? `Thử lại sau ${verifyWait} giây` : 'Xác thực'}</button>
+            <button type="button" className="btn btn-outline w-full mt-2" disabled={loading || resendWait > 0}
+              onClick={() => handleOtp('resend')}>{resendWait ? `Gửi lại sau ${resendWait} giây` : 'Gửi lại mã'}</button>
+            <button type="button" className="btn btn-ghost w-full mt-2" disabled={loading || cancelWait > 0} onClick={() => handleOtp('cancel')}>
+              {cancelWait ? `Thử hủy sau ${cancelWait} giây` : 'Hủy yêu cầu'}
+            </button>
             <button type="button" className="btn btn-ghost w-full" disabled={loading} onClick={() => handleOtp('restart')}>Bắt đầu lại</button>
           </form>
         ) : challenge ? (
@@ -183,8 +205,8 @@ const LoginPage = () => {
               <input type="password" className="input input-bordered w-full" value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required />
             </label>
-            <button type="submit" className="btn btn-primary w-full" disabled={loading}>
-              {loading ? 'Đang đổi mật khẩu...' : 'Đổi mật khẩu'}
+            <button type="submit" className="btn btn-primary w-full" disabled={loading || passwordWait > 0}>
+              {loading ? 'Đang đổi mật khẩu...' : passwordWait ? `Thử lại sau ${passwordWait} giây` : 'Đổi mật khẩu'}
             </button>
           </form>
         ) : (
@@ -236,10 +258,10 @@ const LoginPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading || needsLogout || sessionState?.status === 'active'}
+              disabled={loading || needsLogout || sessionState?.status === 'active' || loginWait > 0}
             >
               <LogIn size={18} />
-              {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
+              {loading ? 'Đang đăng nhập...' : loginWait ? `Thử lại sau ${loginWait} giây` : 'Đăng nhập'}
             </button>
           </div>
           {recoveryEnabled && <div className="text-center mt-3">
@@ -247,8 +269,8 @@ const LoginPage = () => {
           </div>}
           {recoveryError && <div className="text-center mt-3">
             <p role="status" className="text-sm">{recoveryError}</p>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRecoveryAttempt(value => value + 1)}>
-              Thử kiểm tra khôi phục
+            <button type="button" className="btn btn-ghost btn-sm" disabled={recoveryStateWait > 0} onClick={() => setRecoveryAttempt(value => value + 1)}>
+              {recoveryStateWait ? `Thử kiểm tra sau ${recoveryStateWait} giây` : 'Thử kiểm tra khôi phục'}
             </button>
           </div>}
         </form>

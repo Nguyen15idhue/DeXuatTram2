@@ -38,7 +38,13 @@ exports.findByIdFull = async (id) => {
 exports.createUser = async (fullName, email, phone, password, connection = pool) => {
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(password, salt);
+  return exports.createUserWithHash(fullName, email, phone, hashedPassword, connection);
+};
 
+exports.createUserWithHash = async (fullName, email, phone, hashedPassword, connection = pool) => {
+  if (typeof hashedPassword !== 'string' || !/^\$2[aby]\$\d\d\$[./a-zA-Z0-9]{53}$/.test(hashedPassword)) {
+    throw new TypeError('Invalid password hash');
+  }
   const [result] = await connection.query(
     'INSERT INTO users (full_name, email, phone, password, role, status) VALUES (?, ?, ?, ?, ?, ?)',
     [fullName, email, phone || '', hashedPassword, 'CTV', 'ACTIVE']
@@ -50,6 +56,7 @@ exports.createUser = async (fullName, email, phone, password, connection = pool)
 exports.comparePassword = async (password, hashedPassword) => {
   return bcrypt.compare(password, hashedPassword);
 };
+exports.hashPassword = password => bcrypt.hash(password, 10);
 
 exports.generateToken = (id, email, role, tokenVersion = 0, remember = false) => {
   const expiresIn = remember ? '30d' : (process.env.JWT_EXPIRES_IN || '12h');

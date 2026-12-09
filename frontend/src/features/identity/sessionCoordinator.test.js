@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessionCoordinator, STORAGE_KEY } from './sessionCoordinator.js';
+import { createSessionRequest } from './sessionRequest.js';
 
 function fixture() {
   const values = new Map();
@@ -45,6 +46,7 @@ function fixture() {
         cookie = sessionId;
         payload = { success: true, data: { sessionId, accessToken: 'access-secret', expiresIn: 900 } };
       }
+
     } else if (url.endsWith('/refresh')) {
       if (cookie !== body.sessionId) {
         status = 401;
@@ -76,6 +78,78 @@ function fixture() {
     setActivityError: value => { activityError = value; },
   };
 }
+
+test('pre-admission limits preserve challenges and merge retry metadata without replay', async () => {
+  const values = new Map();
+  const challenge = { status: 'challenge', generation: 'old', challengeId: 'b'.repeat(32) };
+  values.set(STORAGE_KEY, JSON.stringify(challenge));
+  let calls = 0;
+  const c = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, fn) => fn() }, newGeneration: () => 'new',
+    now: () => Date.parse('2026-01-01T00:00:00Z'),
+    fetch: async () => {
+      calls++;
+      return new Response(JSON.stringify({ success: false, code: 'AUTH_RATE_LIMITED', message: 'Chờ',
+        data: { challengeId: 'preserved', retryAt: '2026-01-01T00:00:10Z' } }),
+      { status: 429, headers: { 'Retry-After': '20' } });
+    },
+  });
+  const result = await c.changeExpiredPassword(challenge.challengeId, 'secret');
+  assert.equal(result.data.challengeId, 'preserved');
+  assert.equal(result.data.retryAt, '2026-01-01T00:00:20.000Z');
+  assert.deepEqual(c.getState(), challenge);
+  assert.equal(calls, 1);
+});
+
+test('blocked refresh and activity keep session active and do not send expired tokens', async () => {
+  let clock = 0;
+  const values = new Map();
+  let blocked = false;
+  let calls = 0;
+  const c = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, fn) => fn() }, newGeneration: () => 'state',
+    now: () => clock,
+    fetch: async url => {
+      calls++;
+      if (url.endsWith('/login')) return new Response(JSON.stringify({
+        success: true, data: { sessionId: 'a'.repeat(32), accessToken: 'expired-token', expiresIn: 31 },
+      }));
+      if (blocked) return new Response('proxy unavailable', { status: 503 });
+      return new Response('limited', { status: 429, headers: { 'Retry-After': '30' } });
+    },
+  });
+  await c.login('user', 'password', false);
+  const expected = c.getState();
+  await assert.rejects(c.activity(expected), error => error.status === 429);
+  assert.deepEqual(c.getState(), expected);
+  clock = 32000;
+  blocked = true;
+  let sends = 0;
+  const transport = createSessionRequest({ enabled: true, getCoordinator: () => c,
+    request: async () => { sends++; }, origin: 'http://localhost' });
+  await assert.rejects(transport.fetchWithSession('/api/data', { headers: { Authorization: 'Bearer expired-token' } }),
+    error => error.status === 503 && /tạm thời/.test(error.message));
+  assert.equal(sends, 0);
+  assert.deepEqual(c.getState(), expected);
+  assert.equal(calls, 3);
+});
+
+test('admission 503 restores authentication state, unknown 503 remains uncertain', async () => {
+  const values = new Map();
+  let body = JSON.stringify({ success: false, code: 'AUTH_PROTECTION_UNAVAILABLE', message: 'Tạm thời' });
+  const c = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, fn) => fn() }, newGeneration: () => 'state',
+    fetch: async () => new Response(body, { status: 503 }),
+  });
+  assert.equal((await c.login('a', 'b', false)).code, 'AUTH_PROTECTION_UNAVAILABLE');
+  assert.equal(c.getState().status, 'signed_out');
+  body = 'proxy';
+  assert.equal((await c.login('a', 'b', false)).code, 'AUTH_RESPONSE_UNAVAILABLE');
+  assert.equal(c.getState().status, 'uncertain');
+});
 
 test('mail requests have a bounded longer timeout without retrying other mutations', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

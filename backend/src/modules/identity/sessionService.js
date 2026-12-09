@@ -34,7 +34,7 @@ async function getExpiry(connection, id) {
   return expiresAt;
 }
 
-async function createSessionInTransaction(connection, userId, tokenVersion, remember, enforcePasswordPolicy = false) {
+async function createSessionInTransaction(connection, userId, tokenVersion, remember, enforcePasswordPolicy = false, protection) {
   if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(tokenVersion) || tokenVersion < 0 || typeof remember !== 'boolean') {
     throw new TypeError('Invalid session parameters');
   }
@@ -51,12 +51,13 @@ async function createSessionInTransaction(connection, userId, tokenVersion, reme
      VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY))`,
     [id, userId, tokenVersion, hash, remember ? 1 : 0, remember ? 30 : 7]
   );
+  if (protection) await require('./authAbuseService').clearPair(connection, userId, protection.ip, protection.grantId);
   const expiresAt = await getExpiry(connection, id);
   return { id, token, expiresAt };
 }
 
-async function createSession(userId, tokenVersion, remember, enforcePasswordPolicy = false) {
-  return transaction(connection => createSessionInTransaction(connection, userId, tokenVersion, remember, enforcePasswordPolicy));
+async function createSession(userId, tokenVersion, remember, enforcePasswordPolicy = false, protection) {
+  return transaction(connection => createSessionInTransaction(connection, userId, tokenVersion, remember, enforcePasswordPolicy, protection));
 }
 
 async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = false) {
@@ -99,6 +100,8 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     if (enforcePasswordPolicy && (await getPasswordStatus(session.user_id, connection, true)).expired) {
       return { error: 'PASSWORD_CHANGE_REQUIRED' };
     }
+    const abuse = require('./authAbuseService');
+    await abuse.consume([abuse.rate('refresh_session', session.id, 30, abuse.MINUTE)], connection);
     const nextToken = createRefreshToken(session.id);
     const nextHash = parseRefreshToken(nextToken).hash;
     await connection.query(
@@ -154,6 +157,8 @@ async function recordActivity(token, id, userId, tokenVersion, enforcePasswordPo
   const result = await transaction(async connection => {
     const session = await lockValidSession(connection, parsed, id, userId, tokenVersion);
     if (!session) return null;
+    const abuse = require('./authAbuseService');
+    await abuse.consume([abuse.rate('activity_session', session.id, 6, abuse.MINUTE)], connection);
     if (enforcePasswordPolicy && (await getPasswordStatus(userId, connection, true)).expired) {
       throw new SessionError('PASSWORD_CHANGE_REQUIRED');
     }

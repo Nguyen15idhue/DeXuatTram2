@@ -10,7 +10,7 @@ services:
       - VITE_API_URL=/api
       - VITE_TURNSTILE_SITE_KEY=
     ports:
-      - "${WEB_PORT:-8081}:80"
+      - "${WEB_LISTEN:-${WEB_PORT:-8081}}:80"
     restart: unless-stopped
     depends_on:
       - backend
@@ -28,6 +28,9 @@ services:
       - TZ=Asia/Ho_Chi_Minh
       - AUTH_PASSWORD_RECOVERY_ENABLED=${AUTH_PASSWORD_RECOVERY_ENABLED:-false}
       - PASSWORD_RECOVERY_HMAC_SECRET=${PASSWORD_RECOVERY_HMAC_SECRET:-}
+      - AUTH_ABUSE_MODE=${AUTH_ABUSE_MODE:-}
+      - AUTH_ABUSE_HMAC_SECRET=${AUTH_ABUSE_HMAC_SECRET:-}
+      - AUTH_TRUST_PROXY=${AUTH_TRUST_PROXY:-}
       - SIGNATURE_FONT_DIR=/app/signature-fonts
       - SIGNATURE_FONT_REGULAR=${SIGNATURE_FONT_REGULAR:-}
       - SIGNATURE_FONT_BOLD=${SIGNATURE_FONT_BOLD:-}

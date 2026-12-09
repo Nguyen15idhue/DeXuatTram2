@@ -121,3 +121,47 @@ test('discard only removes the same invalid state under the recovery lock', asyn
   await c.discardInvalid('{newer');
   assert.equal(c.getState(), null);
 });
+
+test('admission failures restore recovery metadata, unknown failures remain uncertain', async () => {
+  const f = fixture();
+  const initial = await f.make().request(null, 'fake');
+  let response = new Response(JSON.stringify({ success: false, code: 'AUTH_PROTECTION_UNAVAILABLE', message: 'Tạm thời' }), { status: 503 });
+  const c = createRecoveryCoordinator({
+    storage: f.storage, locks: { request: (_name, fn) => fn() }, newRevision: () => 'revision',
+    fetch: async () => response,
+  });
+  await assert.rejects(c.action('verify', initial, { code: '123456' }), error => error.code === 'AUTH_PROTECTION_UNAVAILABLE');
+  assert.equal(c.getState().stage, 'CODE');
+  assert.equal(c.getState().recoveryId, initial.recoveryId);
+  response = new Response('proxy', { status: 503 });
+  await assert.rejects(c.action('verify', c.getState(), { code: '123456' }), /Chưa rõ/);
+  assert.equal(c.getState().stage, 'UNCERTAIN');
+  assert.equal(c.getState().expiresAt, initial.expiresAt);
+  assert.equal(c.getState().resendAt, initial.resendAt);
+});
+
+test('throttled state reconciliation preserves uncertainty and challenge metadata', async () => {
+  const f = fixture();
+  const original = await f.make().request(null, 'fake');
+  f.fail('verify');
+  await assert.rejects(f.make().action('verify', original, { code: '123456' }));
+  const pending = f.make().getState();
+  for (const status of [429, 503]) {
+    const c = createRecoveryCoordinator({
+      storage: f.storage, locks: { request: (_name, fn) => fn() }, newRevision: () => 'revision',
+      fetch: async () => new Response('proxy error', { status, headers: { 'Retry-After': '60' } }),
+    });
+    await assert.rejects(c.reconcile(), error => error.status === status);
+    assert.deepEqual(c.getState(), pending);
+  }
+});
+
+test('429 request reads Retry-After without keeping an uncertain recovery', async () => {
+  const f = fixture();
+  const c = createRecoveryCoordinator({
+    storage: f.storage, locks: { request: (_name, fn) => fn() }, newRevision: () => 'revision',
+    fetch: async () => new Response('proxy', { status: 429, headers: { 'Retry-After': '60' } }),
+  });
+  await assert.rejects(c.request(null, 'user'), error => error.status === 429 && Date.parse(error.retryAt) > Date.now());
+  assert.equal(c.getState(), null);
+});

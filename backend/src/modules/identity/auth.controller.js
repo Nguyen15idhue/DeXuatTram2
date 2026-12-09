@@ -1,12 +1,26 @@
 const authService = require('./auth.service');
 const { isLeadPortalUser } = require('../../utils/leadPortal');
+const abuse = require('./authAbuseService');
+const protection = require('./authAbuse.middleware');
 
 exports.register = async (req, res) => {
+  if (require('./sessionConfig').isSessionEnabled()) {
+    return res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Vui lòng tải lại trang để đăng ký bằng phiên mới' });
+  }
+  if (abuse.config() && (typeof req.body.email !== 'string' || req.body.email.length > 320 ||
+      typeof req.body.password !== 'string' || req.body.password.length > 1024)) {
+    return res.status(400).json({ success: false, message: 'Thông tin đăng ký không hợp lệ' });
+  }
+  try { return await protection.registration(req, () => register(req, res)); }
+  catch (error) {
+    if (abuse.respond(res, error)) return;
+    console.error('[Auth] REGISTER_FAILED', error.code || error.name);
+    return res.status(500).json({ success: false, message: 'Lỗi server' });
+  }
+};
+
+async function register(req, res) {
   try {
-    const { isSessionEnabled } = require('./sessionConfig');
-    if (isSessionEnabled()) {
-      return res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Vui lòng tải lại trang để đăng ký bằng phiên mới' });
-    }
     const { full_name, email, phone, password } = req.body;
 
     const existing = await authService.findByEmail(email);
@@ -39,7 +53,7 @@ exports.register = async (req, res) => {
     console.error('Register error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
   }
-};
+}
 
 exports.login = async (req, res) => {
   try {
@@ -47,10 +61,19 @@ exports.login = async (req, res) => {
       return res.status(403).json({ success: false, code: 'LEGACY_AUTH_DISABLED', message: 'Vui lòng tải lại trang và đăng nhập bằng OTP email.' });
     }
     const identifier = req.body.email || req.body.identifier || req.body.phone || '';
-    const { password, remember } = req.body;
+    const { remember } = req.body;
+    if (abuse.config() && (typeof identifier !== 'string' || identifier.length > 320 ||
+        typeof req.body.password !== 'string' || req.body.password.length > 1024 ||
+        (remember !== undefined && typeof remember !== 'boolean'))) {
+      return res.status(400).json({ success: false, message: 'Thông tin đăng nhập không hợp lệ' });
+    }
 
     const user = await authService.findByEmailOrPhone(identifier);
-    if (!user) {
+    if (!abuse.config() && user?.status === 'LOCKED') {
+      return res.status(403).json({ success: false, message: 'Tài khoản đã bị khóa' });
+    }
+    const checked = await protection.verifyPassword(req, user);
+    if (!checked.valid) {
       return res.status(400).json({
         success: false,
         message: 'Email/Số điện thoại hoặc mật khẩu không đúng'
@@ -61,14 +84,6 @@ exports.login = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: 'Tài khoản đã bị khóa'
-      });
-    }
-
-    const isPasswordValid = await authService.comparePassword(password, user.password);
-    if (!isPasswordValid) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email/Số điện thoại hoặc mật khẩu không đúng'
       });
     }
 
@@ -83,6 +98,7 @@ exports.login = async (req, res) => {
       }
     }
     const token = await authService.generateLegacyToken(user.id, user.email, user.role, user.token_version || 0, !!remember);
+    await abuse.clearPair(undefined, user.id, req.ip);
 
     res.json({
       success: true,
@@ -105,6 +121,7 @@ exports.login = async (req, res) => {
       }
     });
   } catch (error) {
+    if (abuse.respond(res, error)) return;
     if (error.code === 'LEGACY_AUTH_DISABLED') {
       return res.status(403).json({ success: false, code: error.code, message: error.message });
     }
@@ -143,6 +160,19 @@ exports.getMe = async (req, res) => {
 };
 
 exports.updateProfile = async (req, res) => {
+  const wantsPassword = req.body?.new_password !== undefined && req.body.new_password !== null && req.body.new_password !== '';
+  if (!wantsPassword || !abuse.config()) return updateProfile(req, res);
+  try {
+    await abuse.consume([abuse.rate('password_user', req.user.id, 20, 5 * abuse.MINUTE)]);
+    return await abuse.work(false, () => updateProfile(req, res));
+  } catch (error) {
+    if (abuse.respond(res, error)) return;
+    console.error('[Auth] PROFILE_PASSWORD_FAILED', error.code || error.name);
+    return res.status(500).json({ success: false, message: 'Lỗi server' });
+  }
+};
+
+async function updateProfile(req, res) {
   try {
     const { full_name, phone, current_password, new_password, avatar } = req.body;
 
@@ -166,7 +196,7 @@ exports.updateProfile = async (req, res) => {
       if (!isPasswordValid) {
         return res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
       }
-      if (typeof new_password !== 'string' || new_password.length < 6) {
+      if (typeof new_password !== 'string' || new_password.length < 6 || new_password.length > 1024) {
         return res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
       }
       if (await authService.comparePassword(new_password, user.password)) {
@@ -194,4 +224,4 @@ exports.updateProfile = async (req, res) => {
     console.error('Update profile error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
   }
-};
+}

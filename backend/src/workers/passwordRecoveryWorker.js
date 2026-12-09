@@ -1,8 +1,11 @@
 const recovery = require('../modules/identity/passwordRecoveryService');
 
+const { AuthAbuseError } = require('../modules/identity/authAbuseService');
+
 function start() {
   let running = false;
   let lastCleanup = 0;
+  let pausedUntil = 0;
   const run = async () => {
     if (running) return;
     running = true;
@@ -11,11 +14,16 @@ function start() {
         await recovery.maintain();
         lastCleanup = Date.now();
       }
+      if (Date.now() < pausedUntil) return;
       for (let i = 0; i < 5; i++) {
         if (!(await recovery.processOne())) break;
       }
     } catch (error) {
-      console.error('[PasswordRecoveryWorker] QUEUE_ERROR', error.code || error.name);
+      if (error instanceof AuthAbuseError) {
+        pausedUntil = Date.parse(error.data.retryAt);
+      } else {
+        console.error('[PasswordRecoveryWorker] QUEUE_ERROR', error.code || error.name);
+      }
     } finally { running = false; }
   };
   run();

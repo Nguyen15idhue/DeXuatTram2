@@ -1,6 +1,7 @@
 const express = require('express');
 const service = require('./passwordRecoveryService');
 const { getPasswordRecoveryConfig } = require('./passwordRecoveryConfig');
+const abuse = require('./authAbuseService');
 
 /**
  * @swagger
@@ -117,9 +118,12 @@ function createRecoveryRoutes({ origin }) {
       if (action === 'cancel') res.clearCookie(cookieName, cookieOptions);
       return res.status(['request', 'resend'].includes(action) ? 202 : 200).json({ success: true, data: result.data });
     } catch (error) {
+      if (abuse.respond(res, error)) return;
       if (error instanceof service.RecoveryError) {
-        if (error.status === 429) res.set('Retry-After', error.code === 'RECOVERY_COOLDOWN' ? '60' : ['request', 'resend'].includes(action) ? '3600' : '300');
-        return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+        if (error.status === 429 && error.data?.retryAt) {
+          res.set('Retry-After', String(Math.max(1, Math.ceil((Date.parse(error.data.retryAt) - Date.now()) / 1000))));
+        }
+        return res.status(error.status).json({ success: false, code: error.code, message: error.message, ...(error.data ? { data: error.data } : {}) });
       }
       console.error('[PasswordRecovery] DB_OR_SERVICE_ERROR', error.code || error.name);
       return res.status(503).json({ success: false, code: 'RECOVERY_UNAVAILABLE', message: 'Khôi phục mật khẩu chưa khả dụng.' });

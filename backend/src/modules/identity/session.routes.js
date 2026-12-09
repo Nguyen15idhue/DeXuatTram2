@@ -11,6 +11,8 @@ const { signAccessToken, ACCESS_LIFETIME_SECONDS } = require('./accessTokens');
 const { parseRefreshToken } = require('./refreshTokens');
 const { isEmailOtpEnabled } = require('./emailOtpConfig');
 const otp = require('./emailOtpService');
+const abuse = require('./authAbuseService');
+const protection = require('./authAbuse.middleware');
 
 const COOKIE_NAME = 'tmt_refresh';
 const CHALLENGE_COOKIE_NAME = 'tmt_password_change';
@@ -63,7 +65,9 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   const accessToken = ({ id, userId, tokenVersion }) =>
     signAccessToken({ userId, sessionId: id, tokenVersion }, secret);
   const fail = (res, error) => {
+    if (abuse.respond(res, error)) return;
     if (error instanceof otp.OtpError) {
+      if (error.data?.retryAt) res.set('Retry-After', String(Math.max(1, Math.ceil((Date.parse(error.data.retryAt) - Date.now()) / 1000))));
       if (error.challengeToken) {
         res.cookie(otpCookieName, error.challengeToken, { ...browserCookieOptions, maxAge: 30 * 60000 });
       }
@@ -134,8 +138,14 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *         description: Trả access token và cookie refresh HttpOnly
    *       403:
    *         description: Origin không hợp lệ, tài khoản bị khóa hoặc mật khẩu hết hạn
+   *       413:
+   *         description: Body auth vượt 16 KiB khi bật bảo vệ mới
+   *       429:
+   *         description: Giới hạn đăng nhập; đọc Retry-After và data.retryAt, không tự gửi lại
+   *       503:
+   *         description: AUTH_PROTECTION_UNAVAILABLE; giữ challenge hiện có và thử lại thủ công
    */
-  router.post('/login', sessionLoginLimiter, (req, res, next) => {
+  router.post('/login', protection.existing(sessionLoginLimiter), (req, res, next) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ success: false, message: 'Thông tin đăng nhập không hợp lệ' });
     }
@@ -149,14 +159,15 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     }
     try {
       const user = await authService.findByEmailOrPhone(identifier);
-      if (!user || !(await authService.comparePassword(password, user.password))) {
+      const checked = await protection.verifyPassword(req, user, readCookie(req, browserCookieName));
+      if (!checked.valid) {
         return res.status(400).json({ success: false, code: 'INVALID_CREDENTIALS', message: 'Email/Số điện thoại hoặc mật khẩu không đúng' });
       }
       if (user.status !== 'ACTIVE') return res.status(403).json({ success: false, code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị khóa' });
       if (isEmailOtpEnabled()) {
-        const trusted = await otp.authenticateTrusted(user, readCookie(req, browserCookieName), remember, enforcePasswordPolicy);
+        const trusted = await otp.authenticateTrusted(user, readCookie(req, browserCookieName), remember, enforcePasswordPolicy, req.ip);
         if (trusted) return finishSession(res, trusted);
-        return otpRequired(res, await otp.begin(user, remember));
+        return otpRequired(res, await otp.begin(user, remember, req.ip));
       }
       if (enforcePasswordPolicy && (await getPasswordStatus(user.id)).expired) {
         const challenge = await passwordChanges.createChallenge(user);
@@ -168,7 +179,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
           data: { challengeId: challenge.id },
         });
       }
-      const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy);
+      const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy, { ip: req.ip });
       const token = accessToken({ id: session.id, userId: user.id, tokenVersion: user.token_version || 0 });
       setCookie(res, session.token, session.expiresAt);
       return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
@@ -208,7 +219,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       400:
    *         description: Dữ liệu không hợp lệ hoặc email đã tồn tại
    */
-  router.post('/register', sessionLoginLimiter, (req, res, next) => {
+  router.post('/register', protection.existing(sessionLoginLimiter), (req, res, next) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
         (req.body.remember !== undefined && typeof req.body.remember !== 'boolean')) {
       return res.status(400).json({ success: false, message: 'Thông tin đăng ký không hợp lệ' });
@@ -219,9 +230,15 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     }
     return next();
   }, validateRegister, async (req, res) => {
+    try { return await protection.registration(req, () => register(req, res)); }
+    catch (error) { return fail(res, error); }
+  });
+
+  async function register(req, res) {
     const { full_name, email, phone, password, remember = false } = req.body;
     let connection;
     try {
+      const hashedPassword = await authService.hashPassword(password);
       connection = await pool.getConnection();
       await connection.beginTransaction();
       const [existing] = await connection.query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
@@ -229,11 +246,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         await connection.rollback();
         return res.status(400).json({ success: false, message: 'Email đã được sử dụng' });
       }
-      const user = await authService.createUser(full_name, email, phone, password, connection);
+      const user = await authService.createUserWithHash(full_name, email, phone, hashedPassword, connection);
       if (isEmailOtpEnabled()) {
         await connection.commit();
         const [created] = await pool.query('SELECT * FROM users WHERE id=?', [user.id]);
-        return otpRequired(res, await otp.begin(created[0], remember));
+        return otpRequired(res, await otp.begin(created[0], remember, req.ip));
       }
       const session = await sessions.createSessionInTransaction(connection, user.id, 0, remember, enforcePasswordPolicy);
       const token = accessToken({ id: session.id, userId: user.id, tokenVersion: 0 });
@@ -247,7 +264,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     } finally {
       if (connection) connection.release();
     }
-  });
+  }
 
   router.use('/otp', (req, res, next) => {
     if (!isEmailOtpEnabled()) return res.status(404).json({ success: false, message: 'OTP chưa được bật' });
@@ -287,11 +304,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       400:
    *         description: Mã sai hoặc hết hạn
    */
-  router.post('/otp/verify', sessionPasswordLimiter, async (req, res) => {
+  router.post('/otp/verify', protection.existing(sessionPasswordLimiter), async (req, res) => {
     try {
       const result = await otp.verify(req.body?.challengeId, readCookie(req, otpCookieName),
         req.body?.generation, req.body?.code, req.body?.trustBrowser,
-        readCookie(req, browserCookieName), enforcePasswordPolicy);
+        readCookie(req, browserCookieName), enforcePasswordPolicy, req.ip);
       res.clearCookie(otpCookieName, browserCookieOptions);
       if (result.passwordChallenge) {
         const challenge = result.passwordChallenge;
@@ -332,9 +349,9 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       503:
    *         description: SMTP chưa xác nhận gửi thư
    */
-  router.post('/otp/resend', sessionPasswordLimiter, async (req, res) => {
+  router.post('/otp/resend', protection.existing(sessionPasswordLimiter), async (req, res) => {
     try {
-      return otpRequired(res, await otp.resend(req.body?.challengeId, readCookie(req, otpCookieName), req.body?.generation));
+      return otpRequired(res, await otp.resend(req.body?.challengeId, readCookie(req, otpCookieName), req.body?.generation, req.ip));
     } catch (error) { return fail(res, error); }
   });
 
@@ -362,7 +379,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       200:
    *         description: Đã hủy
    */
-  router.post('/otp/cancel', sessionPasswordLimiter, async (req, res) => {
+  router.post('/otp/cancel', protection.existing(sessionPasswordLimiter), async (req, res) => {
     try {
       await otp.cancel(req.body?.challengeId, readCookie(req, otpCookieName), req.body?.generation);
       res.clearCookie(otpCookieName, browserCookieOptions);
@@ -397,7 +414,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       401:
    *         description: Chứng thực hết hạn hoặc không hợp lệ
    */
-  router.post('/change-expired-password', sessionPasswordLimiter, async (req, res) => {
+  router.post('/change-expired-password', protection.existing(sessionPasswordLimiter), async (req, res) => {
     try {
       await passwordChanges.changePassword(readCookie(req, CHALLENGE_COOKIE_NAME), req.body?.challengeId, req.body?.new_password);
       res.clearCookie(CHALLENGE_COOKIE_NAME, cookieOptions);
@@ -430,7 +447,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       401:
    *         description: Phiên không hợp lệ hoặc hết hạn
    */
-  router.post('/refresh', sessionRefreshLimiter, async (req, res) => {
+  router.post('/refresh', protection.existing(sessionRefreshLimiter), async (req, res) => {
     try {
       const cookie = readCookie(req);
       const parsed = parseRefreshToken(cookie);
@@ -459,7 +476,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       401:
    *         description: Phiên không hợp lệ hoặc hết hạn
    */
-  router.post('/activity', sessionActivityLimiter, requireAuth, requireSession, async (req, res) => {
+  router.post('/activity', protection.existing(sessionActivityLimiter), requireAuth, requireSession, async (req, res) => {
     try {
       const token = readCookie(req);
       const result = await sessions.recordActivity(token, req.user.sessionId, req.user.id, req.user.tokenVersion, enforcePasswordPolicy);
@@ -493,7 +510,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *       401:
    *         description: Phiên không hợp lệ hoặc hết hạn
    */
-  router.post('/logout', sessionLogoutLimiter, async (req, res) => {
+  router.post('/logout', protection.existing(sessionLogoutLimiter), async (req, res) => {
     try {
       await sessions.revokeSessionWithCookie(readCookie(req), req.body?.sessionId);
       res.clearCookie(COOKIE_NAME, cookieOptions);

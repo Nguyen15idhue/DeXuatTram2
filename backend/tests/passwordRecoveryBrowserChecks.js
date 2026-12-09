@@ -42,6 +42,7 @@ module.exports = async function passwordRecoveryBrowserChecks(db) {
     userId = insert.insertId;
     mail.sendMail = async message => { assert.equal(message.to, email); messages.push(message); return { messageId: 'fixture' }; };
     const app = express();
+    app.use('/api/auth', require('../src/modules/identity/authAbuse.middleware').ingress);
     app.use(express.json());
     app.use('/api/auth/session', require('../src/modules/identity/session.routes').createSessionRoutes({
       origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true, enforcePasswordPolicy: true,
@@ -81,6 +82,23 @@ module.exports = async function passwordRecoveryBrowserChecks(db) {
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
     const page = await context.newPage();
+    const abuse = require('../src/modules/identity/authAbuseService');
+    if (abuse.config()) {
+      for (let i = 0; i < 20; i++) {
+        try { await abuse.consume([abuse.rate('login_ip', '127.0.0.1', 20, abuse.MINUTE)]); }
+        catch (error) {
+          if (error instanceof abuse.AuthAbuseError && error.status === 429) break;
+          throw error;
+        }
+      }
+      await page.goto(`${origin}/login`);
+      await page.getByPlaceholder('email@example.com hoặc 0912345678').fill(email);
+      await page.locator('input[autocomplete=current-password]').fill(password);
+      await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+      const retryButton = page.getByRole('button', { name: /Thử lại sau/ });
+      await retryButton.waitFor();
+      assert.equal(await retryButton.isDisabled(), true);
+    }
     await page.goto(`${origin}/forgot-password`);
     await page.getByLabel('Email hoặc số điện thoại').fill(email);
     await page.getByRole('button', { name: 'Gửi mã khôi phục' }).click();

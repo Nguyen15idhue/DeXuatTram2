@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const pool = require('../../utils/db');
 const { createSessionId, createRefreshToken, parseRefreshToken, sameHash } = require('./refreshTokens');
 const { getPasswordStatus } = require('./passwordPolicy');
+const abuse = require('./authAbuseService');
 
 class PasswordChangeError extends Error {
   constructor(code) {
@@ -62,8 +63,7 @@ async function changePassword(token, expectedId, newPassword) {
   if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 1024) {
     throw new PasswordChangeError('PASSWORD_INVALID');
   }
-  const newHash = await bcrypt.hash(newPassword, 10);
-  await transaction(async connection => {
+  const validate = async connection => {
     const [lookup] = await connection.query('SELECT user_id FROM auth_password_change_challenges WHERE id = ?', [expectedId]);
     if (!lookup.length) throw new PasswordChangeError('CHALLENGE_INVALID');
     const [users] = await connection.query('SELECT id, status, token_version, password FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
@@ -79,12 +79,21 @@ async function changePassword(token, expectedId, newPassword) {
       throw new PasswordChangeError('CHALLENGE_INVALID');
     }
     if (!(await getPasswordStatus(user.id, connection, true)).expired) throw new PasswordChangeError('CHALLENGE_INVALID');
-    if (await bcrypt.compare(newPassword, user.password)) throw new PasswordChangeError('PASSWORD_UNCHANGED');
-    await connection.query(
-      'UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?',
-      [newHash, user.id]
-    );
-    await connection.query('UPDATE auth_password_change_challenges SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ?', [expectedId]);
+    return user;
+  };
+  const snapshot = await transaction(validate);
+  await abuse.work(false, async () => {
+    if (await bcrypt.compare(newPassword, snapshot.password)) throw new PasswordChangeError('PASSWORD_UNCHANGED');
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await transaction(async connection => {
+      const current = await validate(connection);
+      if (current.password !== snapshot.password) throw new PasswordChangeError('ACCOUNT_CHANGED');
+      await connection.query(
+        'UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?',
+        [newHash, current.id]
+      );
+      await connection.query('UPDATE auth_password_change_challenges SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ?', [expectedId]);
+    });
   });
 }
 

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import ErrorMessage from '../../../components/ErrorMessage';
 import { UserPlus } from 'lucide-react';
+import useAuthRetry from '../useAuthRetry';
 
 const RegisterPage = () => {
   const [formData, setFormData] = useState({
@@ -16,6 +17,8 @@ const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const { register, sessionState } = useAuth();
   const navigate = useNavigate();
+  const retry = useAuthRetry();
+  const registerWait = retry.seconds('register');
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -33,6 +36,7 @@ const RegisterPage = () => {
     setLoading(true);
     try {
       const result = await register(formData.full_name, formData.email, formData.phone, formData.password);
+      retry.record('register', result);
       if (result.success) navigate('/map');
       else if (result.code === 'OTP_REQUIRED' || result.code === 'OTP_SEND_FAILED' || result.code === 'PASSWORD_CHANGE_REQUIRED') {
         setFormData(previous => ({ ...previous, password: '', confirmPassword: '' }));
@@ -40,6 +44,7 @@ const RegisterPage = () => {
       }
       else setError(result.message);
     } catch (cause) {
+      retry.record('register', cause);
       setError(cause.message || 'Đăng ký thất bại.');
     } finally {
       setLoading(false);
@@ -139,11 +144,11 @@ const RegisterPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
+              disabled={loading || registerWait > 0 || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
                 (sessionState?.status === 'uncertain' && !!sessionState.sessionId)}
             >
               <UserPlus size={18} />
-              {loading ? 'Đang đăng ký...' : 'Đăng ký'}
+              {loading ? 'Đang đăng ký...' : registerWait ? `Thử lại sau ${registerWait} giây` : 'Đăng ký'}
             </button>
           </div>
         </form>

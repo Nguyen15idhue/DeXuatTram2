@@ -6,16 +6,26 @@ import {
   useCallback,
   useRef,
 } from "react";
-import { authService, resetAuthExpiredFlag } from "../../services/api";
+import { authService, resetAuthExpiredFlag, API_URL } from "../../services/api";
 import { createSessionCoordinator, STORAGE_KEY } from "./sessionCoordinator";
 import { registerSessionCoordinator } from "./sessionRequest";
 import { sessionMode } from "./sessionMode";
+import { readAuthResponse } from "./authRetry";
 
 const AuthContext = createContext(null);
 
 const REMEMBER_PREF_KEY = "remember_login";
 const REMEMBER_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const EXPIRY_CHECK_INTERVAL_MS = 30 * 1000;
+
+async function legacyAuthenticate(action, body) {
+  const response = await window.fetch(`${API_URL}/auth/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return (await readAuthResponse(response)).payload;
+}
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
@@ -92,7 +102,7 @@ const LegacyAuthProvider = ({ children }) => {
   };
 
   const login = async (identifier, password, remember = false) => {
-    const data = await authService.login(identifier, password, remember);
+    const data = await legacyAuthenticate("login", { email: identifier, password, remember });
 
     if (data.success) {
       localStorage.setItem("token", data.data.token);
@@ -108,11 +118,11 @@ const LegacyAuthProvider = ({ children }) => {
       setUser(data.data.user);
       return { success: true };
     }
-    return { success: false, message: data.message };
+    return data;
   };
 
   const register = async (full_name, email, phone, password) => {
-    const data = await authService.register(full_name, email, phone, password);
+    const data = await legacyAuthenticate("register", { full_name, email, phone, password });
 
     if (data.success) {
       localStorage.setItem("token", data.data.token);
@@ -121,7 +131,7 @@ const LegacyAuthProvider = ({ children }) => {
       setUser(data.data.user);
       return { success: true };
     }
-    return { success: false, message: data.message };
+    return data;
   };
 
   const updateUser = (userData) => {

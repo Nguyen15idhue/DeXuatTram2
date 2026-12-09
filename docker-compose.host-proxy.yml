@@ -1,0 +1,4 @@
+services:
+  frontend:
+    volumes:
+      - "${NGINX_EDGE_CONFIG:?Set an absolute path to the reviewed trusted-edge config}:/etc/nginx/tmt-forwarding.conf:ro"

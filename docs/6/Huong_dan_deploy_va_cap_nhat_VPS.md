@@ -329,6 +329,12 @@ Trên server, kiểm tra worktree rồi mới `git pull --ff-only`. Nếu Git b�
 
 Xem [thiết kế và hướng dẫn bật khôi phục mật khẩu](./Ke_hoach_quen_va_khoi_phuc_mat_khau.md), đặc biệt mục 14: mã 6 số gửi đến email đã lưu, yêu cầu bằng email/SĐT, không tự đăng nhập và thu hồi phiên/trust sau reset thành công. Cờ backend `AUTH_PASSWORD_RECOVERY_ENABLED` mặc định false, key `PASSWORD_RECOVERY_HMAC_SECRET` riêng 64 hex; phải đối chiếu migration recovery và backup trước khi bật. Không coi các bước này là điều kiện đã nghiệm thu của bản OTP hiện tại; chưa tự áp dụng lên DB đang dùng hoặc server.
 
+### 1.8 Kế hoạch tăng cường chống dò mật khẩu và bot
+
+Đã có code bộ đếm MySQL tập trung, hạn mức login/OTP/recovery tách biệt, admission trước bcrypt và UI thời gian chờ; **chưa kích hoạt trên DB local đang dùng hoặc production**. Xem [mục 15 của kế hoạch chống dò](./Ke_hoach_chong_do_mat_khau_va_bot.md#15-code-đã-thực-hiện-và-cách-kích-hoạt-có-kiểm-soát) để biết migration `273`, `AUTH_ABUSE_MODE=observe|enforce`, khóa riêng và `AUTH_TRUST_PROXY` dạng JSON IP/CIDR. Mode rỗng giữ trạng thái chưa kích hoạt. Không tự bật Redis, CAPTCHA hoặc đổi phiên/OTP.
+
+VPS có host Nginx trước frontend Docker cần xác minh real-IP/scheme và đóng đường đi tắt trước khi bật. `WEB_LISTEN` tùy chọn cho phép bind loopback; cấu hình tin host và burst ở `docker/nginx/*.example` chỉ là mẫu opt-in, không tự nạp. Nếu dùng `docker-compose.host-proxy.yml`, mọi lượt deploy/recreate về sau phải giữ override; `update.sh` mặc định chưa tích hợp override này. Chưa nghiệm thu tải/NAT/TLS/CDN/VPS thật; không xem kiểm thử cô lập là phê duyệt production.
+
 ## 2. Yêu cầu VPS
 
 - Ubuntu 22.04 / 24.04 LTS, tối thiểu **2 vCPU / 2 GB RAM** (1 GB thì bắt buộc thêm swap — Vite build dễ OOM), 40 GB SSD.

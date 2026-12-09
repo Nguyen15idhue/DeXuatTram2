@@ -1,3 +1,5 @@
+import { readAuthResponse, authResponseError, isPreAdmissionFailure } from './authRetry.js';
+
 const STORAGE_KEY = 'tmt.local-session.state';
 const LOCK_NAME = 'tmt.local-session.cookie';
 const ACTIVITY_INTERVAL_MS = 60 * 1000;
@@ -103,13 +105,11 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         },
         body: JSON.stringify(body),
       });
-      let payload;
       try {
-        payload = await response.json();
+        return await readAuthResponse(response, now());
       } catch {
         throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả phản hồi phiên không hợp lệ.');
       }
-      return { status: response.status, payload };
     } catch (error) {
       if (error instanceof SessionCoordinatorError) throw error;
       throw new SessionCoordinatorError('NETWORK_ERROR', 'Không nhận được phản hồi từ server; kết quả thao tác chưa chắc chắn.');
@@ -203,10 +203,15 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       const result = await post(path, body, undefined, MAIL_REQUEST_TIMEOUT_MS);
       const accepted = acceptAuthResult(result);
       if (accepted) return accepted;
+      if (isPreAdmissionFailure(result)) {
+        writeState(current || newState('signed_out'));
+        return result.payload;
+      }
       if (result.status >= 400 && result.status < 500) {
         writeState(newState('signed_out'));
         return result.payload;
       }
+      if (result.status === 503 && result.payload?.code === 'AUTH_RESPONSE_UNAVAILABLE') return result.payload;
       throw new SessionCoordinatorError('UNCERTAIN', 'Không xác định được kết quả đăng nhập. Vui lòng đăng nhập lại.');
     });
   }
@@ -258,6 +263,9 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw error;
     }
     assertCurrent(current);
+    if (result.status === 429 || result.status === 503) {
+      throw authResponseError(result, 'Không thể làm mới phiên. Vui lòng thử lại sau.');
+    }
     if (result.payload?.code === 'PASSWORD_CHANGE_REQUIRED') {
       writeState(newState('signed_out', { reason: 'PASSWORD_CHANGE_REQUIRED' }));
       throw new SessionCoordinatorError('PASSWORD_CHANGE_REQUIRED', 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.');
@@ -324,8 +332,8 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         notify();
         throw new SessionCoordinatorError('ACCESS_TOKEN_INVALID', 'Không xác nhận được hoạt động. Vui lòng tương tác lại để làm mới phiên.');
       }
-      if (result.status === 429) {
-        throw new SessionCoordinatorError('RATE_LIMITED', 'Ghi nhận hoạt động quá nhanh. Vui lòng thử lại sau.');
+      if (result.status === 429 || result.status === 503) {
+        throw authResponseError(result, 'Không thể ghi nhận hoạt động. Vui lòng thử lại sau.');
       }
       if (result.status === 401 || result.payload?.code === 'PASSWORD_CHANGE_REQUIRED') {
         writeState(newState('signed_out', {
@@ -389,7 +397,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       }
       if (result.status === 200 && result.payload?.success === true) writeState(newState('signed_out'));
       else if (result.status === 401 || result.status === 409) writeState(newState('signed_out'));
-      else if (result.status >= 500) writeState(newState('uncertain'));
+      else if (result.status >= 500 && !isPreAdmissionFailure(result)) writeState(newState('uncertain'));
       return result.payload;
     });
   }

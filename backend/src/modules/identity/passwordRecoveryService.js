@@ -5,19 +5,21 @@ const { createSessionId, createRefreshToken, parseRefreshToken, sameHash } = req
 const { getPasswordRecoveryConfig } = require('./passwordRecoveryConfig');
 const mail = require('../../integrations/mail/smtp');
 const { phoneVariants } = require('./phoneVariants');
+const abuse = require('./authAbuseService');
 
 class RecoveryError extends Error {
-  constructor(code, status, message) {
+  constructor(code, status, message, data) {
     super(message);
     this.code = code;
     this.status = status;
+    this.data = data;
   }
 }
 
 const invalid = () => new RecoveryError('RECOVERY_INVALID', 401, 'Yêu cầu không hợp lệ hoặc đã hết hạn.');
 const stale = () => new RecoveryError('RECOVERY_STALE', 409, 'Yêu cầu đã thay đổi ở tab khác.');
 const invalidCode = () => new RecoveryError('RECOVERY_CODE_INVALID', 400, 'Không thể xác minh mã. Vui lòng kiểm tra hoặc gửi lại.');
-const ipLimit = () => new RecoveryError('RECOVERY_RATE_LIMIT', 429, 'Quá nhiều yêu cầu. Vui lòng thử lại sau.');
+const ipLimit = retryAt => new RecoveryError('RECOVERY_RATE_LIMIT', 429, 'Quá nhiều yêu cầu. Vui lòng thử lại sau.', { retryAt });
 
 async function transaction(work) {
   const c = await pool.getConnection();
@@ -116,7 +118,24 @@ async function failuresExceeded(c, challenge) {
 
 async function enforceIp(ip, kind) {
   await transaction(async c => {
-    if (!(await checkIp(c, ip, kind))) return { error: ipLimit() };
+    if (!(await checkIp(c, ip, kind))) {
+      const minutes = kind === 'SEND' ? 60 : 5, max = kind === 'SEND' ? 20 : 30;
+      const [rows] = await c.query(`SELECT attempts,DATE_FORMAT(bucket_start,'%Y-%m-%dT%H:%i:%sZ') AS start_utc
+        FROM auth_recovery_buckets WHERE scope='IP' AND subject_hash=? AND kind=?
+        AND bucket_start<='9999-12-30' AND bucket_start>=DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? MINUTE),'%Y-%m-%d %H:%i:00')
+        ORDER BY bucket_start`, [hmac('IP', ip || ''), kind, minutes]);
+      let total = rows.reduce((sum, row) => sum + row.attempts, 0);
+      let retryAt;
+      for (const row of rows) {
+        total -= row.attempts;
+        if (total < max) {
+          retryAt = new Date(Date.parse(row.start_utc) + (minutes + 1) * 60000).toISOString();
+          break;
+        }
+      }
+      if (!retryAt) throw new Error('RECOVERY_BUCKET_STATE_INVALID');
+      return { error: ipLimit(retryAt) };
+    }
   });
 }
 
@@ -168,6 +187,7 @@ async function request(identifier, ip) {
   await enforceIp(ip, 'SEND');
   const id = createSessionId();
   const token = createRefreshToken(id);
+  await abuse.reserveMail(undefined, 'recovery', ip, id, 1);
   const result = await transaction(async c => {
     const userId = await lookup(c, identity);
     let user;
@@ -196,6 +216,7 @@ async function state(id, token) {
   if (!id) return { enabled: !!getPasswordRecoveryConfig() };
   return transaction(async c => {
     await lock(c, id, token, undefined);
+    await abuse.consume([abuse.rate('recovery_state_proof', id, 30, abuse.MINUTE)], c);
     return metadata(c, id);
   });
 }
@@ -205,7 +226,11 @@ async function resend(id, token, generation, ip) {
   return transaction(async c => {
     const { user, challenge } = await lock(c, id, token, generation);
     if (challenge.state !== 'CODE') throw invalid();
-    if (!challenge.can_resend) return { error: new RecoveryError('RECOVERY_COOLDOWN', 429, 'Vui lòng đợi trước khi gửi lại.') };
+    if (!challenge.can_resend) {
+      return { error: new RecoveryError('RECOVERY_COOLDOWN', 429, 'Vui lòng đợi trước khi gửi lại.',
+        { retryAt: (await metadata(c, id)).resendAt }) };
+    }
+    await abuse.reserveMail(c, 'recovery', ip, id, challenge.generation + 1);
     const allowed = await sendBudget(c, challenge.identifier_hash, user?.id);
     await c.query(`UPDATE auth_password_recoveries SET generation=generation+1,otp_hash=NULL,claim_id=NULL,lease_until=NULL,
       mail_state=?,requested_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3),
@@ -245,24 +270,28 @@ async function confirm(id, token, generation, password, ip) {
   if (typeof password !== 'string' || password.length < 6 || password.length > 1024) {
     throw new RecoveryError('PASSWORD_INVALID', 400, 'Mật khẩu mới phải có từ 6 đến 1024 ký tự.');
   }
-  await transaction(async c => {
+  const snapshot = await transaction(async c => {
     const { user, challenge } = await lock(c, id, token, generation);
     if (challenge.state === 'CONSUMED') throw new RecoveryError('RECOVERY_ALREADY_COMPLETED', 409, 'Mật khẩu đã được đổi.');
     if (challenge.state !== 'VERIFIED' || !user) throw invalid();
+    return user;
   });
-  const hash = await bcrypt.hash(password, 10);
-  return transaction(async c => {
-    const { user, challenge } = await lock(c, id, token, generation);
-    if (challenge.state === 'CONSUMED') throw new RecoveryError('RECOVERY_ALREADY_COMPLETED', 409, 'Mật khẩu đã được đổi.');
-    if (challenge.state !== 'VERIFIED' || !user) throw invalid();
-    if (await bcrypt.compare(password, user.password)) throw new RecoveryError('PASSWORD_UNCHANGED', 400, 'Mật khẩu mới phải khác mật khẩu hiện tại.');
-    await c.query('UPDATE users SET password=?,password_changed_at=UTC_TIMESTAMP(3),token_version=token_version+1,updated_at=NOW() WHERE id=?', [hash, user.id]);
-    await c.query("UPDATE auth_sessions SET revoked_at=UTC_TIMESTAMP(3),revoke_reason='PASSWORD_RECOVERY' WHERE user_id=? AND revoked_at IS NULL", [user.id]);
-    await c.query('UPDATE auth_browser_trust SET revoked_at=UTC_TIMESTAMP(3),version=version+1 WHERE user_id=? AND revoked_at IS NULL', [user.id]);
-    await c.query("UPDATE auth_password_recoveries SET state='CANCELLED',otp_hash=NULL,updated_at=UTC_TIMESTAMP(3) WHERE user_id=? AND id<>? AND state IN ('CODE','VERIFIED')", [user.id, id]);
-    await c.query("UPDATE auth_password_recoveries SET state='CONSUMED',completed_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=?", [id]);
-    await event(c, user.id, 'recovery_completed', 'SUCCESS');
-    return { data: await metadata(c, id) };
+  return abuse.work(false, async () => {
+    if (await bcrypt.compare(password, snapshot.password)) throw new RecoveryError('PASSWORD_UNCHANGED', 400, 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+    const hash = await bcrypt.hash(password, 10);
+    return transaction(async c => {
+      const { user, challenge } = await lock(c, id, token, generation);
+      if (challenge.state === 'CONSUMED') throw new RecoveryError('RECOVERY_ALREADY_COMPLETED', 409, 'Mật khẩu đã được đổi.');
+      if (challenge.state !== 'VERIFIED' || !user) throw invalid();
+      if (user.password !== snapshot.password) throw invalid();
+      await c.query('UPDATE users SET password=?,password_changed_at=UTC_TIMESTAMP(3),token_version=token_version+1,updated_at=NOW() WHERE id=?', [hash, user.id]);
+      await c.query("UPDATE auth_sessions SET revoked_at=UTC_TIMESTAMP(3),revoke_reason='PASSWORD_RECOVERY' WHERE user_id=? AND revoked_at IS NULL", [user.id]);
+      await c.query('UPDATE auth_browser_trust SET revoked_at=UTC_TIMESTAMP(3),version=version+1 WHERE user_id=? AND revoked_at IS NULL', [user.id]);
+      await c.query("UPDATE auth_password_recoveries SET state='CANCELLED',otp_hash=NULL,updated_at=UTC_TIMESTAMP(3) WHERE user_id=? AND id<>? AND state IN ('CODE','VERIFIED')", [user.id, id]);
+      await c.query("UPDATE auth_password_recoveries SET state='CONSUMED',completed_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=?", [id]);
+      await event(c, user.id, 'recovery_completed', 'SUCCESS');
+      return { data: await metadata(c, id) };
+    });
   });
 }
 
@@ -292,6 +321,7 @@ async function processOne() {
       await c.query("UPDATE auth_password_recoveries SET mail_state='SKIPPED',updated_at=UTC_TIMESTAMP(3) WHERE id=?", [id]);
       return null;
     }
+    await abuse.reserveMail(c, 'recovery', undefined, id, row.generation);
     await c.query(`UPDATE auth_password_recoveries SET otp_hash=?,claim_id=?,lease_until=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE),
       mail_state='PENDING_SEND',updated_at=UTC_TIMESTAMP(3) WHERE id=?`,
     [hmac('PASSWORD_RECOVERY', id, user.id, user.token_version, user.email_version, row.generation, code), claim, id]);

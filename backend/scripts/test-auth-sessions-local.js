@@ -95,7 +95,10 @@ async function main() {
     const recoveryMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '272-password-recovery.sql'), 'utf8');
     docker(mysqlArgs, recoveryMigration);
     docker(mysqlArgs, recoveryMigration);
-    console.log('[AuthSessionTest] Migrations 269–272 chạy lặp thành công bằng MySQL CLI.');
+    const abuseMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '273-auth-abuse-protection.sql'), 'utf8');
+    docker(mysqlArgs, abuseMigration);
+    docker(mysqlArgs, abuseMigration);
+    console.log('[AuthSessionTest] Migrations 269–273 chạy lặp thành công bằng MySQL CLI.');
   } finally {
     if (containerId && /^[a-f0-9]{64}$/.test(containerId)) docker(['stop', '--time', '5', containerId]);
   }

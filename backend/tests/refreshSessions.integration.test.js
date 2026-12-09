@@ -1053,6 +1053,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     if (process.env.RUN_AUTH_SESSION_BROWSER_TEST === '1') {
       await require('./emailOtpBrowserChecks')(setup);
     }
+    await require('./authAbuseChecks')(setup);
   } finally {
     await pool.end();
     await setup.end();

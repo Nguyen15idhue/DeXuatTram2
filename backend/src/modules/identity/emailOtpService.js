@@ -6,6 +6,7 @@ const sessions = require('./sessionService');
 const passwordChanges = require('./passwordChangeService');
 const { getPasswordStatus } = require('./passwordPolicy');
 const mail = require('../../integrations/mail/smtp');
+const abuse = require('./authAbuseService');
 
 class OtpError extends Error {
   constructor(code, message, status = 400, data) {
@@ -67,6 +68,25 @@ async function budget(connection, userId, kind, maximum) {
      ON DUPLICATE KEY UPDATE attempts=attempts+1`, [userId, kind, format]
   );
   return true;
+}
+
+async function rateError(connection, userId, message, sending = true) {
+  const [[clock]] = await connection.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%fZ') AS now_utc");
+  let until = Date.parse(clock.now_utc) + 1000;
+  const [buckets] = await connection.query(`SELECT kind,attempts,DATE_FORMAT(bucket_start,'%Y-%m-%dT%H:%i:%sZ') AS start_utc
+    FROM auth_otp_buckets WHERE user_id=? AND bucket_start>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 DAY)`, [userId]);
+  for (const row of buckets) {
+    const maximum = row.kind === 'SEND_DAY' ? 10 : row.kind === 'SEND_HOUR' ? 5 : 20;
+    if ((sending ? row.kind.startsWith('SEND_') : row.kind === 'FAIL_HOUR') && row.attempts >= maximum) {
+      until = Math.max(until, Date.parse(row.start_utc) + (row.kind === 'SEND_DAY' ? 86400000 : 3600000));
+    }
+  }
+  if (sending) {
+    const [[last]] = await connection.query(`SELECT DATE_FORMAT(MAX(last_sent_at),'%Y-%m-%dT%H:%i:%s.%fZ') AS last_utc
+      FROM auth_login_challenges WHERE user_id=?`, [userId]);
+    if (last.last_utc) until = Math.max(until, Date.parse(last.last_utc) + 60000);
+  }
+  return new OtpError('OTP_RATE_LIMIT', message, 429, { retryAt: new Date(until).toISOString() });
 }
 
 async function metadata(connection, challenge, email) {
@@ -136,7 +156,7 @@ async function sendReserved(reserved) {
   return { token: reserved.token, data: reserved.data };
 }
 
-async function begin(userSnapshot, remember) {
+async function begin(userSnapshot, remember, ip) {
   const id = createSessionId();
   const token = createRefreshToken(id);
   const parsed = parseRefreshToken(token);
@@ -153,10 +173,11 @@ async function begin(userSnapshot, remember) {
       'SELECT id FROM auth_login_challenges WHERE user_id=? AND last_sent_at>DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 60 SECOND) LIMIT 1',
       [user.id]
     );
-    if (recent.length) throw new OtpError('OTP_RATE_LIMIT', 'Vui lòng đợi 60 giây giữa các lần gửi.', 429);
+    if (recent.length) throw await rateError(connection, user.id, 'Vui lòng đợi giữa các lần gửi.');
     if (!(await budget(connection, user.id, 'SEND_HOUR', 5)) || !(await budget(connection, user.id, 'SEND_DAY', 10))) {
-      return { error: new OtpError('OTP_RATE_LIMIT', 'Đã hết lượt gửi OTP. Vui lòng thử lại sau.', 429) };
+      return { error: await rateError(connection, user.id, 'Đã hết lượt gửi OTP. Vui lòng thử lại sau.') };
     }
+    await abuse.reserveMail(connection, 'otp', ip, id, 1);
     await connection.query(
       `INSERT INTO auth_login_challenges
        (id,user_id,token_version,email_version,secret_hash,otp_hash,remember,state,created_at,last_sent_at,expires_at)
@@ -172,20 +193,21 @@ async function begin(userSnapshot, remember) {
   }
 }
 
-async function resend(id, token, generation) {
+async function resend(id, token, generation, ip) {
   const parsed = validateIdentity(id, token);
   const code = String(randomInt(1000000)).padStart(6, '0');
   const reserved = await transaction(async connection => {
     const { user, challenge } = await lockChallenge(connection, id, parsed, generation);
     if (challenge.attempts >= 5) throw new OtpError('OTP_LOCKED', 'Đã nhập sai quá số lần. Vui lòng đăng nhập lại.', 429);
-    if (!challenge.can_resend) throw new OtpError('OTP_RATE_LIMIT', 'Vui lòng đợi 60 giây giữa các lần gửi.', 429);
+    if (!challenge.can_resend) throw await rateError(connection, user.id, 'Vui lòng đợi giữa các lần gửi.');
     if (challenge.age_minutes >= 30) {
       throw new OtpError('OTP_EXPIRED', 'Yêu cầu đã hết hạn. Vui lòng đăng nhập lại.', 401);
     }
     if (!(await budget(connection, user.id, 'SEND_HOUR', 5)) || !(await budget(connection, user.id, 'SEND_DAY', 10))) {
-      return { error: new OtpError('OTP_RATE_LIMIT', 'Đã hết lượt gửi OTP. Vui lòng thử lại sau.', 429) };
+      return { error: await rateError(connection, user.id, 'Đã hết lượt gửi OTP. Vui lòng thử lại sau.') };
     }
     const next = generation + 1;
+    await abuse.reserveMail(connection, 'otp', ip, id, next);
     await connection.query(
       `UPDATE auth_login_challenges SET generation=?,otp_hash=?,state='PENDING_SEND',last_sent_at=UTC_TIMESTAMP(3),
        expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE) WHERE id=?`,
@@ -203,7 +225,27 @@ async function findBrowser(connection, token) {
   return rows.length && sameHash(rows[0].secret_hash, parsed.hash) ? rows[0] : null;
 }
 
-async function authenticateTrusted(userSnapshot, browserToken, remember, enforcePasswordPolicy) {
+async function trustedGrant(connection, user, browserToken) {
+  const browser = await findBrowser(connection, browserToken);
+  if (!browser) return null;
+  const [grants] = await connection.query(
+    `SELECT id,verified_at FROM auth_browser_trust WHERE user_id=? AND browser_key_id=? AND revoked_at IS NULL
+     AND expires_at>UTC_TIMESTAMP(3) AND token_version=? AND email_version=? FOR UPDATE`,
+    [user.id, browser.id, user.token_version, user.email_version]
+  );
+  return grants.length ? { browser, grant: grants[0] } : null;
+}
+
+async function trustedGrantId(userSnapshot, browserToken) {
+  if (!getEmailOtpConfig().trustEnabled) return null;
+  return transaction(async connection => {
+    const user = await userLocked(connection, userSnapshot.id);
+    if (user.token_version !== userSnapshot.token_version || user.email_version !== userSnapshot.email_version) return null;
+    return (await trustedGrant(connection, user, browserToken))?.grant.id || null;
+  });
+}
+
+async function authenticateTrusted(userSnapshot, browserToken, remember, enforcePasswordPolicy, ip) {
   if (!getEmailOtpConfig().trustEnabled) return null;
   return transaction(async connection => {
     const user = await userLocked(connection, userSnapshot.id);
@@ -211,26 +253,21 @@ async function authenticateTrusted(userSnapshot, browserToken, remember, enforce
       throw new OtpError('OTP_INVALID', 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại.', 401);
     }
     if (enforcePasswordPolicy && (await getPasswordStatus(user.id, connection, true)).expired) return null;
-    const browser = await findBrowser(connection, browserToken);
-    if (!browser) return null;
-    const [grants] = await connection.query(
-      `SELECT id FROM auth_browser_trust WHERE user_id=? AND browser_key_id=? AND revoked_at IS NULL
-       AND expires_at>UTC_TIMESTAMP(3) AND token_version=? AND email_version=? FOR UPDATE`,
-      [user.id, browser.id, user.token_version, user.email_version]
-    );
-    if (!grants.length) return null;
-    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, remember, enforcePasswordPolicy);
+    const trusted = await trustedGrant(connection, user, browserToken);
+    if (!trusted) return null;
+    const { browser, grant } = trusted;
+    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, remember, enforcePasswordPolicy, { ip, grantId: grant.id });
     await connection.query(
       `UPDATE auth_sessions SET browser_key_id=?,otp_verified_at=(SELECT verified_at FROM auth_browser_trust WHERE id=?),
        auth_method='PASSWORD_TRUSTED' WHERE id=?`,
-      [browser.id, grants[0].id, session.id]
+      [browser.id, grant.id, session.id]
     );
     await event(connection, user.id, 'trusted_login', 'SUCCESS');
     return { ...session, userId: user.id, tokenVersion: user.token_version };
   });
 }
 
-async function verify(id, token, generation, code, trustBrowser, browserToken, enforcePasswordPolicy) {
+async function verify(id, token, generation, code, trustBrowser, browserToken, enforcePasswordPolicy, ip) {
   const parsed = validateIdentity(id, token);
   if (typeof code !== 'string' || !/^\d{6}$/.test(code) || typeof trustBrowser !== 'boolean') {
     throw new OtpError('OTP_INVALID', 'Mã OTP phải gồm 6 chữ số.');
@@ -245,7 +282,7 @@ async function verify(id, token, generation, code, trustBrowser, browserToken, e
     if (challenge.state !== 'READY') throw new OtpError('OTP_SEND_FAILED', 'Email chưa được xác nhận gửi. Vui lòng gửi lại.', 503);
     if (!sameHash(digest(id, user, generation, code), challenge.otp_hash)) {
       if (!(await budget(connection, user.id, 'FAIL_HOUR', 20))) {
-        return { error: new OtpError('OTP_RATE_LIMIT', 'Đã quá số lần xác minh. Vui lòng thử lại sau.', 429) };
+        return { error: await rateError(connection, user.id, 'Đã quá số lần xác minh. Vui lòng thử lại sau.', false) };
       }
       await connection.query('UPDATE auth_login_challenges SET attempts=attempts+1 WHERE id=?', [id]);
       await event(connection, user.id, 'otp_verify', 'INVALID');
@@ -279,7 +316,7 @@ async function verify(id, token, generation, code, trustBrowser, browserToken, e
         [createSessionId(), user.id, browser.id, user.token_version, user.email_version]
       );
     }
-    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, !!challenge.remember, enforcePasswordPolicy);
+    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, !!challenge.remember, enforcePasswordPolicy, { ip });
     await connection.query(
       "UPDATE auth_sessions SET browser_key_id=?,otp_verified_at=UTC_TIMESTAMP(3),auth_method='PASSWORD_OTP' WHERE id=?",
       [browser?.id || null, session.id]
@@ -297,4 +334,4 @@ async function cancel(id, token, generation) {
   });
 }
 
-module.exports = { OtpError, begin, resend, verify, cancel, authenticateTrusted, findBrowser, event, transaction, userLocked };
+module.exports = { OtpError, begin, resend, verify, cancel, authenticateTrusted, trustedGrantId, findBrowser, event, transaction, userLocked };
