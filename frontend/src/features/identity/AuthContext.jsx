@@ -190,6 +190,7 @@ export const SessionAuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [sessionState, setSessionState] = useState(null);
   const [sessionMessage, setSessionMessage] = useState("");
+  const [sessionChecking, setSessionChecking] = useState(false);
   const [activityMessage, setActivityMessage] = useState("");
   const activeGeneration = useRef(null);
   const pendingLoad = useRef(null);
@@ -250,7 +251,13 @@ export const SessionAuthProvider = ({ children }) => {
   useEffect(() => {
     mounted.current = true;
     let active = true;
+    let pendingStateWait = null;
+    let settledUncertainGeneration = null;
     const unregisterCoordinator = registerSessionCoordinator(coordinator);
+    const cancelStateWait = () => {
+      pendingStateWait?.controller.abort();
+      pendingStateWait = null;
+    };
     const matchesGeneration = (generation) => {
       try {
         return coordinator.getState()?.generation === generation;
@@ -267,13 +274,45 @@ export const SessionAuthProvider = ({ children }) => {
         setAccount(null);
         setToken(null);
         setLoading(false);
-        if (state?.pendingLogout) setSessionMessage("Server chưa xác nhận đăng xuất. Hãy thử lại.");
-        else if (state?.status === "uncertain") setSessionMessage("Không xác định được trạng thái phiên. Hãy kiểm tra kết nối.");
-        else if (state?.reason === "PASSWORD_CHANGE_REQUIRED") setSessionMessage("Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.");
-        else if (state?.reason === "SESSION_INVALID") setSessionMessage("Phiên không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
-        else setSessionMessage("");
+        if (state?.status === "uncertain" && !state.pendingLogout) {
+          if (settledUncertainGeneration === state.generation) {
+            setSessionChecking(false);
+            setSessionMessage("Không xác định được trạng thái phiên. Vui lòng kiểm tra trước khi thử lại.");
+          } else if (pendingStateWait?.generation !== state.generation) {
+            cancelStateWait();
+            const pending = { generation: state.generation, controller: new AbortController() };
+            pendingStateWait = pending;
+            setSessionChecking(true);
+            setSessionMessage("");
+            coordinator.waitForStableState(pending.controller.signal).then(() => {
+              if (!active || pendingStateWait !== pending) return;
+              const current = coordinator.getState();
+              pendingStateWait = null;
+              if (current?.status === "uncertain" && current.generation === pending.generation) {
+                settledUncertainGeneration = current.generation;
+              }
+              sync(current);
+            }).catch((error) => {
+              if (!active || pendingStateWait !== pending) return;
+              pendingStateWait = null;
+              setSessionChecking(false);
+              setSessionMessage(error.message || "Không thể kiểm tra trạng thái phiên.");
+            });
+          }
+        } else {
+          cancelStateWait();
+          settledUncertainGeneration = null;
+          setSessionChecking(false);
+          if (state?.pendingLogout) setSessionMessage("Server chưa xác nhận đăng xuất. Hãy thử lại.");
+          else if (state?.reason === "PASSWORD_CHANGE_REQUIRED") setSessionMessage("Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.");
+          else if (state?.reason === "SESSION_INVALID") setSessionMessage("Phiên không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+          else setSessionMessage("");
+        }
         return;
       }
+      cancelStateWait();
+      settledUncertainGeneration = null;
+      setSessionChecking(false);
       if (activeGeneration.current === state.generation) {
         setToken((previous) => coordinator.getToken() || previous);
         return;
@@ -305,6 +344,9 @@ export const SessionAuthProvider = ({ children }) => {
         try {
           coordinator.storageChanged();
         } catch (error) {
+          cancelStateWait();
+          settledUncertainGeneration = null;
+          setSessionChecking(false);
           activeGeneration.current = null;
           setSessionState(null);
           setAccount(null);
@@ -343,6 +385,7 @@ export const SessionAuthProvider = ({ children }) => {
     }
     return () => {
       active = false;
+      cancelStateWait();
       mounted.current = false;
       activeGeneration.current = null;
       unsubscribe();
@@ -460,7 +503,7 @@ export const SessionAuthProvider = ({ children }) => {
     <AuthContext.Provider value={{
       user, token, loading, login, register, logout, retrySession, changeExpiredPassword,
       verifyOtp, resendOtp, cancelOtp, abandonOtp,
-      sessionState, sessionMessage, localSessionTest: true,
+      sessionState, sessionMessage, sessionChecking, localSessionTest: true,
       updateUser: (data) => setAccount((previous) => previous
         ? { ...previous, user: { ...previous.user, ...data } } : previous),
       isAdmin,
@@ -471,6 +514,11 @@ export const SessionAuthProvider = ({ children }) => {
       canAccessPanel: ["SUPER_ADMIN", "ADMIN", "SALES", "MKT", "CTV", "NPP"].includes(user?.role),
       isAuthenticated: !!user,
     }}>
+      {sessionChecking && (
+        <div role="status" className="alert">
+          Đang kiểm tra trạng thái phiên...
+        </div>
+      )}
       {sessionMessage && (
         <div role="status" className="alert alert-warning">
           <span>{sessionMessage}</span>

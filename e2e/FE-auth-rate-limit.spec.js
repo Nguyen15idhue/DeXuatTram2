@@ -6,6 +6,35 @@ const limited = { status: 429, headers: { 'Retry-After': '60' }, json: {
   success: false, code: 'AUTH_RATE_LIMITED', message: 'Vui lòng chờ',
 } };
 
+test('slow login shows processing rather than an uncertainty warning', async ({ page }) => {
+  let release;
+  let requested;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { requested = resolve; });
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/session/login')) {
+      requested();
+      await gate;
+      return route.fulfill({ status: 400, json: {
+        success: false, code: 'INVALID_CREDENTIALS', message: 'Thông tin đăng nhập không đúng',
+      } });
+    }
+    if (path.endsWith('/recovery/state')) return route.fulfill({ json: { success: true, data: { enabled: false } } });
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.goto('/login');
+  await page.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+  await page.locator('input[autocomplete=current-password]').fill('password');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await started;
+  await expect(page.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+  await expect(page.getByText('Không xác định được trạng thái phiên.', { exact: false })).toHaveCount(0);
+  release();
+  await expect(page.getByText('Thông tin đăng nhập không đúng')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
+});
+
 test('login wait survives reload and another tab without replay', async ({ page, context }) => {
   let calls = 0;
   await context.route('**/api/**', route => {

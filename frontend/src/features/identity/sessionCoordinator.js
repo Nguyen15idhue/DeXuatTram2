@@ -108,7 +108,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       try {
         return await readAuthResponse(response, now());
       } catch {
-        throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả phản hồi phiên không hợp lệ.');
+        throw new SessionCoordinatorError('INVALID_RESPONSE', 'Server trả phản hồi phiên không hợp lệ; kết quả thao tác chưa chắc chắn.');
       }
     } catch (error) {
       if (error instanceof SessionCoordinatorError) throw error;
@@ -211,8 +211,13 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         writeState(newState('signed_out'));
         return result.payload;
       }
-      if (result.status === 503 && result.payload?.code === 'AUTH_RESPONSE_UNAVAILABLE') return result.payload;
-      throw new SessionCoordinatorError('UNCERTAIN', 'Không xác định được kết quả đăng nhập. Vui lòng đăng nhập lại.');
+      if (result.status === 503 && result.payload?.code === 'AUTH_RESPONSE_UNAVAILABLE') {
+        return { ...result.payload, message: 'Dịch vụ tạm thời không khả dụng; kết quả xác thực chưa chắc chắn. Vui lòng kiểm tra trước khi thử lại.' };
+      }
+      const message = result.status >= 500
+        ? 'Server không thể xử lý yêu cầu xác thực; kết quả chưa chắc chắn. Vui lòng kiểm tra trước khi thử lại.'
+        : 'Server trả phản hồi xác thực không hợp lệ; kết quả chưa chắc chắn. Vui lòng kiểm tra trước khi thử lại.';
+      throw new SessionCoordinatorError('UNCERTAIN', message);
     });
   }
 
@@ -417,6 +422,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     logout,
     changeExpiredPassword,
     getState: readState,
+    waitForStableState: async signal => locks.request(LOCK_NAME, { signal }, () => readState()),
     getToken: () => credential?.token || null,
     sessionForToken(token) {
       const expected = tokenSessions.get(token);

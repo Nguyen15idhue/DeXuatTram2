@@ -15,7 +15,7 @@ const RegisterPage = () => {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { register, sessionState } = useAuth();
+  const { register, sessionState, sessionChecking } = useAuth();
   const navigate = useNavigate();
   const retry = useAuthRetry();
   const registerWait = retry.seconds('register');
@@ -144,7 +144,7 @@ const RegisterPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading || registerWait > 0 || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
+              disabled={loading || sessionChecking || registerWait > 0 || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
                 (sessionState?.status === 'uncertain' && !!sessionState.sessionId)}
             >
               <UserPlus size={18} />

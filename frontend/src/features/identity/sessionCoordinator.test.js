@@ -151,6 +151,58 @@ test('admission 503 restores authentication state, unknown 503 remains uncertain
   assert.equal(c.getState().status, 'uncertain');
 });
 
+test('waiting for stable state observes completion without replaying authentication', async () => {
+  const values = new Map();
+  let tail = Promise.resolve();
+  let release;
+  let requested;
+  const started = new Promise(resolve => { requested = resolve; });
+  const response = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  let generation = 0;
+  const c = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, fn) => {
+      const task = tail.then(fn);
+      tail = task.catch(() => {});
+      return task;
+    } },
+    newGeneration: () => `state-${++generation}`,
+    fetch: async () => { calls++; requested(); return response; },
+  });
+  const login = c.login('user', 'password', false);
+  await started;
+  assert.equal(c.getState().status, 'uncertain');
+  let settled = false;
+  const stable = c.waitForStableState(new AbortController().signal).then(state => {
+    settled = true;
+    return state;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  release(new Response(JSON.stringify({ success: false, code: 'INVALID_CREDENTIALS' }), { status: 400 }));
+  assert.equal((await login).code, 'INVALID_CREDENTIALS');
+  assert.equal((await stable).status, 'signed_out');
+  assert.equal(calls, 1);
+});
+
+test('server errors keep the uncertain state and report the failure without replay', async () => {
+  const values = new Map();
+  let calls = 0;
+  const c = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, fn) => fn() }, newGeneration: () => 'state',
+    fetch: async () => {
+      calls++;
+      return new Response(JSON.stringify({ success: false, code: 'SESSION_SERVER_ERROR', message: 'internal detail' }), { status: 500 });
+    },
+  });
+  await assert.rejects(c.login('user', 'password', false), error =>
+    error.code === 'UNCERTAIN' && /Server/.test(error.message) && !error.message.includes('internal detail'));
+  assert.equal(c.getState().status, 'uncertain');
+  assert.equal(calls, 1);
+});
+
 test('mail requests have a bounded longer timeout without retrying other mutations', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const cases = [

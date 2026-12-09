@@ -12,6 +12,168 @@ async function mount(page) {
   await expect(page.getByTestId('session-user')).toHaveText('signed out');
 }
 
+test('waiting for login does not show an uncertainty warning in either tab', async ({ context }) => {
+  let release;
+  let requested;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { requested = resolve; });
+  let loginCalls = 0;
+  await context.route('**/api/**', async route => {
+    if (new URL(route.request().url()).pathname === '/api/auth/session/login') {
+      loginCalls++;
+      requested();
+      await gate;
+      return route.fulfill({ status: 400, json: { success: false, code: 'INVALID_CREDENTIALS', message: 'Thông tin đăng nhập không đúng' } });
+    }
+    return route.fulfill({ status: 404, json: { success: false } });
+  });
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await mount(first);
+  await mount(second);
+  const firstApp = first.locator('#session-test');
+  const secondApp = second.locator('#session-test');
+  await firstApp.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+  await firstApp.locator('input[autocomplete="current-password"]').fill('password');
+  await firstApp.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await started;
+  await expect(firstApp.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+  await expect(secondApp.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+  await expect(secondApp.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
+  for (const app of [firstApp, secondApp]) {
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toHaveCount(0);
+  }
+  await mount(second);
+  await expect(secondApp.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+  await expect(secondApp.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
+  release();
+  await expect(firstApp.getByText('Thông tin đăng nhập không đúng')).toBeVisible();
+  await expect(secondApp.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
+  await expect(firstApp.getByText('Đang kiểm tra trạng thái phiên...')).toHaveCount(0);
+  expect(loginCalls).toBe(1);
+});
+
+for (const outcome of ['success', 'otp']) {
+  test(`slow login proceeds to ${outcome} without a false uncertainty warning`, async ({ page }) => {
+    let release;
+    let requested;
+    const gate = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { requested = resolve; });
+    let loginCalls = 0;
+    await page.route('**/api/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/auth/session/login') {
+        loginCalls++;
+        requested();
+        await gate;
+        if (outcome === 'otp') return route.fulfill({ status: 403, json: {
+          success: false, code: 'OTP_REQUIRED', data: {
+            challengeId: 'b'.repeat(32), generation: 1, maskedEmail: 'x***@example.test',
+            expiresAt: new Date(Date.now() + 300000).toISOString(),
+            resendAt: new Date(Date.now() + 60000).toISOString(),
+          },
+        } });
+        return route.fulfill({ json: { success: true, data: {
+          sessionId: 'a'.repeat(32), accessToken: 'test-token', expiresIn: 900,
+        } } });
+      }
+      if (path === '/api/auth/me') return route.fulfill({ json: {
+        success: true, data: { user: { id: 1, full_name: 'Test User', role: 'CTV' } },
+      } });
+      return route.fulfill({ status: 404, json: { success: false } });
+    });
+    await mount(page);
+    const app = page.locator('#session-test');
+    await app.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+    await app.locator('input[autocomplete="current-password"]').fill('password');
+    await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await started;
+    await expect(app.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toHaveCount(0);
+    release();
+    if (outcome === 'otp') await expect(app.getByRole('heading', { name: 'Xác thực email' })).toBeVisible();
+    else await expect(page.getByTestId('session-user')).toHaveText('Test User');
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toHaveCount(0);
+    expect(loginCalls).toBe(1);
+  });
+}
+
+for (const outcome of ['server', 'network', 'invalid']) {
+  test(`uncertain ${outcome} failure is shown after login finishes and survives reload`, async ({ page }) => {
+    let release;
+    let requested;
+    const gate = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { requested = resolve; });
+    let loginCalls = 0;
+    await page.route('**/api/**', async route => {
+      if (new URL(route.request().url()).pathname === '/api/auth/session/login') {
+        loginCalls++;
+        requested();
+        await gate;
+        if (outcome === 'network') return route.abort('failed');
+        if (outcome === 'invalid') return route.fulfill({ status: 200, body: '<html>invalid</html>' });
+        return route.fulfill({ status: 500, json: { success: false, code: 'SESSION_SERVER_ERROR', message: 'internal detail' } });
+      }
+      return route.fulfill({ status: 404, json: { success: false } });
+    });
+    await mount(page);
+    let app = page.locator('#session-test');
+    await app.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+    await app.locator('input[autocomplete="current-password"]').fill('password');
+    await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await started;
+    await expect(app.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toHaveCount(0);
+    release();
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toBeVisible();
+    const errorText = outcome === 'server' ? 'Server không thể xử lý yêu cầu xác thực'
+      : outcome === 'network' ? 'Không nhận được phản hồi từ server'
+        : 'Server trả phản hồi phiên không hợp lệ';
+    await expect(app.getByText(errorText, { exact: false })).toBeVisible();
+    await expect(app.getByText('internal detail')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmt.local-session.state')).status)).toBe('uncertain');
+    await page.reload();
+    await page.evaluate(async () => (await import('/test/sessionAuthHarness.jsx')).mountSessionAuthHarness());
+    app = page.locator('#session-test');
+    await expect(app.getByText('Không xác định được trạng thái phiên.', { exact: false })).toBeVisible();
+    expect(loginCalls).toBe(1);
+  });
+}
+
+test('closing the initiating tab leaves the other tab with an uncertain result', async ({ context }) => {
+  let release;
+  let requested;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { requested = resolve; });
+  let loginCalls = 0;
+  await context.route('**/api/**', async route => {
+    if (new URL(route.request().url()).pathname === '/api/auth/session/login') {
+      loginCalls++;
+      requested();
+      await gate;
+      await route.abort().catch(() => {});
+      return;
+    }
+    return route.fulfill({ status: 404, json: { success: false } });
+  });
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await mount(first);
+  await mount(second);
+  const firstApp = first.locator('#session-test');
+  const secondApp = second.locator('#session-test');
+  await firstApp.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+  await firstApp.locator('input[autocomplete="current-password"]').fill('password');
+  await firstApp.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await started;
+  await expect(secondApp.getByText('Đang kiểm tra trạng thái phiên...')).toBeVisible();
+  await first.close();
+  release();
+  await expect(secondApp.getByText('Không xác định được trạng thái phiên.', { exact: false })).toBeVisible();
+  await expect(secondApp.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
+  expect(loginCalls).toBe(1);
+});
+
 test('login restores a session and handles unconfirmed logout', async ({ page }) => {
   const sessionId = 'a'.repeat(32);
   let logoutOnline = false;
