@@ -921,6 +921,7 @@ exports.requestRevision = async ({ user, id, description, ip } = {}) => {
     currentStatus: RE_CREATING_STATUS,
     targetUserId: proposal.user_id || null,
     targetTitle: 'Người đề xuất',
+    targetOwner: true,
     note: `Lần yêu cầu tạo lại BCĐX: ${round}`,
     roundNo: round
   });

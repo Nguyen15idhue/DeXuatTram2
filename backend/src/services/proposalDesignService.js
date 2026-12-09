@@ -529,6 +529,7 @@ exports.requestSupplement = async ({ user, id, description, ip } = {}) => {
     currentStatus: WAITING_STATUS,
     targetUserId: proposal.user_id || null,
     targetTitle: 'Người đề xuất',
+    targetOwner: true,
     note: `Lần yêu cầu bổ sung: ${round}`,
     roundNo: round
   });

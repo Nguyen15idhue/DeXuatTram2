@@ -96,12 +96,17 @@ exports.createRequest = async ({
   targetDepartment = null,
   targetTitle = null,
   targetUserId = null,
+  targetOwner = false,
   note = null,
   roundNo = null,
   connection = pool
 } = {}) => {
   if (!proposalId) return null;
   const requestType = normalizeType(type);
+  if (targetOwner && (targetDepartment
+    || !['UPDATE_INFO', 'SUPPLEMENT', 'LAYOUT_SUPPLEMENT', 'REVISE_BCDX'].includes(requestType))) {
+    throw err('Loại yêu cầu không phù hợp để giao cho người đề xuất', 400);
+  }
   let round = Number(roundNo);
   if (!Number.isInteger(round) || round < 1) {
     const [countRows] = await connection.query(
@@ -110,25 +115,33 @@ exports.createRequest = async ({
     );
     round = Number(countRows[0]?.n || 0) + 1;
   }
-  const [result] = await connection.query(
-    `INSERT INTO proposal_requests
+  const params = [
+    proposalId,
+    requestType,
+    description ? String(description) : null,
+    requestedBy ? Number(requestedBy) : null,
+    previousStatus || null,
+    currentStatus || null,
+    targetDepartment || null,
+    targetTitle || null
+  ];
+  const insert = `INSERT INTO proposal_requests
       (proposal_id, request_type, description, requested_by, previous_status, current_status,
-       target_department, target_title, target_user_id, round_no, note, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
-    [
-      proposalId,
-      requestType,
-      description ? String(description) : null,
-      requestedBy ? Number(requestedBy) : null,
-      previousStatus || null,
-      currentStatus || null,
-      targetDepartment || null,
-      targetTitle || null,
-      targetUserId ? Number(targetUserId) : null,
-      round,
-      note ? String(note) : null
-    ]
-  );
+       target_department, target_title, target_user_id, round_no, note, status)`;
+  let result;
+  if (targetOwner) {
+    [result] = await connection.query(
+      `${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, p.user_id, ?, ?, 'OPEN'
+       FROM station_proposals p WHERE p.id = ?`,
+      [...params, round, note ? String(note) : null, proposalId]
+    );
+    if (!result.affectedRows) throw err('Không tìm thấy đề xuất để giao yêu cầu', 404);
+  } else {
+    [result] = await connection.query(
+      `${insert} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
+      [...params, targetUserId ? Number(targetUserId) : null, round, note ? String(note) : null]
+    );
+  }
   return { id: result.insertId, roundNo: round };
 };
 
@@ -542,10 +555,13 @@ exports.completeRequest = async (id, { user = null, resolutionNote = null, expec
       if (!proposals.length) throw err('Không tìm thấy đề xuất', 404);
       if (['PAUSED', 'CANCELLED'].includes(proposals[0].status)) throw err('Đề xuất không thể hoàn thành yêu cầu ở trạng thái hiện tại', 409);
       const [rows] = await connection.query(
-        'SELECT status, grading_supplement_version FROM proposal_requests WHERE id = ? AND proposal_id = ? FOR UPDATE',
+        'SELECT status, grading_supplement_version, target_user_id FROM proposal_requests WHERE id = ? AND proposal_id = ? FOR UPDATE',
         [id, request.proposal_id]
       );
       if (!rows.length || rows[0].status !== 'OPEN') throw err('Yêu cầu đã được xử lý trước đó', 409);
+      if (String(rows[0].target_user_id ?? '') !== String(request.target_user_id ?? '')) {
+        throw err('Người nhận yêu cầu đã thay đổi; vui lòng tải lại', 409);
+      }
       if (Number(rows[0].grading_supplement_version) !== version) {
         throw err('Nội dung yêu cầu đã thay đổi; hãy tải lại trước khi hoàn thành', 409);
       }
@@ -577,12 +593,13 @@ exports.completeRequest = async (id, { user = null, resolutionNote = null, expec
     return { id: Number(id), status: 'DONE', resolution_note: cleanNote, resolved_by: Number(user.id) };
   }
 
-  await pool.query(
+  const [result] = await pool.query(
     `UPDATE proposal_requests
      SET status = 'DONE', resolved_by = ?, resolved_at = NOW(), resolution_note = ?
-     WHERE id = ?`,
-    [user.id, cleanNote, id]
+     WHERE id = ? AND status = 'OPEN' AND target_user_id <=> ?`,
+    [user.id, cleanNote, id, request.target_user_id ?? null]
   );
+  if (!result.affectedRows) throw err('Yêu cầu hoặc người nhận đã thay đổi; vui lòng tải lại', 409);
   try {
     await require('./proposalLifecycle').logActivity({
       proposalId: request.proposal_id,

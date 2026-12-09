@@ -387,6 +387,25 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     });
   }
 
+  async function abandonPendingLogout(expected) {
+    return withLock(async () => {
+      const current = readState();
+      if (!expected || !current || current.generation !== expected.generation ||
+          current.status !== expected.status || current.sessionId !== expected.sessionId ||
+          current.pendingLogout !== expected.pendingLogout) {
+        throw new SessionCoordinatorError('SESSION_CHANGED', 'Phiên đã thay đổi ở tab khác.');
+      }
+      if (!(current.status === 'signed_out' && current.pendingLogout) &&
+          !(current.status === 'uncertain' && current.sessionId)) {
+        throw new SessionCoordinatorError('SESSION_CHANGED', 'Không có trạng thái đăng xuất cần bỏ.');
+      }
+      credential = null;
+      tokenSessions.clear();
+      writeState(newState('signed_out', { reason: 'LOGOUT_ABANDONED' }));
+      return { success: true };
+    });
+  }
+
   async function changeExpiredPassword(challengeId, password) {
     return withLock(async () => {
       const state = readState();
@@ -420,6 +439,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     refresh,
     activity,
     logout,
+    abandonPendingLogout,
     changeExpiredPassword,
     getState: readState,
     waitForStableState: async signal => locks.request(LOCK_NAME, { signal }, () => readState()),

@@ -12,6 +12,53 @@ async function mount(page) {
   await expect(page.getByTestId('session-user')).toHaveText('signed out');
 }
 
+test('failed logout can be explicitly abandoned without claiming remote revocation', async ({ page }) => {
+  let logouts = 0;
+  let logins = 0;
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('logout-fixture')) {
+      localStorage.setItem('logout-fixture', '1');
+      localStorage.setItem('unrelated-fixture', 'preserve');
+      localStorage.setItem('tmt.local-session.state', JSON.stringify({
+        status: 'signed_out', generation: 'pending-fixture', pendingLogout: 'a'.repeat(32)
+      }));
+    }
+  });
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/session/logout') {
+      logouts++;
+      return route.fulfill({ status: 401, json: {
+        success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn'
+      } });
+    }
+    if (path === '/api/auth/session/login') {
+      logins++;
+      return route.fulfill({ status: 400, json: {
+        success: false, code: 'INVALID_CREDENTIALS', message: 'Thông tin đăng nhập không đúng'
+      } });
+    }
+    return route.fulfill({ status: 404, json: { success: false } });
+  });
+  await mount(page);
+  const app = page.locator('#session-test');
+  await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
+  await app.getByRole('button', { name: 'Thử xác nhận đăng xuất' }).click();
+  await expect.poll(() => logouts).toBe(1);
+  await expect(app.getByRole('button', { name: 'Bỏ trạng thái cũ và đăng nhập lại' })).toBeDisabled();
+  await app.getByLabel('Tôi hiểu phiên cũ có thể chưa được thu hồi.').check();
+  await app.getByRole('button', { name: 'Bỏ trạng thái cũ và đăng nhập lại' }).click();
+  await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
+  await expect(app.getByText('Đã bỏ trạng thái trên trình duyệt này;', { exact: false })).toBeVisible();
+  await app.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+  await app.locator('input[autocomplete="current-password"]').fill('password');
+  await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(app.getByText('Thông tin đăng nhập không đúng')).toBeVisible();
+  expect(logins).toBe(1);
+  expect(logouts).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('unrelated-fixture'))).toBe('preserve');
+});
+
 test('waiting for login does not show an uncertainty warning in either tab', async ({ context }) => {
   let release;
   let requested;

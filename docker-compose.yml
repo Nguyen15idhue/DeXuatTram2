@@ -45,6 +45,7 @@ services:
       - DB_USER=root
       - DB_PASSWORD=password
       - DB_NAME=station_management
+      - PROPOSAL_DETAIL_EDIT_ENABLED=${PROPOSAL_DETAIL_EDIT_ENABLED:-false}
       - SIGNATURE_FONT_DIR=/app/signature-fonts
       - SIGNATURE_FONT_REGULAR=${SIGNATURE_FONT_REGULAR:-}
       - SIGNATURE_FONT_BOLD=${SIGNATURE_FONT_BOLD:-}

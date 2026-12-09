@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const pool = require('../utils/db');
+const commitmentAmounts = require('./proposalCommitmentAmounts');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const parse = (value, fallback = null) => {
@@ -15,13 +16,6 @@ const array = value => {
 const positiveInt = value => (typeof value === 'string' || typeof value === 'number') && String(value).trim() !== ''
   && Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 2147483647;
 const tokenOf = snapshot => crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-const centsOf = value => {
-  const text = String(value ?? '').trim();
-  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
-  const [whole, fraction = ''] = text.split('.');
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
-};
-const money = cents => `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
 const assertFullControl = user => require('./chargingStationAccessService').assertFullControl(user);
 
 const proposedRows = data => {
@@ -65,8 +59,8 @@ const load = async (db, id, lock = false) => {
   const prices = new Map();
   for (const row of priceRows) {
     const data = parse(row.data, {});
-    if (data.ten && centsOf(data.gia) !== null) {
-      prices.set(String(data.ten), { price: data.gia, preferential: centsOf(data.gia_uu_dai) !== null ? data.gia_uu_dai : data.gia });
+    if (data.ten && commitmentAmounts.centsOf(data.gia) !== null) {
+      prices.set(String(data.ten), { price: data.gia, preferential: commitmentAmounts.centsOf(data.gia_uu_dai) !== null ? data.gia_uu_dai : data.gia });
     }
   }
   const raw = parse(station.chot_so_luong_tru, []);
@@ -132,8 +126,7 @@ exports.update = async (id, body, user, ctx = {}) => {
     const prior = new Map(state.rows.filter(r => r.source_key).map(r => [r.source_key, r]));
     const originals = new Map(state.snapshot.map(r => [r.source_key, r]));
     const seen = new Set();
-    let totalCents = 0n;
-    const next = body.rows.map((row, index) => {
+    const prepared = body.rows.map((row, index) => {
       if (!row || typeof row !== 'object' || Array.isArray(row)) throw fail(`Dòng ${index + 1} không hợp lệ`);
       const key = row.source_key || null;
       if (key !== null && typeof key !== 'string') throw fail(`Dòng ${index + 1} không hợp lệ`);
@@ -153,17 +146,13 @@ exports.update = async (id, body, user, ctx = {}) => {
       const old = same ? originals.get(key) : null;
       const basePrice = priceInfo ? (model === 'NQ' ? priceInfo.preferential : priceInfo.price) : undefined;
       const price = old?.gia_chot != null && old.gia_chot !== '' ? old.gia_chot : basePrice;
-      const priceCents = centsOf(price);
-      if (priceCents === null) throw fail(`Dòng ${index + 1}: giá chốt không hợp lệ cho ${pole.name}`);
-      const amountCents = BigInt(quantity) * priceCents;
-      totalCents += amountCents;
-      if (totalCents > 999999999999999999n) throw fail('Tổng giá trị trụ chốt không hợp lệ');
+      if (commitmentAmounts.centsOf(price) === null) throw fail(`Dòng ${index + 1}: giá chốt không hợp lệ cho ${pole.name}`);
       const newKey = key || `manual:${crypto.randomUUID()}`;
       return { ...(old || {}), source_key: newKey, pole_id: Number(pole.id), mo_hinh: model,
         so_luong: quantity, loai_tru: pole.name, gia_chot: price,
-        gia_niem_yet: old?.gia_niem_yet ?? price, gia_uu_dai: old?.gia_uu_dai ?? priceInfo?.preferential ?? price,
-        thanh_tien: money(amountCents) };
+        gia_niem_yet: old?.gia_niem_yet ?? price, gia_uu_dai: old?.gia_uu_dai ?? priceInfo?.preferential ?? price };
     });
+    const { rows: next, total } = commitmentAmounts.calculate(prepared);
     for (const previous of prior.values()) if (!seen.has(previous.source_key) && previous.has_evidence) {
       throw fail('Không thể xóa dòng đã có chứng từ', 409);
     }
@@ -175,7 +164,6 @@ exports.update = async (id, body, user, ctx = {}) => {
       if (c) await db.query('UPDATE charging_station_commitments SET model=?, pole_id=?, quantity=? WHERE id=?', [row.mo_hinh, row.pole_id, row.so_luong, c.id]);
       else await db.query('INSERT INTO charging_station_commitments (charging_station_id,model,supplier_id,pole_id,quantity,source_key) VALUES (?,?,NULL,?,?,?)', [id, row.mo_hinh, row.pole_id, row.so_luong, row.source_key]);
     }
-    const total = money(totalCents);
     await db.query('UPDATE station_proposals SET chot_so_luong_tru=?, tong_gia_tri_chot=?, updated_at=NOW() WHERE id=?', [JSON.stringify(next), total, state.station.proposal_id]);
     const reviewCleared = Boolean(Number(state.station.fulfillment_review_required));
     if (reviewCleared) {

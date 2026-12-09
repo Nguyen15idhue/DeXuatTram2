@@ -190,6 +190,62 @@ router.get('/:id', requireAuth, requireProposalInfoManager, adminProposalControl
 
 /**
  * @swagger
+ * /api/admin/proposals/{id}/detail-edit:
+ *   get:
+ *     tags: [Admin - Proposals]
+ *     summary: Đọc dữ liệu sửa chi tiết (chỉ SUPER_ADMIN)
+ *     description: Trả danh sách các trường hiện hỗ trợ sửa. Mặc định tắt.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     responses:
+ *       200: { description: Đề xuất, cấu hình và các trường được hỗ trợ }
+ *       400: { description: Mã đề xuất không hợp lệ }
+ *       403: { description: Không có quyền }
+ *       404: { description: Không tìm thấy đề xuất }
+ *       503: { description: Chức năng chưa được bật }
+ */
+router.get('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../controllers/proposalDetailEditReadController').read);
+
+/**
+ * @swagger
+ * /api/admin/proposals/{id}/detail-edit:
+ *   patch:
+ *     tags: [Admin - Proposals]
+ *     summary: Ghi đè các trường được hỗ trợ (chỉ SUPER_ADMIN)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               changes: { type: object }
+ *               dynamic_changes: { type: object }
+ *               reason: { type: string }
+ *     responses:
+ *       200: { description: Đã lưu và ghi nhật ký }
+ *       400: { description: Dữ liệu không hợp lệ hoặc trường chưa hỗ trợ }
+ *       403: { description: Không có quyền }
+ *       404: { description: Không tìm thấy đề xuất }
+ *       409: { description: Dữ liệu xung đột }
+ *       503: { description: Chức năng chưa được bật }
+ */
+router.patch('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../controllers/proposalDetailEditReadController').update);
+
+/**
+ * @swagger
  * /api/admin/proposals/{id}/charging-station:
  *   get:
  *     tags: [Admin - Proposals]

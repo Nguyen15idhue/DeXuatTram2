@@ -1009,6 +1009,7 @@ exports.reject = async ({ user, id, reason, ip } = {}) => {
     currentStatus: UPDATING_STATUS,
     targetUserId: proposal.user_id || null,
     targetTitle: 'Người đề xuất',
+    targetOwner: true,
     note: `Lần yêu cầu tạo lại BCĐX: ${round}`,
     roundNo: round
   });
@@ -1067,6 +1068,7 @@ exports.requestRework = async ({ user, id, reason, ip } = {}) => {
     currentStatus: UPDATING_STATUS,
     targetUserId: proposal.user_id || null,
     targetTitle: 'Người đề xuất',
+    targetOwner: true,
     note: `Lần yêu cầu làm lại BCĐX: ${round}`,
     roundNo: round
   });

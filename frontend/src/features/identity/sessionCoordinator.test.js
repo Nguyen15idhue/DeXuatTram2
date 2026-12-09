@@ -386,6 +386,41 @@ test('logout invalidates other tabs and reports an unconfirmed offline logout', 
   assert.equal(second.getState().pendingLogout, undefined);
 });
 
+test('explicitly abandoning failed logout allows login without claiming remote revocation', async () => {
+  const f = fixture();
+  const first = f.make();
+  const second = f.make();
+  await first.login('user@example.test', 'password', false);
+  f.setCookie(null);
+  assert.equal((await first.logout(first.getState())).success, false);
+  const pending = first.getState();
+  await assert.rejects(first.login('user@example.test', 'password', false), { code: 'LOGOUT_UNCONFIRMED' });
+  f.storage.setItem('unrelated', 'preserve');
+  const before = f.calls.length;
+  assert.equal((await first.abandonPendingLogout(pending)).success, true);
+  assert.equal(f.calls.length, before);
+  assert.equal(first.getState().reason, 'LOGOUT_ABANDONED');
+  assert.equal(first.getState().pendingLogout, undefined);
+  assert.equal(f.storage.getItem('unrelated'), 'preserve');
+  second.storageChanged();
+  assert.equal(second.getToken(), null);
+  assert.equal((await first.login('user@example.test', 'password', false)).success, true);
+  await assert.rejects(first.abandonPendingLogout(first.getState()), { code: 'SESSION_CHANGED' });
+});
+
+test('abandoning pending logout cannot overwrite a session changed while waiting for the lock', async () => {
+  const f = fixture();
+  const c = f.make();
+  await c.login('user@example.test', 'password', false);
+  f.setOffline(true);
+  await c.logout(c.getState());
+  const pending = c.getState();
+  const next = { status: 'active', generation: 'new-account', sessionId: 'c'.repeat(32), lastActivity: 0 };
+  f.beforeNextLock(() => f.storage.setItem(STORAGE_KEY, JSON.stringify(next)));
+  await assert.rejects(c.abandonPendingLogout(pending), { code: 'SESSION_CHANGED' });
+  assert.deepEqual(c.getState(), next);
+});
+
 test('records only throttled activity and preserves the session generation', async () => {
   const f = fixture();
   const first = f.make();

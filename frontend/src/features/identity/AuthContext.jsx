@@ -306,6 +306,7 @@ export const SessionAuthProvider = ({ children }) => {
           if (state?.pendingLogout) setSessionMessage("Server chưa xác nhận đăng xuất. Hãy thử lại.");
           else if (state?.reason === "PASSWORD_CHANGE_REQUIRED") setSessionMessage("Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.");
           else if (state?.reason === "SESSION_INVALID") setSessionMessage("Phiên không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+          else if (state?.reason === "LOGOUT_ABANDONED") setSessionMessage("Đã bỏ trạng thái trên trình duyệt này; chưa xác nhận thu hồi phiên cũ. Bạn có thể đăng nhập lại.");
           else setSessionMessage("");
         }
         return;
@@ -503,6 +504,7 @@ export const SessionAuthProvider = ({ children }) => {
     <AuthContext.Provider value={{
       user, token, loading, login, register, logout, retrySession, changeExpiredPassword,
       verifyOtp, resendOtp, cancelOtp, abandonOtp,
+      abandonPendingLogout: expected => coordinator.abandonPendingLogout(expected),
       sessionState, sessionMessage, sessionChecking, localSessionTest: true,
       updateUser: (data) => setAccount((previous) => previous
         ? { ...previous, user: { ...previous.user, ...data } } : previous),
