@@ -568,10 +568,28 @@ const InformationRequests = ({ requests }) => {
   );
 };
 
-const AssessmentSummary = ({ record }) => (
+const AssessmentSummary = ({ record, tgdApprovals }) => (
   <Section title="Kết quả chấm điểm và xem xét">
     <ProposalGradingSummary record={record} />
     <p className="text-sm">Mức độ xem xét: {getReviewLevelLabel(record?.review_level)}</p>
+    {tgdApprovals.length > 0 && (
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Phê duyệt bước Tổng Giám đốc</h3>
+        <ol className="space-y-2">
+          {tgdApprovals.map((event) => (
+            <li key={event.id} className="rounded border border-base-200 p-3 text-sm">
+              <p className="text-xs text-base-content/60">
+                {event.actor_name || (event.actor_id ? `User #${event.actor_id}` : "Không rõ")}
+                {" · "}{formatDate(event.created_at)}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap break-words">
+                {event.reject_reason?.trim() || "Không có lý do được ghi nhận."}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    )}
   </Section>
 );
 
@@ -585,6 +603,7 @@ const ProposalProgressiveDetails = ({
   showSummary = false,
   showNotes = true,
   showCurrentStatus = true,
+  showTgdApprovals = false,
   omitStepDetails = [],
   signers = [],
 }) => {
@@ -602,6 +621,11 @@ const ProposalProgressiveDetails = ({
       : Math.min(reachedStep, Math.max(0, historyThrough - 1));
   const omitted = new Set(omitStepDetails);
   const showAssessment = currentStep !== "all" && Number(currentStep) >= 2;
+  const tgdApprovals = showTgdApprovals
+    ? activity.filter((event) => event.action === "review_approved").sort((a, b) =>
+        (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0)
+        || Number(b.id) - Number(a.id))
+    : [];
   const visibleRequests = requests.filter((request) => {
     const step = getProposalRequestStep(request);
     return step === 0 || step <= historyThrough;
@@ -626,7 +650,7 @@ const ProposalProgressiveDetails = ({
         <p role="alert" className="alert alert-warning">Không tải được lịch sử tiến trình đề xuất. Vui lòng tải lại trang.</p>
       )}
       <InformationRequests requests={requests} />
-      {showAssessment && <AssessmentSummary record={record} />}
+      {showAssessment && <AssessmentSummary record={record} tgdApprovals={tgdApprovals} />}
 
       {showSummary && <ProposalSummary record={record} />}
 

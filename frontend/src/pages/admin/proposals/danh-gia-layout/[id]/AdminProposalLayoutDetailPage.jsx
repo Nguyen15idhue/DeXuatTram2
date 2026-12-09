@@ -14,6 +14,7 @@ import FileViewer from "../../../../../components/dynamic/FileViewer";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalPersonValue from "../../components/ProposalPersonValue";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import PageHeader from "../../../../../components/ui/PageHeader";
@@ -154,6 +155,7 @@ const AdminProposalLayoutDetailPage = () => {
         title={`Chi tiết đề xuất ${proposal.ma_de_xuat || `#${proposal.id}`}`}
         actions={
           <>
+            <ProposalActivityButton proposalId={proposal.id} context="layout" />
             <ProposalLocationMapButton proposal={proposal} />
             <button
               type="button"

@@ -308,7 +308,7 @@ const listReviews = async ({
   };
 };
 
-const getReviewDetail = async (id, user) => {
+const loadReviewDetailAccess = async (id, user) => {
   const scope = await resolveReviewer(user);
   const proposalId = Number(id);
   if (!Number.isInteger(proposalId) || proposalId <= 0) throw err('Đề xuất không hợp lệ', 400);
@@ -352,6 +352,15 @@ const getReviewDetail = async (id, user) => {
   if (!scope.isAdmin && !hasReviewHistory) {
     throw err('Đề xuất chưa có lịch sử xem xét hoặc chấm điểm lại', 403);
   }
+  return { scope, row, requests, progress };
+};
+
+exports.assertDetailReadAccess = async (id, user) => {
+  await loadReviewDetailAccess(id, user);
+};
+
+const getReviewDetail = async (id, user) => {
+  const { scope, row, requests, progress } = await loadReviewDetailAccess(id, user);
   const fieldDefinitions = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
   const people = await require('./proposalPeopleService').enrichProposalPeople(
     mapReviewRow(dynamicUtils.mergeData(row, fieldDefinitions)), fieldDefinitions, user

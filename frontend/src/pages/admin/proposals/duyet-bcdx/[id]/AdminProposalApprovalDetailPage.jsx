@@ -48,6 +48,7 @@ import {
   getReportFiles,
 } from "../../../../../utils/proposalApproval";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalEnteredFields from "../../components/ProposalEnteredFields";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
@@ -499,7 +500,7 @@ const AdminProposalApprovalDetailPage = () => {
     <div className="space-y-4">
       <PageHeader
         title={`Chi tiết duyệt BCĐX — ${proposal.ma_de_xuat || `#${proposal.id}`}`}
-        actions={<ProposalLocationMapButton proposal={proposal} />}
+        actions={<><ProposalActivityButton proposalId={proposal.id} context="approval" /><ProposalLocationMapButton proposal={proposal} /></>}
       />
 
       {success && <div className="alert alert-success py-2">{success}</div>}
@@ -514,6 +515,7 @@ const AdminProposalApprovalDetailPage = () => {
         currentStep={5}
         onViewFile={setFileViewing}
         showNotes={false}
+        showTgdApprovals
       />
       <section className="rounded-lg border bg-base-100 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

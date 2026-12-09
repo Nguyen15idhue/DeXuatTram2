@@ -12,6 +12,7 @@ import FileViewer from "../../../../components/dynamic/FileViewer";
 import ProposalGradingSummary from "../../../../components/admin/ProposalGradingSummary";
 import ProposalProgressiveDetails from "../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../components/ProposalActivityButton";
 import ProposalTableFieldValue from "../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../components/admin/ProposalGoogleMapLink";
 import ExtendDeadlineDialog from "../../../../components/admin/ExtendDeadlineDialog";
@@ -592,6 +593,7 @@ const AdminProposalDetailPage = () => {
                 {extendLoading ? "Đang tải..." : "Gia hạn"}
               </button>
             )}
+            <ProposalActivityButton proposalId={record.id} context="general" />
             <ProposalLocationMapButton proposal={record} />
             {signatureDetail?.can_sign && (
               <button

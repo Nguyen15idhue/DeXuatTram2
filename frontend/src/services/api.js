@@ -1874,8 +1874,12 @@ export const proposalLogService = {
     });
     return api.getWithAuth(`/admin/proposal-logs?${params.toString()}`, token);
   },
-  timeline(proposalId, token) {
-    return api.getWithAuth(`/admin/proposal-logs/${proposalId}/timeline`, token);
+  timeline(proposalId, token, { context, requestId } = {}) {
+    const params = new URLSearchParams();
+    if (context) params.set('context', context);
+    if (requestId) params.set('requestId', requestId);
+    const query = params.toString();
+    return api.getWithAuth(`/admin/proposal-logs/${proposalId}/timeline${query ? `?${query}` : ''}`, token);
   },
   journeyLogs(filters, token) {
     const params = new URLSearchParams();

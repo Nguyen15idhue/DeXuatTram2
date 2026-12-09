@@ -282,7 +282,7 @@ exports.getFilterOptions = async (user) => {
   return proposalRequestService.getFilterOptions(filterScope);
 };
 
-exports.getProposalDetail = async ({ user, id } = {}) => {
+const loadDetailProposal = async ({ user, id } = {}) => {
   const proposalId = Number(id);
   if (!Number.isInteger(proposalId) || proposalId <= 0) throw err('Đề xuất không hợp lệ', 400);
   const scope = await resolveScope(user);
@@ -306,11 +306,18 @@ exports.getProposalDetail = async ({ user, id } = {}) => {
     || (proposal.status === APPROVED_STATUS && !proposal.signed_file_id)) {
     throw err('Đề xuất chưa thuộc quy trình lập tờ trình BCĐX', 404);
   }
+  return { scope, proposal };
+};
+
+exports.assertDetailReadAccess = loadDetailProposal;
+
+exports.getProposalDetail = async ({ user, id } = {}) => {
+  const { scope, proposal } = await loadDetailProposal({ user, id });
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
   const people = await require('./proposalPeopleService').enrichProposalPeople(
     mapReportRow(dynamicUtils.mergeData(proposal, fieldDefs)), fieldDefs, user
   );
-  const progress = await require('./proposalProgressService').getProgress(proposalId);
+  const progress = await require('./proposalProgressService').getProgress(Number(id));
   const requests = progress.requests.filter((request) => (
     [REVISION_REQUEST_TYPE, 'LAYOUT_SUPPLEMENT', 'UPDATE_INFO'].includes(request.request_type)
   ));

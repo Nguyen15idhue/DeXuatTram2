@@ -23,6 +23,7 @@ import PageHeader from "../../../../../components/ui/PageHeader";
 import Toast from "../../../../../components/Toast";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalEnteredFields from "../../components/ProposalEnteredFields";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { getProposalStatusLabel } from "../../../../../utils/proposalProgress";
@@ -129,6 +130,7 @@ const AdminProposalReportDetailPage = () => {
         title={`Chi tiết đề xuất ${proposal.ma_de_xuat || `#${proposal.id}`}`}
         actions={
           <div className="flex gap-2">
+            <ProposalActivityButton proposalId={proposal.id} context="report" />
             <ProposalLocationMapButton proposal={proposal} />
             {detail.permissions?.canUpload && canUploadReport(proposal) && (
               <button

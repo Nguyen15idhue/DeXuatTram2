@@ -54,6 +54,38 @@ const listDocuments = async (proposalId, { initializeLegacy = true, ids } = {}) 
   }));
 };
 
+const getSigningDocumentsReadOnly = async (proposalId) => {
+  const documents = await listDocuments(proposalId, { initializeLegacy: false });
+  if (documents.length) return documents;
+  const proposal = await loadProposal(proposalId);
+  const ids = fileIds(parse(proposal.custom_data).file_bc_dx)
+    .filter(id => Number.isSafeInteger(id) && id > 0);
+  if (!ids.length) return [];
+  const [files] = await pool.query(
+    "SELECT id,original_name,mime_type,size FROM files WHERE id IN (?) AND status<>'deleted'", [ids]
+  );
+  const [stored] = await pool.query(
+    'SELECT id FROM proposal_report_documents WHERE proposal_id=? AND source_file_id IN (?)', [proposalId, ids]
+  );
+  const legacyDocuments = stored.length
+    ? await listDocuments(proposalId, { initializeLegacy: false, ids: stored.map(row => row.id) })
+    : [];
+  return ids.map(id => {
+    const file = files.find(item => Number(item.id) === id);
+    if (!file) throw error('File BCĐX cũ không tồn tại', 409);
+    const storedDocument = legacyDocuments.find(item => Number(item.source_file_id) === id);
+    if (storedDocument) return storedDocument;
+    return {
+      id: -id,
+      proposal_id: Number(proposalId),
+      source_file_id: id,
+      signing_file_id: id,
+      signing_file: summary(file),
+      signed_file_id: ids.length === 1 ? proposal.signed_file_id : null
+    };
+  });
+};
+
 const initializeDocuments = async (proposalId) => {
   const connection = await pool.getConnection();
   try {
@@ -423,7 +455,7 @@ const replaceDocument = async ({ proposalId, documentId, files, user, ip }) => {
 };
 
 module.exports = {
-  listDocuments, getSigningDocuments: listDocuments, prepareDocuments, convertDocument,
+  listDocuments, getSigningDocuments: listDocuments, getSigningDocumentsReadOnly, prepareDocuments, convertDocument,
   activateDocuments, assertAccess,
   addDocuments, deleteDocument, replaceDocument,
   convertInBackground: (input) => convertDocument({ ...input, background: true }),

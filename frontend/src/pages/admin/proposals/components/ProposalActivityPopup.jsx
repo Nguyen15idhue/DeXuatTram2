@@ -116,7 +116,7 @@ const fmtRawValue = (key, v) => {
   return String(v);
 };
 
-const ProposalActivityPopup = ({ proposalId, onClose }) => {
+const ProposalActivityPopup = ({ proposalId, context, requestId, onClose }) => {
   const numberedStatuses = useNumberedProposalStatuses();
   const statusLabel = (value) =>
     numberedStatuses
@@ -138,15 +138,16 @@ const ProposalActivityPopup = ({ proposalId, onClose }) => {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError("");
     proposalLogService
-      .timeline(proposalId, token)
+      .timeline(proposalId, token, { context, requestId })
       .then((res) => {
         if (cancelled) return;
         if (res.success) setItems(res.data || []);
         else setError(res.message || "Lỗi tải lịch sử");
       })
-      .catch(() => {
-        if (!cancelled) setError("Lỗi kết nối server");
+      .catch((cause) => {
+        if (!cancelled) setError(cause.message || "Lỗi kết nối server");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -154,7 +155,7 @@ const ProposalActivityPopup = ({ proposalId, onClose }) => {
     return () => {
       cancelled = true;
     };
-  }, [proposalId, token]);
+  }, [proposalId, token, context, requestId]);
 
   const renderItem = (it) => {
     const dot = STATUS_DOT[it.to_status] || "#9ca3af";

@@ -5,6 +5,7 @@ import { useAuth } from "../../../../features/identity/AuthContext";
 import { proposalRequestService } from "../../../../services/api";
 import DynamicForm from "../../../../components/dynamic/DynamicForm";
 import ProposalLocationMapButton from "../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../components/ProposalActivityButton";
 import { buildGoogleMapsHref as buildProposalGoogleMapsHref } from "../../../../components/admin/ProposalGoogleMapLink";
 
 const REQUEST_LABELS = {
@@ -106,6 +107,7 @@ const AdminProposalRequestUpdatePage = () => {
         </div>
         {proposal && (
           <div className="flex gap-2">
+            <ProposalActivityButton proposalId={request?.proposal_id} context="request" requestId={request?.id} />
             {buildProposalGoogleMapsHref(proposal) && (
               <a
                 href={buildProposalGoogleMapsHref(proposal)}

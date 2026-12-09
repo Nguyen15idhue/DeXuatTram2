@@ -7,6 +7,7 @@ import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalGradingModal from "../../../../../components/admin/ProposalGradingModal";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import FileViewer from "../../../../../components/dynamic/FileViewer";
@@ -388,6 +389,7 @@ const AdminProposalGradingDetailPage = () => {
           <ArrowLeft size={16} /> Quay lại
         </button>
         <div className="flex flex-wrap gap-2">
+          <ProposalActivityButton proposalId={proposal.id} context="grading" />
           <ProposalLocationMapButton proposal={proposal} />
           {detail.permissions?.canConfigure && (
             <button

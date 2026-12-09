@@ -22,6 +22,7 @@ import ProposalDocumentRecoveryModal from "../../../../../components/admin/Propo
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
+import ProposalActivityButton from "../../components/ProposalActivityButton";
 import ProposalTableFieldValue from "../../../../../components/admin/ProposalTableFieldValue";
 import ProposalGoogleMapLink from "../../../../../components/admin/ProposalGoogleMapLink";
 import { ProposalProposerCell } from "../../../../../components/admin/ProposalLinkCells";
@@ -445,6 +446,7 @@ const AdminProposalSignDetailPage = () => {
         title={`Chi tiết trình ký — ${detail.ma_de_xuat || `#${detail.id}`}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            <ProposalActivityButton proposalId={detail.id} context="signature" />
             <ProposalLocationMapButton proposal={detail} />
             <button
               type="button"

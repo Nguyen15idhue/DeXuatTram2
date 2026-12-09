@@ -222,9 +222,7 @@ exports.getFilterOptions = async (user) => {
 };
 
 exports.getProposal = async ({ user, id } = {}) => {
-  const scope = await proposalReportService.resolveScope(user);
-  assertApprovalAccess(scope);
-  const proposal = await loadProposal(id);
+  const { scope, proposal } = await exports.assertDetailReadAccess({ user, id });
   const [rows] = await pool.query(
     `SELECT p.*, p.ma_de_xuat_gen AS ma_de_xuat, u.full_name AS user_name, u.email AS user_email,
             (SELECT COUNT(*) FROM proposal_requests r
@@ -439,10 +437,17 @@ const normalizeSigners = (signers) => {
   }).filter((item) => Number.isInteger(item.user_id) && item.user_id > 0);
 };
 
-exports.getSignatureConfig = async ({ user, id } = {}) => {
+const assertDetailReadAccess = async ({ user, id } = {}) => {
   const scope = await proposalReportService.resolveScope(user);
   assertApprovalAccess(scope);
   const proposal = await loadProposal(id);
+  return { scope, proposal };
+};
+
+exports.assertDetailReadAccess = assertDetailReadAccess;
+
+exports.getSignatureConfig = async ({ user, id } = {}) => {
+  const { scope, proposal } = await assertDetailReadAccess({ user, id });
   const documents = await proposalReportDocumentService.listDocuments(proposal.id);
   const baseCandidates = documents.length ? await getSignerCandidatesForProposal(proposal) : [];
   const [rows] = await pool.query(

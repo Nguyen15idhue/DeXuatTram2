@@ -7,6 +7,7 @@ import PageHeader from '../../../../components/ui/PageHeader';
 import ProposalSigningDocument from '../../../../components/admin/ProposalSigningDocument';
 import AuthenticatedFileLink from '../../../../components/common/AuthenticatedFileLink';
 import ProposalLocationMapButton from '../../../../components/admin/ProposalLocationMapButton';
+import ProposalActivityButton from '../components/ProposalActivityButton';
 import { buildGoogleMapsHref } from '../../../../components/admin/ProposalGoogleMapLink';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import Toast from '../../../../components/Toast';
@@ -113,6 +114,7 @@ const AdminProposalSigningPage = () => {
         title="Ký BCĐX"
         actions={(
           <div className="flex gap-2">
+            {!loading && detail && <ProposalActivityButton proposalId={detail.id} context="signature" />}
             <ProposalLocationMapButton proposal={detail} />
             {detail && !loading && buildGoogleMapsHref(detail) && (
               <a

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth, requireUserManager, requireProposalInfoManager } = require('../middlewares/auth');
+const { requireAuth, requireUserManager } = require('../middlewares/auth');
+const requireTimelineViewer = require('../middlewares/proposalTimelineAccess');
 const proposalActivityController = require('../controllers/proposalActivityController');
 
 /**
@@ -141,6 +142,13 @@ router.get('/journey', requireAuth, requireUserManager, proposalActivityControll
  *   get:
  *     tags: [Proposal Activity]
  *     summary: Timeline hoạt động của 1 đề xuất (popup Xem log)
+ *     description: >
+ *       Không có context giữ nguyên quyền và dữ liệu cũ. Có context kiểm tra lại quyền
+ *       của API chi tiết tương ứng (không cấp quyền Audit Log, tệp hoặc thao tác ghi).
+ *       signature dùng chung cho chi tiết và trang ký BCĐX, gồm ký nháy và lịch sử.
+ *       request yêu cầu requestId thuộc đúng đề xuất và quyền update-context;
+ *       signature-config dùng quyền GET signature-config. Đọc mới mỗi lần, không ghi
+ *       dữ liệu và không trả IP khi dùng context.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -149,14 +157,29 @@ router.get('/journey', requireAuth, requireUserManager, proposalActivityControll
  *         required: true
  *         schema:
  *           type: integer
+ *       - in: query
+ *         name: context
+ *         schema:
+ *           type: string
+ *           enum: [general, grading, review, layout, report, approval, signature, request, signature-config]
+ *       - in: query
+ *         name: requestId
+ *         description: Bắt buộc với context=request; ID yêu cầu đang mở thuộc proposalId.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
  *     responses:
  *       200:
  *         description: Thành công
+ *       400:
+ *         description: Context/ID không hợp lệ hoặc hồ sơ/yêu cầu không còn ở trạng thái cho phép
+ *       401:
+ *         description: Chưa xác thực
  *       403:
  *         description: Ngoài phạm vi đề xuất được phép xem
  *       404:
  *         description: Không tìm thấy đề xuất
  */
-router.get('/:proposalId/timeline', requireAuth, requireProposalInfoManager, proposalActivityController.timeline);
+router.get('/:proposalId/timeline', requireAuth, requireTimelineViewer, proposalActivityController.timeline);
 
 module.exports = router;
