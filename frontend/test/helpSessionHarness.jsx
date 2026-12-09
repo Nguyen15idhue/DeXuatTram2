@@ -6,7 +6,7 @@ import { Gallery, VideoBlock } from '../src/components/help/HelpMedia';
 import { registerSessionCoordinator } from '../src/features/identity/sessionRequest';
 import HelpHtml from '../src/components/help/HelpHtml';
 
-export function mountHelpSessionHarness(article = null) {
+export function mountHelpSessionHarness(article = null, html = '<p>Bài hướng dẫn</p><img alt="Ảnh nội dung" src="/api/files/8/image?token=old-secret" />') {
   registerSessionCoordinator({
     sessionForToken: token => token,
     refresh: async token => token,
@@ -23,7 +23,7 @@ export function mountHelpSessionHarness(article = null) {
       <Gallery images={['/api/files/8/image']} title="Ảnh API mới" onZoom={() => {}} />
       <Gallery images={['https://unverified.invalid/api/files/9/image?token=old-secret']} title="Ảnh không xác minh" onZoom={() => {}} />
       <Gallery images={['https://example.invalid/photo.png?token=old-secret']} title="Ảnh URL có token" onZoom={() => {}} />
-      <HelpHtml html={'<p>Bài hướng dẫn</p><img alt="Ảnh nội dung" src="/api/files/8/image?token=old-secret" />'} />
+      <HelpHtml html={html} />
       <HelpEditor article={article} categories={[]} allArticles={[]} onClose={() => {}} onSaved={() => {}} />
     </AuthContext.Provider>
   );

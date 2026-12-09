@@ -2,11 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { sessionMode } from '../../features/identity/sessionRequest';
 import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
+import { sanitizeHelpHtml } from '../../utils/sanitizeHelpHtml';
 import { HelpImage } from './HelpMedia';
 
 function prepareHtml(html) {
   const template = document.createElement('template');
-  template.innerHTML = html || '';
+  template.content.appendChild(sanitizeHelpHtml(html));
   template.content.querySelectorAll('[data-help-image]').forEach(node => node.removeAttribute('data-help-image'));
   const images = [];
   template.content.querySelectorAll('img').forEach(image => {

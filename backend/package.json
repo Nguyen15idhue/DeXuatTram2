@@ -35,6 +35,7 @@
     "pizzip": "^3.3.0",
     "qrcode": "^1.5.4",
     "redis": "^6.4.0",
+    "sanitize-html": "^2.17.0",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1"
   }

@@ -1,5 +1,6 @@
 const pool = require('../utils/db');
 const ttlCache = require('../utils/ttlCache');
+const { sanitizeHelpHtml } = require('./helpHtml');
 
   const KNOWN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT', 'guest'];
 const ARTICLE_STATUSES = ['draft', 'published', 'archived'];
@@ -31,15 +32,6 @@ function escapeHtml(text) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function sanitizeHtml(html) {
-  let out = String(html || '');
-  out = out.replace(/<script[\s\S]*?<\/script\s*>/gi, '');
-  out = out.replace(/<style[\s\S]*?<\/style\s*>/gi, '');
-  out = out.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  out = out.replace(/(href|src)\s*=\s*("javascript:[^"]*"|'javascript:[^']*')/gi, '$1="#"');
-  return out;
 }
 
 function slugify(text, fallback) {
@@ -176,7 +168,7 @@ function rowToArticle(row) {
     title: row.title,
     summary: row.summary,
     content_json: parseJson(row.content_json, null),
-    content_html: row.content_html,
+    content_html: row.content_html == null ? row.content_html : sanitizeHelpHtml(row.content_html),
     videos: parseJson(row.videos, []),
     images: parseJson(row.images, []),
     route: row.route,
@@ -333,7 +325,7 @@ async function createArticle(data, userId) {
     throw err;
   }
   const doc = data.content_json || null;
-  const html = data.content_html !== undefined ? sanitizeHtml(data.content_html) : sanitizeHtml(buildHtmlFromDoc(doc));
+  const html = data.content_html !== undefined ? sanitizeHelpHtml(data.content_html) : sanitizeHelpHtml(buildHtmlFromDoc(doc));
   const status = data.status || 'draft';
   const [res] = await pool.query(
     'INSERT INTO help_articles (slug, legacy_id, category_id, title, summary, content_json, content_html, videos, images, route, tags, related, roles, status, sort_order, created_by, updated_by, published_at)' +
@@ -398,10 +390,10 @@ async function updateArticle(id, data, userId) {
   }
   if (data.content_html !== undefined) {
     sets.push('content_html = ?');
-    params.push(sanitizeHtml(data.content_html));
+    params.push(sanitizeHelpHtml(data.content_html));
   } else if (data.content_json !== undefined && data.content_json) {
     sets.push('content_html = ?');
-    params.push(sanitizeHtml(buildHtmlFromDoc(data.content_json)));
+    params.push(sanitizeHelpHtml(buildHtmlFromDoc(data.content_json)));
   }
   for (const f of ['videos', 'images', 'tags', 'related', 'roles']) {
     if (data[f] !== undefined) {
@@ -590,7 +582,7 @@ async function legacyStatus() {  const [artCount] = await pool.query('SELECT COU
 module.exports = {
   KNOWN_ROLES,
   ARTICLE_STATUSES,
-  sanitizeHtml,
+  sanitizeHtml: sanitizeHelpHtml,
   buildHtmlFromDoc,
   validateArticleInput,
   getCategories,
