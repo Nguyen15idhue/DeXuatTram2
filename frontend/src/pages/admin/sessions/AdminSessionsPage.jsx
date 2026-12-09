@@ -122,6 +122,7 @@ export default function AdminSessionsPage() {
       if (!response.success) throw new Error(response.message || 'Không thu hồi được phiên');
       setConfirmation(null);
       if (response.data.current_revoked) {
+        if (response.data.audit_warning) window.alert(response.data.audit_warning);
         const result = await logout();
         if (result?.success === false) throw new Error(result.message || 'Vui lòng đăng nhập lại');
         return;
@@ -129,6 +130,7 @@ export default function AdminSessionsPage() {
       setMessage(target.all
         ? 'Đã thu hồi các phiên mới và vô hiệu hóa JWT cũ của tài khoản.'
         : 'Đã thu hồi phiên đã chọn. Các phiên khác không bị ảnh hưởng.');
+      if (response.data.audit_warning) setActionError(response.data.audit_warning);
       setRevision(value => value + 1);
     } catch (error) {
       setConfirmation(null);

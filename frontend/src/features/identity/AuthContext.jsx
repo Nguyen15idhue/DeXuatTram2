@@ -452,7 +452,7 @@ export const SessionAuthProvider = ({ children }) => {
   const changeExpiredPassword = async (password) => {
     const challengeId = coordinator.getState()?.challengeId;
     const result = await coordinator.changeExpiredPassword(challengeId, password);
-    if (result.success) setSessionMessage("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+    if (result.success) setSessionMessage(`Đổi mật khẩu thành công. Vui lòng đăng nhập lại.${result.audit_warning ? ` ${result.audit_warning}` : ""}`);
     return result;
   };
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";

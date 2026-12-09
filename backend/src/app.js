@@ -151,6 +151,7 @@ if (process.env.ENABLE_SWAGGER !== 'false') {
 // Routes
 app.use(require('./middlewares/auth').restrictLeadPortal);
 app.use('/api', testRoutes);
+app.use('/api/admin/security-audit', adminLimiter, require('./modules/identity/securityAudit.routes'));
 if (sessionConfig) {
   const { createSessionRoutes } = require('./modules/identity/session.routes');
   app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
@@ -245,6 +246,7 @@ async function startServer() {
   if (sessionConfig) require('./workers/authSessionCleanupWorker').start();
   if (abuseConfig) require('./workers/authAbuseCleanupWorker').start();
   if (recoveryConfig) require('./workers/passwordRecoveryWorker').start();
+  if (!sessionConfig && !recoveryConfig) require('./workers/securityAuditCleanupWorker').start();
   if (localSessionConfig) {
     console.log(`Auth local test server running on port ${PORT}`);
     return;

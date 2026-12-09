@@ -72,7 +72,10 @@ module.exports = async function checkSessionAdministration(setup, sessions, base
     await sessions.assertActiveSession(target.id, 7007, 0);
     const single = await request(`${endpoint}/${target.id}/revoke`, manager.access, { user_id: 7007 });
     assert.equal(single.status, 200);
-    assert.deepEqual((await single.json()).data, { affected_sessions: 1, current_revoked: false });
+    const singleData = (await single.json()).data;
+    assert.equal(singleData.affected_sessions, 1);
+    assert.equal(singleData.current_revoked, false);
+    assert.match(singleData.audit_warning, /không ghi được nhật ký bảo mật/);
     assert.equal((await request('/api/admin/reports', target.access)).status, 401);
     assert.equal((await request('/api/proposals', target.access)).status, 401);
     assert.equal((await request('/api/admin/reports', other.access)).status, 200);

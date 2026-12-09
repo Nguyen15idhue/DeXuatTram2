@@ -182,6 +182,9 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy, { ip: req.ip });
       const token = accessToken({ id: session.id, userId: user.id, tokenVersion: user.token_version || 0 });
       setCookie(res, session.token, session.expiresAt);
+      void require('./securityAuditService').recordBestEffort({
+        actorId: user.id, userId: user.id, action: 'login_success',
+      }).catch(error => console.error('[SecurityAudit] Lỗi sự kiện đăng nhập:', error.name));
       return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
     } catch (error) {
       return fail(res, error);
@@ -416,9 +419,9 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    */
   router.post('/change-expired-password', protection.existing(sessionPasswordLimiter), async (req, res) => {
     try {
-      await passwordChanges.changePassword(readCookie(req, CHALLENGE_COOKIE_NAME), req.body?.challengeId, req.body?.new_password);
+      const auditResult = await passwordChanges.changePassword(readCookie(req, CHALLENGE_COOKIE_NAME), req.body?.challengeId, req.body?.new_password);
       res.clearCookie(CHALLENGE_COOKIE_NAME, cookieOptions);
-      return res.json({ success: true, message: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại' });
+      return res.json({ success: true, message: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại', ...auditResult });
     } catch (error) {
       return fail(res, error);
     }

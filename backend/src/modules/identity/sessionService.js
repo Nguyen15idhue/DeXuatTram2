@@ -93,7 +93,7 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
           "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'refresh_reuse' WHERE id = ?",
           [session.id]
         );
-        return { error: 'REFRESH_REUSE' };
+        return { error: 'REFRESH_REUSE', userId: session.user_id };
       }
       return { error: 'SESSION_INVALID' };
     }
@@ -118,6 +118,9 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     const expiresAt = await getExpiry(connection, session.id);
     return { id: session.id, userId: session.user_id, tokenVersion: session.token_version, token: nextToken, expiresAt };
   });
+  if (result.error === 'REFRESH_REUSE') {
+    await require('./securityAuditService').recordBestEffort({ userId: result.userId, action: 'refresh_reuse' });
+  }
   if (result.error) throw new SessionError(result.error);
   return result;
 }

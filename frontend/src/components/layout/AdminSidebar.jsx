@@ -278,6 +278,12 @@ const configGroups = [
         roles: ["SUPER_ADMIN"],
         access: () => sessionMode,
       },
+      {
+        path: "/admin/security-audit",
+        label: "Nhật ký bảo mật",
+        icon: ShieldCheck,
+        roles: ["SUPER_ADMIN"],
+      },
     ],
   },
   {

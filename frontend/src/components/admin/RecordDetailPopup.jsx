@@ -608,7 +608,8 @@ const RecordDetailPopup = ({
         } else if (res.infoCompleted?.confirmed) {
           toastMsg += " · Đã tự xác nhận đủ thông tin";
         }
-        setToast({ message: toastMsg, type: res.infoCompleted?.error ? "error" : "success" });
+        if (res.audit_warning) toastMsg += ` · ${res.audit_warning}`;
+        setToast({ message: toastMsg, type: res.infoCompleted?.error ? "error" : res.audit_warning ? "warning" : "success" });
         setRecord({ ...record, ...formData, ...saved });
         setMode("view");
         notifyBellRefresh();

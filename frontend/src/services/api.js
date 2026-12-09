@@ -1327,6 +1327,21 @@ export const sessionAdminService = {
   },
 };
 
+export const securityAuditService = {
+  events(params, token) {
+    return api.getWithAuth(`/admin/security-audit/events?${new URLSearchParams(params)}`, token);
+  },
+  metrics(token) {
+    return api.getWithAuth('/admin/security-audit/metrics', token);
+  },
+  alerts(params, token) {
+    return api.getWithAuth(`/admin/security-audit/alerts?${new URLSearchParams(params)}`, token);
+  },
+  reviewAlert(id, state, expectedVersion, token) {
+    return api.postWithAuth(`/admin/security-audit/alerts/${id}/review`, { state, expected_version: expectedVersion }, token);
+  },
+};
+
 export const authService = {
   login(identifier, password, remember = false) {
     return api.post('/auth/login', { email: identifier, password, remember });

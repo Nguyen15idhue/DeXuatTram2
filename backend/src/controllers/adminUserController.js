@@ -1,8 +1,17 @@
 const bcrypt = require('bcryptjs');
 const adminUserService = require('../services/adminUserService');
+const securityAudit = require('../modules/identity/securityAuditService');
 
 const ALLOWED_PARENT_ROLES = ['SALES', 'ADMIN', 'SUPER_ADMIN', 'NPP'];
 const { isGdkv, isGdtt } = require('../constants/salesRanks');
+
+async function auditAccountChanges(actorId, userId, actions) {
+  let recorded = true;
+  for (const action of actions) {
+    if (!await securityAudit.recordBestEffort({ actorId, userId, action })) recorded = false;
+  }
+  return recorded ? undefined : securityAudit.AUDIT_WARNING;
+}
 
 const parseCustomData = (val) => {
   if (!val) return {};
@@ -247,8 +256,13 @@ exports.update = async (req, res) => {
     }
     if (!updated) return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
 
+    const auditActions = [];
+    if (password) auditActions.push('password_reset');
+    if (finalStatus !== existing.status) auditActions.push(finalStatus === 'LOCKED' ? 'account_locked' : 'account_unlocked');
+    if (role !== existing.role) auditActions.push('role_changed');
+    const auditWarning = await auditAccountChanges(req.user.id, targetId, auditActions);
     const user = await adminUserService.findById(targetId);
-    res.json({ success: true, data: user, message: 'Cập nhật user thành công' });
+    res.json({ success: true, data: user, message: 'Cập nhật user thành công', ...(auditWarning ? { audit_warning: auditWarning } : {}) });
   } catch (error) {
     console.error('Admin update user error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
@@ -324,8 +338,9 @@ exports.toggleLock = async (req, res) => {
       return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
     }
 
+    const auditWarning = await auditAccountChanges(req.user.id, targetId, [newStatus === 'LOCKED' ? 'account_locked' : 'account_unlocked']);
     const lockedUser = await adminUserService.findById(targetId);
-    res.json({ success: true, data: lockedUser, message: newStatus === 'LOCKED' ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản' });
+    res.json({ success: true, data: lockedUser, message: newStatus === 'LOCKED' ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản', ...(auditWarning ? { audit_warning: auditWarning } : {}) });
   } catch (error) {
     console.error('Admin lock user error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
@@ -355,8 +370,9 @@ exports.changeRole = async (req, res) => {
     }
 
     await adminUserService.updateRole(id, role);
+    const auditWarning = await auditAccountChanges(req.user.id, Number(id), role === existing.role ? [] : ['role_changed']);
     const user = await adminUserService.findById(id);
-    res.json({ success: true, data: user, message: 'Đổi role thành công' });
+    res.json({ success: true, data: user, message: 'Đổi role thành công', ...(auditWarning ? { audit_warning: auditWarning } : {}) });
   } catch (error) {
     console.error('Admin change role error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });
@@ -414,8 +430,9 @@ exports.changePassword = async (req, res) => {
       return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng tải lại và thử lại' });
     }
     console.warn(`[security] password changed target=${id} by=${req.user.id} self=${targetId === req.user.id}`);
+    const auditWarning = await auditAccountChanges(req.user.id, targetId, [targetId === req.user.id ? 'password_change' : 'password_reset']);
     const user = await adminUserService.findById(id);
-    res.json({ success: true, data: user, message: 'Đổi mật khẩu thành công' });
+    res.json({ success: true, data: user, message: 'Đổi mật khẩu thành công', ...(auditWarning ? { audit_warning: auditWarning } : {}) });
   } catch (error) {
     console.error('Admin change password error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });

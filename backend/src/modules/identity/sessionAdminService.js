@@ -159,6 +159,11 @@ async function revoke({ id, userId, expectedVersion }, actor) {
     action: all ? 'revoke_all' : 'revoke_session',
     actor_id: actor.id, user_id: targetId, affected_sessions: result.affected_sessions,
   });
+  const audit = require('./securityAuditService');
+  const recorded = await audit.recordBestEffort({
+    actorId: actor.id, userId: targetId, action: all ? 'admin_revoke_all' : 'admin_revoke_session',
+  });
+  if (!recorded) result.audit_warning = audit.AUDIT_WARNING;
   return result;
 }
 

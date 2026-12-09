@@ -1054,7 +1054,34 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       await require('./emailOtpBrowserChecks')(setup);
     }
     await require('./authAbuseChecks')(setup);
+    const auditMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '274-security-alert-reviews.sql'), 'utf8');
+    await setup.query(auditMigration);
+    await setup.query(auditMigration);
+    const audit = require('../src/modules/identity/securityAuditService');
+    assert.equal(await audit.recordBestEffort({ actorId: 1, userId: 1, action: 'login_success' }), true);
+    const loginEvents = await audit.listEvents({ action: 'login_success', user_id: 1, limit: 100 });
+    assert.ok(loginEvents.data.some(row => row.actor_id === 1));
+    const [insertedAlert] = await setup.query(
+      "INSERT INTO auth_security_events(actor_id,user_id,action,outcome,created_at) VALUES(NULL,1,'refresh_reuse','SUCCESS',UTC_TIMESTAMP(3))"
+    );
+    const alertId = insertedAlert.insertId;
+    const alerts = await audit.listAlerts({ status: 'OPEN', page: 1, limit: 100 });
+    assert.ok(alerts.data.some(row => row.id === alertId && row.version === 0));
+    const reviews = await Promise.allSettled([
+      audit.reviewAlert(alertId, { state: 'ACKNOWLEDGED', expected_version: 0 }, 1),
+      audit.reviewAlert(alertId, { state: 'RESOLVED', expected_version: 0 }, 1),
+    ]);
+    assert.equal(reviews.filter(item => item.status === 'fulfilled').length, 1);
+    assert.equal(reviews.filter(item => item.status === 'rejected' && item.reason.status === 409).length, 1);
+    const [reviewRows] = await setup.query('SELECT actor_id, version FROM security_alert_reviews WHERE event_id=?', [alertId]);
+    assert.equal(reviewRows.length, 1);
+    assert.equal(reviewRows[0].actor_id, 1);
+    assert.equal(reviewRows[0].version, 1);
+    await setup.query('DELETE FROM auth_security_events WHERE id=?', [alertId]);
+    const [remainingReviews] = await setup.query('SELECT id FROM security_alert_reviews WHERE event_id=?', [alertId]);
+    assert.equal(remainingReviews.length, 0);
   } finally {
+    await require('../src/modules/identity/securityAuditService').close();
     await pool.end();
     await setup.end();
   }

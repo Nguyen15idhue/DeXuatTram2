@@ -100,6 +100,9 @@ exports.login = async (req, res) => {
     const token = await authService.generateLegacyToken(user.id, user.email, user.role, user.token_version || 0, !!remember);
     await abuse.clearPair(undefined, user.id, req.ip);
 
+    void require('./securityAuditService').recordBestEffort({
+      actorId: user.id, userId: user.id, action: 'login_success',
+    }).catch(error => console.error('[SecurityAudit] Lỗi sự kiện đăng nhập:', error.name));
     res.json({
       success: true,
       message: 'Đăng nhập thành công',
@@ -188,6 +191,7 @@ async function updateProfile(req, res) {
     }
 
     const wantsPassword = new_password !== undefined && new_password !== null && new_password !== '';
+    let auditWarning;
     if (wantsPassword) {
       if (typeof current_password !== 'string' || !current_password) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' });
@@ -207,6 +211,10 @@ async function updateProfile(req, res) {
         new_password, user.password, req.user.tokenVersion, avatar !== undefined ? customData : undefined
       );
       if (!updated) return res.status(409).json({ success: false, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại và thử lại' });
+      const audit = require('./securityAuditService');
+      if (!await audit.recordBestEffort({ actorId: req.user.id, userId: req.user.id, action: 'password_change' })) {
+        auditWarning = audit.AUDIT_WARNING;
+      }
     } else {
       if (!full_name) {
         return res.status(400).json({ success: false, message: 'Họ tên là bắt buộc' });
@@ -219,7 +227,7 @@ async function updateProfile(req, res) {
     const updatedCd = parseCustomData(updated.custom_data);
     const updatedAvatar = updatedCd.avatar || null;
 
-    res.json({ success: true, data: { ...updated, avatar: updatedAvatar, custom_data: undefined }, message: 'Cập nhật hồ sơ thành công' });
+    res.json({ success: true, data: { ...updated, avatar: updatedAvatar, custom_data: undefined }, message: 'Cập nhật hồ sơ thành công', ...(auditWarning ? { audit_warning: auditWarning } : {}) });
   } catch (error) {
     console.error('Update profile error:', error);
     res.status(500).json({ success: false, message: 'Lỗi server' });

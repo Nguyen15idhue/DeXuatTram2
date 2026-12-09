@@ -135,7 +135,7 @@ const ProfilePage = () => {
         const message = result?.success === false
           ? `Đổi mật khẩu thành công. ${result.message}`
           : 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.';
-        navigate('/login', { replace: true, state: { message } });
+        navigate('/login', { replace: true, state: { message: res.audit_warning ? `${message} ${res.audit_warning}` : message } });
       } else {
         setError(res.message || 'Đổi mật khẩu thất bại');
       }

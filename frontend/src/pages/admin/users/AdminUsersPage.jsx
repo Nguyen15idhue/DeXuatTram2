@@ -493,11 +493,11 @@ const [viewMode, setViewMode] = useState('table');
           const message = result?.success === false
             ? `Đổi mật khẩu thành công. ${result.message}`
             : 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.';
-          navigate('/login', { replace: true, state: { message } });
+          navigate('/login', { replace: true, state: { message: res.audit_warning ? `${message} ${res.audit_warning}` : message } });
           return;
         }
         setPwModal({ open: false, id: null, name: '' });
-        setToast({ message: 'Đổi mật khẩu thành công', type: 'success' });
+        setToast({ message: res.audit_warning || 'Đổi mật khẩu thành công', type: res.audit_warning ? 'warning' : 'success' });
       } else {
         setPwError(res.message || 'Đổi mật khẩu thất bại');
       }
@@ -573,7 +573,7 @@ const [viewMode, setViewMode] = useState('table');
     try {
       const res = await adminUserService.toggleLock(id, token);
       if (res.success) {
-        setToast({ message: res.message, type: 'success' });
+        setToast({ message: res.audit_warning || res.message, type: res.audit_warning ? 'warning' : 'success' });
         loadUsers();
       } else {
         setError(res.message || 'Không thể khóa/mở tài khoản');

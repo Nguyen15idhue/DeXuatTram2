@@ -98,7 +98,10 @@ async function main() {
     const abuseMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '273-auth-abuse-protection.sql'), 'utf8');
     docker(mysqlArgs, abuseMigration);
     docker(mysqlArgs, abuseMigration);
-    console.log('[AuthSessionTest] Migrations 269–273 chạy lặp thành công bằng MySQL CLI.');
+    const auditMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '274-security-alert-reviews.sql'), 'utf8');
+    docker(mysqlArgs, auditMigration);
+    docker(mysqlArgs, auditMigration);
+    console.log('[AuthSessionTest] Migrations 269–274 chạy lặp thành công bằng MySQL CLI.');
   } finally {
     if (containerId && /^[a-f0-9]{64}$/.test(containerId)) docker(['stop', '--time', '5', containerId]);
   }

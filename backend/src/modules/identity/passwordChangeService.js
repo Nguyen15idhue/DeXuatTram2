@@ -95,6 +95,9 @@ async function changePassword(token, expectedId, newPassword) {
       await connection.query('UPDATE auth_password_change_challenges SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ?', [expectedId]);
     });
   });
+  const audit = require('./securityAuditService');
+  const recorded = await audit.recordBestEffort({ actorId: snapshot.id, userId: snapshot.id, action: 'password_change' });
+  return recorded ? {} : { audit_warning: audit.AUDIT_WARNING };
 }
 
 async function deleteExpiredChallenges(limit = 100) {
