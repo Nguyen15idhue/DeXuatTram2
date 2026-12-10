@@ -1,5 +1,5 @@
 const pool = require('./src/utils/db');
-const worker = require('./src/workers/proposalLifecycleWorker');
+const worker = require('./src/modules/proposals/workers/proposalLifecycleWorker');
 
 const results = [];
 const check = (name, ok, extra) => {

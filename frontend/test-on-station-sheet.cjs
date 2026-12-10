@@ -9,7 +9,7 @@ const fixture = (cleanup) => JSON.parse(execFileSync('docker',
   ['exec', '-i', '-w', '/app', 'station-backend', 'node'], {
     encoding: 'utf8',
     input: `
-const pool=require('./src/utils/db');
+const pool=require('../backend/src/utils/db');
 (async()=>{try {
   const email=${JSON.stringify(email)};
   if(${JSON.stringify(cleanup)}) {
@@ -17,7 +17,7 @@ const pool=require('./src/utils/db');
     console.log('null');
   } else {
     const [result]=await pool.query("INSERT INTO users (full_name,email,password,role,status,custom_data) VALUES (?,?,'not-a-login-password','SUPER_ADMIN','ACTIVE','{}')",['ON sheet test',email]);
-    console.log(JSON.stringify(require('./src/modules/identity/auth.service').generateToken(result.insertId,email,'SUPER_ADMIN')));
+    console.log(JSON.stringify(require('../backend/src/modules/identity/authentication/auth.service').generateToken(result.insertId,email,'SUPER_ADMIN')));
   }
 }finally{await pool.end();}})().catch(e=>{console.error(e.message);process.exitCode=1;});
 `

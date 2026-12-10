@@ -10,8 +10,8 @@ test('real Word conversion, fixed PDF, retry, permissions and legacy preservatio
   skip: process.env.RUN_REPORT_DOCUMENT_TESTS !== '1', timeout: 180000
 }, async () => {
   const pool = require('../src/utils/db');
-  const documents = require('../src/services/proposalReportDocumentService');
-  const converter = require('../src/services/libreOfficeService');
+  const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
+  const converter = require('../src/modules/documents/services/libreOfficeService');
   const prefix = `report-doc-${crypto.randomUUID()}`;
   const users = [];
   const proposals = [];
@@ -124,26 +124,26 @@ test('real Word conversion, fixed PDF, retry, permissions and legacy preservatio
     const express = require('express');
     const app = express();
     app.use(express.json());
-    app.use('/api/my-proposals', require('../src/routes/myProposals'));
+    app.use('/api/my-proposals', require('../src/modules/proposals/routes/myProposals'));
     app.use('/api/files', require('../src/routes/files'));
     server = await new Promise(resolve => {
       const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
     });
     const base = `http://127.0.0.1:${server.address().port}/api/my-proposals/${id}/report/documents`;
-    const token = require('../src/modules/identity/auth.service').generateToken(owner.id, '', owner.role);
+    const token = require('../src/modules/identity/authentication/auth.service').generateToken(owner.id, '', owner.role);
     const downloadUrl = `http://127.0.0.1:${server.address().port}/api/files/${converted.pdf_file_id}/download`;
     const download = await fetch(`${downloadUrl}?token=${encodeURIComponent(token)}`, { headers: { Range: 'bytes=0-4' } });
     assert.equal(download.status, 206);
     assert.equal(await download.text(), '%PDF-');
     assert.match(download.headers.get('content-disposition'), /filename\*=UTF-8''/);
     const deniedDownload = await fetch(downloadUrl, { headers: {
-      Authorization: `Bearer ${require('../src/modules/identity/auth.service').generateToken(outsider.id, '', outsider.role)}`
+      Authorization: `Bearer ${require('../src/modules/identity/authentication/auth.service').generateToken(outsider.id, '', outsider.role)}`
     } });
     assert.equal(deniedDownload.status, 403);
     const request = async (actor, suffix, body) => fetch(base + suffix, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${require('../src/modules/identity/auth.service').generateToken(actor.id, '', actor.role)}`,
+        Authorization: `Bearer ${require('../src/modules/identity/authentication/auth.service').generateToken(actor.id, '', actor.role)}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(body)

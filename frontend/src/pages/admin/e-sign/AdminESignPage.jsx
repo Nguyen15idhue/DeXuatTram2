@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../../features/identity/AuthContext";
-import { sessionFetch as fetch } from "../../../features/identity/sessionRequest";
+import { sessionFetch as fetch } from "../../../features/identity/sessions/sessionRequest";
 import { api, API_URL, adminUserService } from "../../../services/api";
 import { AlertCircle, Image as ImageIcon, Loader2, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Button from "../../../components/ui/Button";

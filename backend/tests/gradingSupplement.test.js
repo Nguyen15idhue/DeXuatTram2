@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const grading = require('../src/services/proposalGradingService');
-const grouped = require('../src/services/gradingSupplement');
-const requests = require('../src/services/proposalRequestService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const notifications = require('../src/services/notificationService');
+const grading = require('../src/modules/proposals/services/proposalGradingService');
+const grouped = require('../src/modules/proposals/services/gradingSupplement');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const notifications = require('../src/modules/notifications/services/notificationService');
 
 test('grouped supplement blocks only requesting departments and legacy requests block both', () => {
   const qh = [{ grading_supplement_parts: JSON.stringify({ QH: { reason: 'Bổ sung ảnh' } }) }];

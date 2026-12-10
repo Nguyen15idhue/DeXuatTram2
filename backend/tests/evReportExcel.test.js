@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ExcelJS = require('exceljs');
-const { createWorkbook } = require('../src/services/evReportExcelService');
+const { createWorkbook } = require('../src/modules/reports/services/evReportExcelService');
 
 const row = id => ({
   id, full_name: id === 1 ? '=1+1' : `Khách ${id}`, phone: '0901234567',
@@ -62,7 +62,7 @@ test('export endpoint authorizes only the current EV report manager roles', asyn
   const pass = (req, res, next) => next();
   Module._load = function (request, parent, isMain) {
     if (parent?.filename.endsWith('routes\\evReports.js') || parent?.filename.endsWith('routes/evReports.js')) {
-      if (request === '../middlewares/auth') return {
+      if (request === '../../../middlewares/auth') return {
         requireAuth(req, res, next) {
           if (!req.headers['x-test-role']) return res.sendStatus(401);
           req.user = { role: req.headers['x-test-role'] };
@@ -71,7 +71,7 @@ test('export endpoint authorizes only the current EV report manager roles', asyn
         optionalAuth: pass,
         requireUserManager
       };
-      if (request === '../middlewares/rateLimits') return {
+      if (request === '../../../middlewares/rateLimits') return {
         guestSubmitLimiter: pass, guestTrackLimiter: pass, adminLimiter: pass, excelLimiter: pass, publicDataLimiter: pass
       };
       if (request === '../controllers/evReportController') {
@@ -83,7 +83,7 @@ test('export endpoint authorizes only the current EV report manager roles', asyn
     return nativeLoad.call(this, request, parent, isMain);
   };
   let router;
-  try { router = require('../src/routes/evReports'); } finally { Module._load = nativeLoad; }
+  try { router = require('../src/modules/reports/routes/evReports'); } finally { Module._load = nativeLoad; }
   const app = express();
   app.use('/api/ev-reports', router);
   const server = await new Promise(resolve => {

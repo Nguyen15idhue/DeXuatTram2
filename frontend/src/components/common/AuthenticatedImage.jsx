@@ -4,7 +4,7 @@ import {
   getFileRequestHeaders,
   resolveFileUrl,
 } from "../../utils/authenticatedFileUrl";
-import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
+import { sessionFetch as fetch } from "../../features/identity/sessions/sessionRequest";
 
 export default function AuthenticatedImage({ src, alt, onError, ...props }) {
   const { token } = useAuth();

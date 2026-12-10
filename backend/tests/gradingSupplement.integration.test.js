@@ -38,11 +38,11 @@ test('MySQL serializes grouped requests, version checks, and independent grading
   await setup.query('INSERT INTO station_proposals (id,user_id,status,custom_data) VALUES (?, ?, ?, ?)',
     [id, 9, 'GRADING', JSON.stringify({ legal_document: [1], dkkd_cccd_hkd: [2] })]);
   const pool = require('../src/utils/db');
-  const grading = require('../src/services/proposalGradingService');
-  const grouped = require('../src/services/gradingSupplement');
-  const requests = require('../src/services/proposalRequestService');
-  const lifecycle = require('../src/services/proposalLifecycle');
-  const notifications = require('../src/services/notificationService');
+  const grading = require('../src/modules/proposals/services/proposalGradingService');
+  const grouped = require('../src/modules/proposals/services/gradingSupplement');
+  const requests = require('../src/modules/proposals/services/proposalRequestService');
+  const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+  const notifications = require('../src/modules/notifications/services/notificationService');
   t.mock.method(lifecycle, 'logActivity', async () => {});
   t.mock.method(lifecycle, 'notifyStepReceivers', async () => {});
   t.mock.method(notifications, 'getUserName', async () => 'Người chấm');

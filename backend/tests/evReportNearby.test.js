@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const { getNearbyStations } = require('../src/services/evReportService');
+const { getNearbyStations } = require('../src/modules/reports/services/evReportService');
 
 test('public nearby returns both sources within 50 km, sorted, without proposal details', async t => {
   const longitudeAt = meters => meters / 6371000 * 180 / Math.PI;

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const PizZip = require('pizzip');
 const { PDFDocument } = require('pdf-lib');
-const converter = require('../src/services/libreOfficeService');
+const converter = require('../src/modules/documents/services/libreOfficeService');
 
 test('Word conversion retains three A4 pages and original bytes with complete font variants', {
   skip: process.env.RUN_DOCUMENT_CONVERSION_TESTS !== '1',

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { validateLocalSessionConfig } = require('../src/modules/identity/localSessionConfig');
+const { validateLocalSessionConfig } = require('../src/modules/identity/sessions/localSessionConfig');
 
 test('local session mode fails closed outside a loopback test database', () => {
   const keys = ['AUTH_SESSION_LOCAL_TEST', 'NODE_ENV', 'DB_HOST', 'DB_NAME', 'AUTH_SESSION_TEST_ORIGIN', 'ACCESS_TOKEN_SECRET', 'JWT_SECRET'];

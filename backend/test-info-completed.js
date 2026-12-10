@@ -1,8 +1,8 @@
 const pool = require('./src/utils/db');
-const worker = require('./src/workers/proposalLifecycleWorker');
-const proposalLifecycle = require('./src/services/proposalLifecycle');
-const adminProposalService = require('./src/services/adminProposalService');
-const myProposalService = require('./src/services/myProposalService');
+const worker = require('./src/modules/proposals/workers/proposalLifecycleWorker');
+const proposalLifecycle = require('./src/modules/proposals/services/proposalLifecycle');
+const adminProposalService = require('./src/modules/proposals/services/adminProposalService');
+const myProposalService = require('./src/modules/proposals/services/myProposalService');
 
 const API = 'http://localhost:3000';
 const results = [];

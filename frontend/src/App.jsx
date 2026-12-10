@@ -29,9 +29,9 @@ import RouteFallback from "./components/RouteFallback";
 import { isOnStationFullManager } from "./utils/chargingFulfillment";
 import { canAccessRefund } from "./utils/refundAccess";
 
-const LoginPage = lazy(() => import("./features/identity/pages/LoginPage"));
-const ForgotPasswordPage = lazy(() => import("./features/identity/pages/ForgotPasswordPage"));
-const RegisterPage = lazy(() => import("./features/identity/pages/RegisterPage"));
+const LoginPage = lazy(() => import("./pages/auth/login/LoginPage"));
+const ForgotPasswordPage = lazy(() => import("./pages/auth/forgot-password/ForgotPasswordPage"));
+const RegisterPage = lazy(() => import("./pages/auth/register/RegisterPage"));
 
 const MapPage = lazy(() => import("./pages/user/MapPage"));
 const MyProposalsPage = lazy(() => import("./pages/user/MyProposalsPage"));
@@ -41,7 +41,7 @@ const GuestProposalPage = lazy(
 const EvReportGuestPage = lazy(
   () => import("./pages/public/nhu-cau-sac-xe/EvReportGuestPage"),
 );
-const ProfilePage = lazy(() => import("./features/identity/pages/ProfilePage"));
+const ProfilePage = lazy(() => import("./pages/user/profile/ProfilePage"));
 const HelpPage = lazy(() => import("./pages/public/HelpPage"));
 const FileAccessPage = lazy(() => import("./pages/public/FileAccessPage"));
 

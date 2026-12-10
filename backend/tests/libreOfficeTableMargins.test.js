@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const PizZip = require('pizzip');
 const { DOMParser } = require('@xmldom/xmldom');
-const converter = require('../src/services/libreOfficeService');
+const converter = require('../src/modules/documents/services/libreOfficeService');
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 

@@ -3,10 +3,12 @@ const path = require('node:path');
 const Module = require('node:module');
 const test = require('node:test');
 
-const serviceDirectory = path.resolve(__dirname, '../src/services');
+const serviceDirectory = path.resolve(__dirname, '../src/modules/charging-stations/services');
 
 const loadWithMocks = (filename, mocks) => {
-  const filePath = path.join(serviceDirectory, filename);
+  const filePath = filename === 'warehouseService.js'
+    ? path.resolve(__dirname, '../src/modules/warehouse/services', filename)
+    : path.join(serviceDirectory, filename);
   const nativeLoad = Module._load;
   delete require.cache[filePath];
   Module._load = function (request, parent, isMain) {
@@ -53,7 +55,7 @@ test('shipment failure checks version and receipt state without restocking or ch
       throw new Error(`Unexpected SQL: ${sql}`);
     });
     const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-      '../utils/db': { getConnection: async () => connection },
+      '../../../utils/db': { getConnection: async () => connection },
       './chargingStationAccessService': { assertBackOffice: async () => {}, assertView: async () => {}, hasFullControl: async () => true },
       './chargingStationService': { writeActivity: async () => {} },
       './chargingStationDeploymentService': { refreshStationProgress: async () => {} }
@@ -108,7 +110,7 @@ test('shipment failure checks version and receipt state without restocking or ch
         return [[]];
       }
     };
-    const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../utils/db': pool });
+    const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../../../utils/db': pool });
     try {
       const summary = await service.getSummary(5, pool, { allowReview: true });
       assert.equal(summary.needs_review, true);
@@ -129,7 +131,7 @@ test('shipment failure checks version and receipt state without restocking or ch
       query: async sql => sql.includes('snapshot_count')
         ? [[{ id: 5, chot_so_luong_tru: [{}], snapshot_count: 1 }]] : [[]]
     };
-    const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../utils/db': pool });
+    const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../../../utils/db': pool });
     try {
       await assert.rejects(service.getSummary(5, pool, { allowReview: true }), /Database unavailable/);
       assert.equal(connection.calls.includes('rollback'), true);
@@ -150,7 +152,7 @@ test('overview reads committed quantities without resolving pole names or starti
       return [[]];
     }
   };
-  const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../utils/db': pool });
+  const { service, restore } = loadWithMocks('chargingStationShippingService.js', { '../../../utils/db': pool });
   try {
     const summary = await service.getSummary(5, pool, { initialize: false });
     assert.equal(summary.totals.committed, 5);
@@ -172,7 +174,7 @@ test('createExport requires a request id before any inventory or shipment write'
     assertView: async () => {}
   };
   const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-    '../utils/db': pool,
+    '../../../utils/db': pool,
     './chargingStationAccessService': access
   });
 
@@ -217,7 +219,7 @@ test('createExport returns an identical prior request without decrementing stock
     assertView: async () => {}
   };
   const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-    '../utils/db': pool,
+    '../../../utils/db': pool,
     './chargingStationAccessService': access
   });
 
@@ -245,8 +247,8 @@ test('generic warehouse station exports delegate to the commitment-aware shippin
     }
   };
   const { service, restore } = loadWithMocks('warehouseService.js', {
-    '../utils/db': {},
-    './chargingStationShippingService': shipping
+    '../../../utils/db': {},
+    '../../charging-stations/services/chargingStationShippingService': shipping
   });
   const connection = {};
   const payload = {
@@ -304,7 +306,7 @@ test('return requests can reserve undelivered quantities but never return receiv
   };
   const stationService = { writeActivity: async () => {} };
   const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-    '../utils/db': { getConnection: async () => connection },
+    '../../../utils/db': { getConnection: async () => connection },
     './chargingStationAccessService': access,
     './chargingStationService': stationService
   });
@@ -352,7 +354,7 @@ for (const [historical, stockExempt] of [[0, 0], [1, 0], [0, 1]]) {
       throw new Error(`Unexpected query: ${sql}`);
     });
     const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-      '../utils/db': { getConnection: async () => connection },
+      '../../../utils/db': { getConnection: async () => connection },
       './chargingStationAccessService': { assertBackOffice: async () => {}, assertView: async () => {}, hasFullControl: async () => true },
       './chargingStationService': { writeActivity: async () => {} }
     });
@@ -384,7 +386,7 @@ for (const [historical, stockExempt] of [[0, 0], [1, 0], [0, 1]]) {
       throw new Error(`Unexpected query: ${sql}`);
     });
     const { service, restore } = loadWithMocks('chargingStationShippingService.js', {
-      '../utils/db': { getConnection: async () => connection },
+      '../../../utils/db': { getConnection: async () => connection },
       './chargingStationAccessService': { assertBackOffice: async () => {}, assertView: async () => {}, hasFullControl: async () => true },
       './chargingStationService': { writeActivity: async () => {} },
       './chargingStationDeploymentService': { refreshStationProgress: async () => {} }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Play } from 'lucide-react';
 import { helpFileUrl, youtubeEmbedUrl, youtubeVideoId } from '../../services/helpApi';
-import { sessionMode } from '../../features/identity/sessionRequest';
+import { sessionMode } from '../../features/identity/sessions/sessionRequest';
 import AuthenticatedImage from '../common/AuthenticatedImage';
 import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
 

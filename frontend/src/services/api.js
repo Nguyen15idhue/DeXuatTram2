@@ -1,7 +1,7 @@
 import { notifyProposalTaskCountsChanged } from '../utils/proposalTaskCounts';
 import { notifyChargingStationTaskCountsChanged } from '../utils/chargingStationTaskCounts';
 import { notifyLeadTaskCountsChanged } from '../utils/leadTaskCounts';
-import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../features/identity/sessionRequest';
+import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../features/identity/sessions/sessionRequest';
 
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 

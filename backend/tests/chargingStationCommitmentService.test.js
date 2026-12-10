@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/chargingStationCommitmentService');
-const commitmentAmounts = require('../src/services/proposalCommitmentAmounts');
+const service = require('../src/modules/charging-stations/services/chargingStationCommitmentService');
+const commitmentAmounts = require('../src/modules/proposals/services/proposalCommitmentAmounts');
 
 const superAdmin = { id: 8, role: 'SUPER_ADMIN' };
 test.after(() => pool.end());

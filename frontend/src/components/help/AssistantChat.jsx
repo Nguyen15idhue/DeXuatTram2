@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Send, X, Sparkles, RefreshCw, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
 import { useAuth } from '../../features/identity/AuthContext';
-import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../../features/identity/sessionRequest';
+import { assertSessionToken, sessionFetch as fetch, sessionMode } from '../../features/identity/sessions/sessionRequest';
 import { api, API_URL } from '../../services/api';
 import MarkdownText from './MarkdownText';
 import { HelpImage } from './HelpMedia';

@@ -5,15 +5,15 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const mysql = require('mysql2');
 const pool = require('../src/utils/db');
-const proposals = require('../src/services/adminProposalService');
-const requests = require('../src/services/proposalRequestService');
-const users = require('../src/services/adminUserService');
-const access = require('../src/services/proposalAccessService');
-const dynamic = require('../src/services/dynamicUtils');
+const proposals = require('../src/modules/proposals/services/adminProposalService');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
+const users = require('../src/modules/identity/accounts/adminUser.service');
+const access = require('../src/modules/proposals/services/proposalAccessService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
 const { values, addInFilter } = require('../src/utils/multiValueFilter');
-const { addProposalAdvancedFilters, patternForNormalizedRegion } = require('../src/utils/proposalAdvancedFilters');
-const approvals = require('../src/services/proposalApprovalService');
-const reports = require('../src/services/proposalReportService');
+const { addProposalAdvancedFilters, patternForNormalizedRegion } = require('../src/modules/proposals/utils/proposalAdvancedFilters');
+const approvals = require('../src/modules/proposals/services/proposalApprovalService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
 
 test('approval filter options require approval access and restrict options to approval records', async t => {
   t.mock.method(reports, 'resolveScope', async user => user);
@@ -34,8 +34,8 @@ test('proposal APIs accept repeated values and retain existing single-value para
   const express = require('express');
   const app = express();
   app.use((req, res, next) => { req.user = { id: 99, role: 'SUPER_ADMIN' }; next(); });
-  app.get('/proposals', require('../src/controllers/adminProposalController').getAll);
-  app.get('/requests', require('../src/controllers/proposalRequestController').list);
+  app.get('/proposals', require('../src/modules/proposals/controllers/adminProposalController').getAll);
+  app.get('/requests', require('../src/modules/proposals/controllers/proposalRequestController').list);
   let proposalArgs;
   let requestArgs;
   t.mock.method(proposals, 'getAllProposals', async (...args) => {
@@ -79,9 +79,9 @@ test('multi-value filters preserve punctuation and parameterize values', () => {
 test('proposal export formats consume filtered rows and preserve workbook shapes', async t => {
   const express = require('express');
   const ExcelJS = require('exceljs');
-  const excel = require('../src/services/excelService');
-  const proximity = require('../src/services/proximityService');
-  const importJobs = require('../src/services/importJobService');
+  const excel = require('../src/modules/dynamic-data/services/excelService');
+  const proximity = require('../src/modules/maps/services/proximityService');
+  const importJobs = require('../src/modules/dynamic-data/services/importJobService');
   const previousFrontendUrl = process.env.FRONTEND_URL;
   process.env.FRONTEND_URL = 'https://frontend.example';
   t.after(() => {
@@ -292,7 +292,7 @@ test('proposal filters apply unions within each field and preserve scope before 
     assert.equal((await requestList('UPDATE_INFO', '20')).pagination.total, 1);
     assert.equal((await requestList(['UPDATE_INFO', 'SUPPLEMENT'], ['999'])).pagination.total, 0);
 
-    const filename = require.resolve('../src/services/excelService');
+    const filename = require.resolve('../src/modules/dynamic-data/services/excelService');
     const excel = new Module(filename, module);
     excel.filename = filename;
     excel.paths = Module._nodeModulePaths(require('node:path').dirname(filename));
@@ -319,7 +319,7 @@ test('proposal filters apply unions within each field and preserve scope before 
         tracking_code = CONCAT('TRACK-', id);
     `);
     t.mock.method(proposals, 'getBranchUserIds', async () => [10, 11]);
-    const review = require('../src/services/proposalReviewService');
+    const review = require('../src/modules/proposals/services/proposalReviewService');
     t.mock.method(review, 'resolveReviewer', async user => ({ roleKey: user.isTgd ? review.REVIEW_ROLE.TGD : 'GDTTKD' }));
     const admin = { id: 99, role: 'SUPER_ADMIN' };
     const sales = { id: 10, role: 'SALES' };
@@ -354,7 +354,7 @@ test('proposal filters apply unions within each field and preserve scope before 
     await assertListMatchesExport({ lead_link: 'yes' }, admin, [1, 3, 4]);
     await assertListMatchesExport({ lead_link: 'no', date_from: '2026-01-05' }, sales, [5, 6]);
 
-    const organizational = await require('../src/services/proposalReviewScope').build(
+    const organizational = await require('../src/modules/proposals/services/proposalReviewScope').build(
       { id: 10, department: 'Phòng A, B', region: null },
       [
         { id: 10, parent_id: null, custom_data: { department: 'Phòng A, B' } },
@@ -363,7 +363,7 @@ test('proposal filters apply unions within each field and preserve scope before 
       ]
     );
     const scopeParams = [];
-    const scopeSql = require('../src/services/proposalReviewScope').sql(organizational, scopeParams);
+    const scopeSql = require('../src/modules/proposals/services/proposalReviewScope').sql(organizational, scopeParams);
     for (const [id, expected] of [[1, 1], [2, 1], [3, 0], [5, 1], [6, 1], [7, 0]]) {
       const sql = mysql.format(`SELECT COUNT(*) FROM station_proposals p WHERE p.id = ? AND ${scopeSql}`, [id, ...scopeParams]);
       assert.equal(run(`USE \`${database}\`; ${sql};`)[0].total, expected, `proposal ${id}`);

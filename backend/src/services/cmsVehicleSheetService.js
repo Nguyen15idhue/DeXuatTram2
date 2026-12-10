@@ -1,7 +1,7 @@
 const { google } = require("googleapis");
 const { setTimeout: sleep } = require("node:timers/promises");
 const cmsApi = require("./cmsApiService");
-const reports = require("./cmsReportService");
+const reports = require("../modules/reports/services/cmsReportService");
 
 const TAB_NAME_DEFAULT = "thong_tin_xe";
 const HEADERS = [

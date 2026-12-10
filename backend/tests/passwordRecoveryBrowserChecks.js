@@ -42,15 +42,15 @@ module.exports = async function passwordRecoveryBrowserChecks(db) {
     userId = insert.insertId;
     mail.sendMail = async message => { assert.equal(message.to, email); messages.push(message); return { messageId: 'fixture' }; };
     const app = express();
-    app.use('/api/auth', require('../src/modules/identity/authAbuse.middleware').ingress);
+    app.use('/api/auth', require('../src/modules/identity/security/authAbuse.middleware').ingress);
     app.use(express.json());
-    app.use('/api/auth/session', require('../src/modules/identity/session.routes').createSessionRoutes({
+    app.use('/api/auth/session', require('../src/modules/identity/sessions/session.routes').createSessionRoutes({
       origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true, enforcePasswordPolicy: true,
     }));
-    app.use('/api/auth', require('../src/modules/identity/auth.routes'));
+    app.use('/api/auth', require('../src/modules/identity/authentication/auth.routes'));
     server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     const backendPort = server.address().port;
-    const recovery = require('../src/modules/identity/passwordRecoveryService');
+    const recovery = require('../src/modules/identity/credentials/passwordRecoveryService');
     let running = false;
     timer = setInterval(async () => {
       if (running) return;
@@ -82,7 +82,7 @@ module.exports = async function passwordRecoveryBrowserChecks(db) {
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
     const page = await context.newPage();
-    const abuse = require('../src/modules/identity/authAbuseService');
+    const abuse = require('../src/modules/identity/security/authAbuseService');
     if (abuse.config()) {
       for (let i = 0; i < 20; i++) {
         try { await abuse.consume([abuse.rate('login_ip', '127.0.0.1', 20, abuse.MINUTE)]); }

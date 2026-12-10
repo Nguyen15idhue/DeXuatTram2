@@ -2,7 +2,7 @@ import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { getFileRequestHeaders, getFileRequestUrl } from './authenticatedFileUrl';
-import { sessionFetch as fetch } from '../features/identity/sessionRequest';
+import { sessionFetch as fetch } from '../features/identity/sessions/sessionRequest';
 
 export const getFileUrl = getFileRequestUrl;
 

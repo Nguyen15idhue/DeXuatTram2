@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { getPasswordRecoveryConfig } = require('../src/modules/identity/passwordRecoveryConfig');
-const { normalizeIdentifier } = require('../src/modules/identity/passwordRecoveryService');
+const { getPasswordRecoveryConfig } = require('../src/modules/identity/credentials/passwordRecoveryConfig');
+const { normalizeIdentifier } = require('../src/modules/identity/credentials/passwordRecoveryService');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -38,7 +38,7 @@ test('identifier normalization shares phone buckets and rejects malformed input'
 test('local configurator enables recovery without rotating existing keys or changing OTP and refuses unsafe input', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'recovery-config-'));
   try {
-    for (const relative of ['scripts/configure-session-local.js', 'src/modules/identity/passwordRecoveryConfig.js', 'src/integrations/mail/smtp.js']) {
+    for (const relative of ['scripts/configure-session-local.js', 'src/modules/identity/credentials/passwordRecoveryConfig.js', 'src/integrations/mail/smtp.js']) {
       const target = path.join(directory, 'backend', relative);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.copyFileSync(path.resolve(__dirname, '..', relative), target);

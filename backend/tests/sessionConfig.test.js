@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { validateSessionConfig } = require('../src/modules/identity/sessionConfig');
+const { validateSessionConfig } = require('../src/modules/identity/sessions/sessionConfig');
 
 test('regular sessions support Docker DBs but require HTTPS or explicit loopback HTTP', () => {
   const keys = ['AUTH_SESSION_ENABLED', 'AUTH_SESSION_LOCAL_TEST', 'AUTH_SESSION_ORIGIN',

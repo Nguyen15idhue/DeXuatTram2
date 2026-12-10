@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const { sanitizeHelpHtml } = require('../src/services/helpHtml');
-const helpService = require('../src/services/helpService');
+const { sanitizeHelpHtml } = require('../src/modules/help-assistant/services/helpHtml');
+const helpService = require('../src/modules/help-assistant/services/helpService');
 
 test('help HTML retains supported formatting and trusted YouTube embeds', () => {
   const html = sanitizeHelpHtml('<h2>Hướng dẫn</h2><table><tbody><tr><td colspan="2">Nội dung</td></tr></tbody></table><img src="/api/files/8/image" alt="Ảnh"><div data-youtube-video><iframe src="https://www.youtube-nocookie.com/embed/abc_123" allowfullscreen></iframe></div>');

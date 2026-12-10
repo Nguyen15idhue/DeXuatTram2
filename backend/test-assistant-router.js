@@ -6,7 +6,7 @@ process.env.OPENROUTER_MODEL = 'openrouter-test';
 const gemini = require('./src/services/assistant/gemini');
 const openrouter = require('./src/services/assistant/openrouter');
 const router = require('./src/services/assistant/router');
-const assistantService = require('./src/services/assistantService');
+const assistantService = require('./src/modules/help-assistant/services/assistantService');
 
 const results = [];
 const check = (name, ok, extra) => {

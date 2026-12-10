@@ -7,8 +7,12 @@ const { createRequire } = require('node:module');
 const { PDFDocument, PDFRawStream, decodePDFRawStream, StandardFonts } = require('pdf-lib');
 const JSZip = require('jszip');
 
-const serviceDirectory = path.resolve(__dirname, '..', 'src', 'services');
+const proposalServiceDirectory = path.resolve(__dirname, '..', 'src', 'modules', 'proposals', 'services');
+const documentServiceDirectory = path.resolve(__dirname, '..', 'src', 'modules', 'documents', 'services');
 const loadService = async (name, mocks) => {
+  const serviceDirectory = name === 'signedDocumentService.js'
+    ? documentServiceDirectory
+    : proposalServiceDirectory;
   const filename = path.join(serviceDirectory, name);
   const nativeRequire = createRequire(filename);
   const module = { exports: {} };
@@ -137,7 +141,7 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
   };
   const signedDocuments = actualStamping
     ? await loadService('signedDocumentService.js', {
-      '../utils/db': pool, './fileService': fileService, './signatureSnapshotService': snapshots
+      '../../../utils/db': pool, '../../../services/fileService': fileService, './signatureSnapshotService': snapshots
     })
     : { validateSignature: async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -145,26 +149,26 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     } };
   let approvals;
   const mocks = {
-    '../utils/db': pool,
-    './dynamicUtils': { getFieldDefinitionsByEntity: async () => [], mergeData: row => row, enrichUserFields: async row => row },
+    '../../../utils/db': pool,
+    '../../dynamic-data/services/dynamicUtils': { getFieldDefinitionsByEntity: async () => [], mergeData: row => row, enrichUserFields: async row => row },
     './proposalProgressService': { getProgress: async () => ({ requests: [], activity: [] }) },
-    './chargingStationService': { createFromApprovedProposal: async () => {} },
+    '../../charging-stations/services/chargingStationService': { createFromApprovedProposal: async () => {} },
     './proposalReportService': reports,
     './proposalApprovalService': { buildProposalFilesZip: (...args) => approvals.buildProposalFilesZip(...args) },
     './proposalGradingService': { parseCustomData: (value) => value || {}, toFileSummaries: () => [] },
     './proposalReviewService': { resolveRoleKey: () => null },
     './proposalReportDocumentService': { getSigningDocuments: async () => documents, listDocuments: async () => documents },
-    './notificationService': notifications,
+    '../../notifications/services/notificationService': notifications,
     './proposalLifecycle': lifecycle,
     './proposalChairmanFileService': {
       normalizeFiles: (files, documents) => (files || documents).map(file => file.id ?? file.file_id),
       validate: async () => {},
       list: async () => chairmanFiles
     },
-    './signedDocumentService': signedDocuments,
-    './signatureSnapshotService': snapshots,
-    './fileService': fileService,
-    '../controllers/fileController': { canAccessFile: async () => true }
+    '../../documents/services/signedDocumentService': signedDocuments,
+    '../../documents/services/signatureSnapshotService': snapshots,
+    '../../../services/fileService': fileService,
+    '../../../controllers/fileController': { canAccessFile: async () => true }
   };
   const signatures = await loadService('proposalSignatureService.js', mocks);
   approvals = await loadService('proposalApprovalService.js', { ...mocks, './proposalSignatureService': signatures });
@@ -353,9 +357,9 @@ test('actual two-size PDF stamping and ZIP preserve document-specific images, co
     word.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>TEST</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>');
     await fs.writeFile(path.join(root, 'original.docx'), await word.generateAsync({ type: 'nodebuffer' }));
     const wordService = await loadService('signedDocumentService.js', {
-      '../utils/db': { query: async () => { throw new Error('Must not read deleted profile signature'); } },
+      '../../../utils/db': { query: async () => { throw new Error('Must not read deleted profile signature'); } },
       './signatureSnapshotService': snapshots,
-      './fileService': { getFilePath: async () => ({
+      '../../../services/fileService': { getFilePath: async () => ({
         file: { id: 201, original_name: 'original.docx', mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
         filePath: path.join(root, 'original.docx')
       }) }

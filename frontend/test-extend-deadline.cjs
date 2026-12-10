@@ -1,6 +1,6 @@
 const { chromium } = require('playwright');
 const mysql = require('../backend/node_modules/mysql2/promise');
-const proposalService = require('../backend/src/services/proposalService');
+const proposalService = require('../backend/src/modules/proposals/services/proposalService');
 
 const BASE = 'http://localhost:5173';
 const API = 'http://localhost:3000';

@@ -1,9 +1,9 @@
 require('dotenv').config();
 const path = require('path');
 const pool = require('../src/utils/db');
-const snapshots = require('../src/services/signatureSnapshotService');
-const signedDocuments = require('../src/services/signedDocumentService');
-const { SIGNATURE_DIR } = require('../src/services/signatureService');
+const snapshots = require('../src/modules/documents/services/signatureSnapshotService');
+const signedDocuments = require('../src/modules/documents/services/signedDocumentService');
+const { SIGNATURE_DIR } = require('../src/modules/documents/services/signatureService');
 
 const legacyPath = (url) => {
   const prefix = '/files/signatures/';

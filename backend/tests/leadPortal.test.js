@@ -7,10 +7,10 @@ process.env.JWT_SECRET = 'lead-portal-test';
 process.env.LEAD_PORTAL_USER_ID = '51';
 process.env.ACCESS_TOKEN_SECRET = 'a1'.repeat(32);
 const pool = require('../src/utils/db');
-const sessions = require('../src/modules/identity/sessionService');
-const { signAccessToken } = require('../src/modules/identity/accessTokens');
+const sessions = require('../src/modules/identity/sessions/sessionService');
+const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
 const { restrictLeadPortal, requireAuth, optionalAuth, requireLeadManager, requireLeadWriter } = require('../src/middlewares/auth');
-const leadAccess = require('../src/services/leadAccessService');
+const leadAccess = require('../src/modules/leads/services/leadAccessService');
 
 test('only the configured active MKT can manage all leads, without changing its actor role', async () => {
   const executor = {

@@ -2,8 +2,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionAuthProvider, useAuth } from '../src/features/identity/AuthContext';
-import LoginPage from '../src/features/identity/pages/LoginPage';
-import ProfilePage from '../src/features/identity/pages/ProfilePage';
+import LoginPage from '../src/pages/auth/login/LoginPage';
+import ProfilePage from '../src/pages/user/profile/ProfilePage';
 
 function Content() {
   const { user, loading } = useAuth();

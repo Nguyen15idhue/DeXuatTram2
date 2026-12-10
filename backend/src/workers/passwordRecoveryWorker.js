@@ -1,6 +1,6 @@
-const recovery = require('../modules/identity/passwordRecoveryService');
+const recovery = require('../modules/identity/credentials/passwordRecoveryService');
 
-const { AuthAbuseError } = require('../modules/identity/authAbuseService');
+const { AuthAbuseError } = require('../modules/identity/security/authAbuseService');
 
 function start() {
   let running = false;

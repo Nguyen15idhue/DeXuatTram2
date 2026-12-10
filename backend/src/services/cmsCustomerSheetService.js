@@ -1,5 +1,5 @@
 const cmsApi = require('./cmsApiService');
-const reports = require('./cmsReportService');
+const reports = require('../modules/reports/services/cmsReportService');
 const { createKeyedSheetWriter } = require('./cmsVehicleSheetService');
 
 const TAB_NAME = 'Danh_sach_khach_hang';

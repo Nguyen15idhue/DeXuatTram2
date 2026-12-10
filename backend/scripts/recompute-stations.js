@@ -1,6 +1,6 @@
 require('dotenv').config();
 const pool = require('../src/utils/db');
-const dynamicEngineService = require('../src/services/dynamicEngineService');
+const dynamicEngineService = require('../src/modules/dynamic-data/services/dynamicEngineService');
 
 async function main() {
   const [rows] = await pool.query('SELECT id, custom_data FROM stations ORDER BY id');

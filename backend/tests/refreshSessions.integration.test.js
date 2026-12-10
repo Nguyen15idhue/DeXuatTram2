@@ -30,12 +30,12 @@ async function runMigrationWithDelimiters(connection, sql) {
 
 async function exercisePasswordAndLockFlows(setup, sessions, baseId, migrationApplied) {
   const express = require('express');
-  const authService = require('../src/modules/identity/auth.service');
-  const authController = require('../src/modules/identity/auth.controller');
-  const adminUserService = require('../src/services/adminUserService');
-  const adminUserController = require('../src/controllers/adminUserController');
+  const authService = require('../src/modules/identity/authentication/auth.service');
+  const authController = require('../src/modules/identity/authentication/auth.controller');
+  const adminUserService = require('../src/modules/identity/accounts/adminUser.service');
+  const adminUserController = require('../src/modules/identity/accounts/adminUser.controller');
   const { requireAuth, optionalAuth, requireAdmin, requireUserAccountManager } = require('../src/middlewares/auth');
-  const { signAccessToken } = require('../src/modules/identity/accessTokens');
+  const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
   const password = randomBytes(16).toString('hex');
   const hash = await bcrypt.hash(password, 4);
   const ids = [baseId, baseId + 1, baseId + 2, baseId + 3, baseId + 4];
@@ -156,11 +156,11 @@ async function exercisePasswordAndLockFlows(setup, sessions, baseId, migrationAp
     assert.equal(newUsers[0].token_version, 0);
     if (migrationApplied) assert.equal(newUsers[0].stamped, 1);
 
-    const dynamicEngine = require('../src/services/dynamicEngineService');
+    const dynamicEngine = require('../src/modules/dynamic-data/services/dynamicEngineService');
     const originalCompute = dynamicEngine.computePostFormulas;
     try {
       dynamicEngine.computePostFormulas = async () => ({});
-      const { runImportRows } = require('../src/services/excelImportRunner');
+      const { runImportRows } = require('../src/modules/dynamic-data/services/excelImportRunner');
       const imported = await runImportRows({
         jobId: 'auth-test', entity: 'users', params: {},
         rows: [{ rowNumber: 1, fixedData: { full_name: 'Imported', email: `imported-${baseId}@example.test`, password }, dynamicData: {} }],
@@ -185,13 +185,13 @@ async function exercisePasswordAndLockFlows(setup, sessions, baseId, migrationAp
 
 async function exercisePolicyRoutes(setup, sessions) {
   const express = require('express');
-  const { createSessionRoutes } = require('../src/modules/identity/session.routes');
-  const { signAccessToken } = require('../src/modules/identity/accessTokens');
+  const { createSessionRoutes } = require('../src/modules/identity/sessions/session.routes');
+  const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
   const { requireAuth, optionalAuth, restrictLeadPortal } = require('../src/middlewares/auth');
   const { sessionLoginLimiter } = require('../src/middlewares/rateLimits');
-  const { generateToken, generateLegacyToken } = require('../src/modules/identity/auth.service');
-  const { getLegacyTransition, startLocalLegacyTransition, initializeSessionPolicy } = require('../src/modules/identity/legacyTransition');
-  const passwordChanges = require('../src/modules/identity/passwordChangeService');
+  const { generateToken, generateLegacyToken } = require('../src/modules/identity/authentication/auth.service');
+  const { getLegacyTransition, startLocalLegacyTransition, initializeSessionPolicy } = require('../src/modules/identity/sessions/legacyTransition');
+  const passwordChanges = require('../src/modules/identity/credentials/passwordChangeService');
   const origin = 'http://localhost:5174';
   const password = randomBytes(16).toString('hex');
   const passwordHash = await bcrypt.hash(password, 4);
@@ -207,8 +207,8 @@ async function exercisePolicyRoutes(setup, sessions) {
   sessionLoginLimiter.resetKey('127.0.0.1');
   const app = express();
   app.use(express.json(), restrictLeadPortal);
-  app.post('/legacy-login', require('../src/modules/identity/auth.controller').login);
-  app.post('/legacy-register', require('../src/modules/identity/auth.controller').register);
+  app.post('/legacy-login', require('../src/modules/identity/authentication/auth.controller').login);
+  app.post('/legacy-register', require('../src/modules/identity/authentication/auth.controller').register);
   app.use('/api/auth/session', createSessionRoutes({
     origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true, enforcePasswordPolicy: true,
   }));
@@ -783,7 +783,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     password: process.env.DB_PASSWORD, database: process.env.DB_NAME, multipleStatements: true,
   });
   const pool = require('../src/utils/db');
-  const sessions = require('../src/modules/identity/sessionService');
+  const sessions = require('../src/modules/identity/sessions/sessionService');
   try {
     await setup.query(`CREATE TABLE users (
       id INT PRIMARY KEY AUTO_INCREMENT, email VARCHAR(100) UNIQUE, phone VARCHAR(20), password VARCHAR(255),
@@ -870,9 +870,9 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     process.env.LEAD_PORTAL_USER_ID = '2';
     process.env.RATE_LIMIT_SESSION_LOGIN_MAX = '6';
     const express = require('express');
-    const { signAccessToken } = require('../src/modules/identity/accessTokens');
+    const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
     const { requireAuth, optionalAuth, restrictLeadPortal } = require('../src/middlewares/auth');
-    const { createSessionRoutes } = require('../src/modules/identity/session.routes');
+    const { createSessionRoutes } = require('../src/modules/identity/sessions/session.routes');
     const origin = 'http://localhost:5174';
     const previousNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
@@ -885,7 +885,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const app = express();
     app.use(express.json(), restrictLeadPortal);
     app.use('/api/auth/session', createSessionRoutes({ origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true }));
-    app.use('/api/admin/auth-sessions', require('../src/modules/identity/sessionAdmin.routes'));
+    app.use('/api/admin/auth-sessions', require('../src/modules/identity/sessions/sessionAdmin.routes'));
     app.get('/api/admin/leads', requireAuth, (req, res) => res.json(req.user));
     app.get('/api/admin/reports', requireAuth, (req, res) => res.json(req.user));
     app.get('/api/proposals', optionalAuth, (req, res) => res.json({ role: req.user?.role || 'guest' }));
@@ -1029,7 +1029,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     await runMigrationWithDelimiters(setup, policyMigration);
     await runMigrationWithDelimiters(setup, policyMigration);
     await exercisePasswordAndLockFlows(setup, sessions, 20, true);
-    const { getPasswordStatus } = require('../src/modules/identity/passwordPolicy');
+    const { getPasswordStatus } = require('../src/modules/identity/credentials/passwordPolicy');
     assert.deepEqual(await getPasswordStatus(1), { enabled: false, expired: false });
     await setup.query('UPDATE auth_security_policy SET password_policy_enabled_at = DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 89 DAY) WHERE id = 1');
     assert.deepEqual(await getPasswordStatus(1), { enabled: true, expired: false });
@@ -1076,7 +1076,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const auditMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '274-security-alert-reviews.sql'), 'utf8');
     await setup.query(auditMigration);
     await setup.query(auditMigration);
-    const audit = require('../src/modules/identity/securityAuditService');
+    const audit = require('../src/modules/identity/security/securityAuditService');
     assert.equal(await audit.recordBestEffort({ actorId: 1, userId: 1, action: 'login_success' }), true);
     const loginEvents = await audit.listEvents({ action: 'login_success', user_id: 1, limit: 100 });
     assert.ok(loginEvents.data.some(row => row.actor_id === 1));
@@ -1100,7 +1100,7 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const [remainingReviews] = await setup.query('SELECT id FROM security_alert_reviews WHERE event_id=?', [alertId]);
     assert.equal(remainingReviews.length, 0);
   } finally {
-    await require('../src/modules/identity/securityAuditService').close();
+    await require('../src/modules/identity/security/securityAuditService').close();
     await pool.end();
     await setup.end();
   }

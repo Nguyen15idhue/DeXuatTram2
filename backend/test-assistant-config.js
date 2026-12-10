@@ -1,6 +1,6 @@
-const configService = require('./src/services/assistantConfigService');
+const configService = require('./src/modules/help-assistant/services/assistantConfigService');
 const router = require('./src/services/assistant/router');
-const assistantService = require('./src/services/assistantService');
+const assistantService = require('./src/modules/help-assistant/services/assistantService');
 const pool = require('./src/utils/db');
 
 const results = [];

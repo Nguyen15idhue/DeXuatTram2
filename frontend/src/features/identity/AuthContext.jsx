@@ -7,16 +7,18 @@ import {
   useRef,
 } from "react";
 import { authService, resetAuthExpiredFlag, API_URL } from "../../services/api";
-import { createSessionCoordinator, STORAGE_KEY } from "./sessionCoordinator";
-import { registerSessionCoordinator } from "./sessionRequest";
-import { sessionMode } from "./sessionMode";
-import { readAuthResponse } from "./authRetry";
+import { createSessionCoordinator, STORAGE_KEY } from "./sessions/sessionCoordinator";
+import { registerSessionCoordinator } from "./sessions/sessionRequest";
+import { sessionMode } from "./sessions/sessionMode";
+import { readAuthResponse } from "./authentication/authRetry";
 
 const AuthContext = createContext(null);
 
 const REMEMBER_PREF_KEY = "remember_login";
 const REMEMBER_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const EXPIRY_CHECK_INTERVAL_MS = 30 * 1000;
+const TOKEN_REFRESH_INTERVAL_MS = 2 * 60 * 1000;
+const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000;
 
 async function legacyAuthenticate(action, body) {
   const response = await window.fetch(`${API_URL}/auth/${action}`, {
@@ -433,6 +435,36 @@ export const SessionAuthProvider = ({ children }) => {
     return () => {
       active = false;
       for (const type of ["pointerdown", "keydown", "wheel"]) document.removeEventListener(type, onActivity, options);
+    };
+  }, [coordinator, user?.id, account?.session.generation, account?.session.sessionId]);
+
+  useEffect(() => {
+    if (!user?.id || !account?.session) return undefined;
+    const expected = account.session;
+    let active = true;
+    let pending = false;
+    const ensureFresh = async () => {
+      if (!active || pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        await coordinator.refresh(expected, TOKEN_REFRESH_MARGIN_MS, true);
+      } catch (error) {
+        if (active && error?.code === "SESSION_CHANGED") {
+          try {
+            coordinator.storageChanged();
+          } catch {}
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(ensureFresh, TOKEN_REFRESH_INTERVAL_MS);
+    document.addEventListener("visibilitychange", ensureFresh);
+    ensureFresh();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", ensureFresh);
     };
   }, [coordinator, user?.id, account?.session.generation, account?.session.sessionId]);
 

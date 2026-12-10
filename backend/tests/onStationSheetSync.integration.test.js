@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/onStationSheetSyncService');
+const service = require('../src/modules/charging-stations/services/onStationSheetSyncService');
 
 test('snapshot deletion and concurrent queue versions survive reconciliation', {
   skip: process.env.ON_SHEET_SYNC_INTEGRATION !== '1'

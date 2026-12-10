@@ -2,18 +2,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mysql = require('mysql2/promise');
 const pool = require('../src/utils/db');
-const station = require('../src/services/chargingStationService');
-const override = require('../src/services/chargingStationOverrideService');
-const deployment = require('../src/services/chargingStationDeploymentService');
-const carriers = require('../src/services/shippingCarrierService');
-const shipping = require('../src/services/chargingStationShippingService');
-const work = require('../src/services/chargingStationWorkService');
+const station = require('../src/modules/charging-stations/services/chargingStationService');
+const override = require('../src/modules/charging-stations/services/chargingStationOverrideService');
+const deployment = require('../src/modules/charging-stations/services/chargingStationDeploymentService');
+const carriers = require('../src/modules/warehouse/services/shippingCarrierService');
+const shipping = require('../src/modules/charging-stations/services/chargingStationShippingService');
+const work = require('../src/modules/charging-stations/services/chargingStationWorkService');
 const superUser = { id: 1, role: 'SUPER_ADMIN' };
 const ctx = { actorId: 1, actorRole: 'SUPER_ADMIN' };
 test.after(() => pool.end());
 
 test('new shipments enforce readiness but idempotent retries remain valid', async t => {
-  const access = require('../src/services/chargingStationAccessService');
+  const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
   t.mock.method(access, 'assertBackOffice', async () => {});
   t.mock.method(access, 'assertView', async () => {});
   const request = {
@@ -111,7 +111,7 @@ test('direct delivery delegates receipts, preserves existing JSON and advanced p
 
 test('delivery override rejects cancelled stations, invalid values, forged JSON and blank reasons without writes', async t => {
   const { calls, connection } = deliveryFixture(t, { status: 'CANCELLED' });
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: false }));
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: false }));
   const request = { delivery_completed: true, reason: 'Confirm delivery',
     expected_token: await override.getEditToken(1, connection) };
   await assert.rejects(override.update(1, request, ctx), { statusCode: 409 });
@@ -143,7 +143,7 @@ test('delivery completion is rolled back when its audit cannot be saved', async 
 
 test('Back Office can perform direct delivery with the same token and reason safeguards and its real actor', async t => {
   const { calls, connection } = deliveryFixture(t);
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: true }));
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: true }));
   const actor = { actorId: 42, actorRole: 'SALES' };
   const token = await override.getEditToken(1, connection);
   await assert.rejects(override.update(1, { delivery_completed: true, reason: '', expected_token: token }, actor), { statusCode: 400 });
@@ -156,8 +156,8 @@ test('Back Office can perform direct delivery with the same token and reason saf
 });
 
 test('Back Office ON permissions and task filters match SUPER_ADMIN without expanding finance rights', async t => {
-  const access = require('../src/services/chargingStationAccessService');
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async user => ({
+  const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async user => ({
     isBackOffice: user.id === 8 || user.id === 9, department: user.id === 7 ? 'Setup và Vận hành' : '',
     isFinance: false
   }));
@@ -179,8 +179,8 @@ test('Back Office ON permissions and task filters match SUPER_ADMIN without expa
 });
 
 test('Back Office direct ON transition retains real actor and rejects outsiders', async t => {
-  const lifecycle = require('../src/services/proposalLifecycle');
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async user => ({ isBackOffice: user.id === 8 }));
+  const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async user => ({ isBackOffice: user.id === 8 }));
   const writes = [];
   const connection = { query: async (sql, params) => {
     if (sql.includes('FROM station_proposals WHERE id')) return [[{ id: 1, status: 'DEPLOYING' }]];
@@ -217,7 +217,7 @@ test('HTTP delivery override allows Back Office and SUPER_ADMIN, without changin
   process.env.JWT_SECRET ||= 'delivery-test-only-secret';
   const app = require('express')();
   app.use(require('express').json());
-  app.use('/api/admin/charging-stations', require('../src/routes/chargingStations'));
+  app.use('/api/admin/charging-stations', require('../src/modules/charging-stations/routes/chargingStations'));
   const server = await new Promise(resolve => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
   });
@@ -248,7 +248,7 @@ test('HTTP delivery override allows Back Office and SUPER_ADMIN, without changin
 });
 
 const rollbackFixture = t => {
-  const access = require('../src/services/chargingStationAccessService');
+  const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
   const calls = [];
   const portion = { id: 1, stage: 'OPERATING', sub_status: 'ACTIVE', installation_status: 'DONE',
     installation_note: 'Original installation', installation_version: 2,
@@ -270,7 +270,7 @@ const rollbackFixture = t => {
   t.mock.method(pool, 'getConnection', async () => connection);
   t.mock.method(access, 'assertSetup', async () => {});
   t.mock.method(access, 'assertView', async () => {});
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: false }));
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async () => ({ isBackOffice: false }));
   return { calls, portion, connection };
 };
 
@@ -329,9 +329,9 @@ test('real SQL: overview override, tasks, separate installation, shipment and ca
     });
     t.mock.method(pool, 'query', (...args) => fixture.query(...args));
     t.mock.method(pool, 'getConnection', () => fixture.getConnection());
-    t.mock.method(require('../src/services/adminProposalService'), 'getProposalWithUser', async () => ({ id: 1 }));
-    t.mock.method(require('../src/services/journeySyncService'), 'onStationStatus', async () => {});
-    const lifecycle = require('../src/services/proposalLifecycle');
+    t.mock.method(require('../src/modules/proposals/services/adminProposalService'), 'getProposalWithUser', async () => ({ id: 1 }));
+    t.mock.method(require('../src/modules/leads/services/journeySyncService'), 'onStationStatus', async () => {});
+    const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
     t.mock.method(lifecycle, 'transitionOnStation', async (connection, id, status) => {
       await connection.query('UPDATE station_proposals SET status=? WHERE id=?', [status, id]);
       return null;
@@ -356,8 +356,8 @@ test('real SQL: overview override, tasks, separate installation, shipment and ca
     await fixture.query('INSERT INTO warehouse_export_items(id,export_id,pole_id,supplier_id,commitment_id,quantity,received_quantity) VALUES(1,1,1,1,1,1,1)');
     await fixture.query("INSERT INTO charging_station_deployments(id,charging_station_id,export_item_id,quantity,stage,sub_status) VALUES(1,1,1,1,'INSTALLING','NOT_INSTALLED')");
     await t.test('overview SQL orders workflow groups before pagination without changing other tabs or scopes', async t => {
-      const proposals = require('../src/services/adminProposalService');
-      t.mock.method(require('../src/services/dynamicUtils'), 'getFieldDefinitionsByEntity', async () => []);
+      const proposals = require('../src/modules/proposals/services/adminProposalService');
+      t.mock.method(require('../src/modules/dynamic-data/services/dynamicUtils'), 'getFieldDefinitionsByEntity', async () => []);
       const statuses = ['PENDING', 'GRADING', 'DESIGNING', 'APPROVED',
         'CANCELLED', 'ARCHIVED', 'PAUSED', 'REJECTED', 'CONTRACT_FAILED'];
       for (let index = 0; index < statuses.length; index++) {

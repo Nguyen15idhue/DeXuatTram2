@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const pool = require('../src/utils/db');
 const files = require('../src/services/fileService');
-const converter = require('../src/services/libreOfficeService');
+const converter = require('../src/modules/documents/services/libreOfficeService');
 const previews = require('../src/services/filePreviewCacheService');
 
 test('Preview cache checks source, converter/fonts, missing files and coalesces concurrent requests', async () => {

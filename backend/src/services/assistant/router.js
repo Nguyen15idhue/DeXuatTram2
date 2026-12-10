@@ -1,5 +1,5 @@
 const providerRegistry = require('./provider');
-const configService = require('../assistantConfigService');
+const configService = require('../../modules/help-assistant/services/assistantConfigService');
 
 const BREAK_MS = 5 * 60 * 1000;
 const breakUntil = new Map();

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { google } = require("googleapis");
 const cmsApi = require("../src/services/cmsApiService");
-const reports = require("../src/services/cmsReportService");
+const reports = require("../src/modules/reports/services/cmsReportService");
 const sheetHeaders = [...reports.HEADERS, "Tháng báo cáo", "Số khách hàng mới", reports.OBJECTIVE_FAULT_HEADER];
 
 const setEnv = (t, values) => {
@@ -695,6 +695,48 @@ test("raw rows use Vietnam start date, retain charging and zero-cost sessions, a
   ], "2026-11-16", Date.parse("2026-11-16T08:30:00Z")).map(row => row[0]), ["before"]);
 });
 
+test("raw rows treat CMS second-truncated end times as the same instant instead of failing", () => {
+  const base = { id: "raw-truncated", status: "CANCELLED", totalCost: 0 };
+  for (const [startTime, endTime] of [
+    ["2026-12-09T14:00:10.270Z", "2026-12-09T14:00:10.000Z"],
+    ["2026-12-09T06:47:35.189Z", "2026-12-09T06:47:35.000Z"],
+  ]) {
+    const [row] = reports.buildRawRows("2026-12-09", [
+      { ...base, startTime, endTime },
+    ]);
+    assert.equal(row[4], row[3]);
+    assert.equal(row[5], 0);
+  }
+  assert.throws(
+    () =>
+      reports.buildRawRows("2026-12-09", [
+        {
+          ...base,
+          startTime: "2026-12-09T14:00:10Z",
+          endTime: "2026-12-09T13:58:00Z",
+        },
+      ]),
+    /Thời gian kết thúc phiên raw trước giờ bắt đầu \(phiên raw-truncated/,
+  );
+});
+
+test("summary counts a positive-cost session whose CMS end time is truncated to the same second", () => {
+  const input = fixture();
+  input.transactions = [
+    {
+      pointId: "1",
+      status: "FINISHED",
+      startTime: "2026-11-16T16:30:00.500Z",
+      endTime: "2026-11-16T16:30:00.000Z",
+      totalCost: 1500,
+    },
+  ];
+  const row = reports.aggregate(input);
+  assert.equal(row[7], 1);
+  assert.equal(row[13], 0);
+  assert.equal(row[18], 1500);
+});
+
 test("raw writer upserts by ID and preserves existing unverified columns", async (t) => {
   const { config, writes, reads, requests } = fakeSheets(t, [[...reports.RAW_HEADERS, "So_tien_sac_VND"], ["fixture-old"]], {
     title: "Phien_sac_raw", rowCount: 2,
@@ -964,7 +1006,7 @@ test("background run rejects concurrency, surfaces per-day errors and allows exp
 });
 
 test("hourly worker finalizes yesterday once, retries failures and waits for active runs", (t) => {
-  const worker = require("../src/workers/cmsReportWorker");
+  const worker = require("../src/modules/reports/workers/cmsReportWorker");
   const starts = [];
   let busy = false;
   t.mock.method(reports, "getConfig", () => ({ configured: true }));
@@ -1010,7 +1052,7 @@ test("hourly worker finalizes yesterday once, retries failures and waits for act
 });
 
 test("worker retries the 23:55 fault refresh and warns if no late refresh succeeds", (t) => {
-  const worker = require("../src/workers/cmsReportWorker");
+  const worker = require("../src/modules/reports/workers/cmsReportWorker");
   const attempts = [];
   const warnings = [];
   let busy = false;
@@ -1076,7 +1118,7 @@ test("CMS status/run endpoints reject non-admins and never expose the CMS key", 
   t.mock.method(customers, "startRun", () => ({}));
   const app = express();
   app.use(express.json());
-  app.use("/api/admin/cms-reports", require("../src/routes/cmsReports"));
+  app.use("/api/admin/cms-reports", require("../src/modules/reports/routes/cmsReports"));
   const server = await new Promise((resolve) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });

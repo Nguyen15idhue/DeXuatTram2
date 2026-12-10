@@ -4,7 +4,7 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const express = require('express');
-const { normalizeIp } = require('../src/modules/identity/authAbuseConfig');
+const { normalizeIp } = require('../src/modules/identity/security/authAbuseConfig');
 
 module.exports = async function authAbuseChecks(setup) {
   const migration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '273-auth-abuse-protection.sql'), 'utf8');
@@ -17,9 +17,9 @@ module.exports = async function authAbuseChecks(setup) {
     AUTH_ABUSE_MODE: 'enforce', AUTH_ABUSE_HMAC_SECRET: randomBytes(32).toString('hex'), AUTH_TRUST_PROXY: '[]',
     AUTH_SESSION_ENABLED: 'true', AUTH_EMAIL_OTP_ENABLED: 'false', AUTH_BROWSER_TRUST_ENABLED: 'false',
   });
-  const abuse = require('../src/modules/identity/authAbuseService');
-  const http = require('../src/modules/identity/authAbuse.middleware');
-  const { createSessionRoutes } = require('../src/modules/identity/session.routes');
+  const abuse = require('../src/modules/identity/security/authAbuseService');
+  const http = require('../src/modules/identity/security/authAbuse.middleware');
+  const { createSessionRoutes } = require('../src/modules/identity/sessions/session.routes');
   const otherPool = require('../src/utils/db').createBoundedPool({ connectionLimit: 8, waitForConnections: false });
   const replica = abuse.createAuthAbuseService({ pool: otherPool });
   const mail = require('../src/integrations/mail/smtp');
@@ -107,7 +107,7 @@ module.exports = async function authAbuseChecks(setup) {
       if (!req.sessionRouter) req.sessionRouter = createSessionRoutes({ origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true });
       return req.sessionRouter(req, res, next);
     });
-    app.use('/api/auth', require('../src/modules/identity/auth.routes'));
+    app.use('/api/auth', require('../src/modules/identity/authentication/auth.routes'));
     app.post('/business-payload', (req, res) => res.json({ length: req.body.value.length }));
     app.get('/ip', (req, res) => res.json({ ip: req.ip }));
     server = await new Promise(resolve => {
@@ -158,7 +158,7 @@ module.exports = async function authAbuseChecks(setup) {
       MAIL_ENABLED: 'true', SMTP_HOST: '127.0.0.1', SMTP_PORT: '2525', SMTP_SECURE: 'false',
       SMTP_USER: 'fixture@example.test', SMTP_PASSWORD: randomBytes(16).toString('hex'), MAIL_FROM: 'fixture@example.test',
     });
-    const { createSessionId, createRefreshToken, parseRefreshToken } = require('../src/modules/identity/refreshTokens');
+    const { createSessionId, createRefreshToken, parseRefreshToken } = require('../src/modules/identity/sessions/refreshTokens');
     const browserId = createSessionId(), browserToken = createRefreshToken(browserId), grantId = createSessionId();
     await setup.query('INSERT INTO auth_browser_keys(id,secret_hash,created_at) VALUES(?,?,UTC_TIMESTAMP(3))',
       [browserId, parseRefreshToken(browserToken).hash]);
@@ -177,7 +177,7 @@ module.exports = async function authAbuseChecks(setup) {
     const user = (await setup.query('SELECT * FROM users WHERE id=902'))[0][0];
     let sent = 0;
     mail.sendMail = async () => { sent++; return { messageId: 'fixture' }; };
-    const otp = require('../src/modules/identity/emailOtpService');
+    const otp = require('../src/modules/identity/credentials/emailOtpService');
     const challenge = await otp.begin(user, false, '203.0.113.20');
     assert.equal(sent, 1);
     await assert.rejects(otp.resend(challenge.data.challengeId, challenge.token, 1, '203.0.113.20'),

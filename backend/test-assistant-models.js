@@ -1,4 +1,4 @@
-const configService = require('./src/services/assistantConfigService');
+const configService = require('./src/modules/help-assistant/services/assistantConfigService');
 const pool = require('./src/utils/db');
 
 const results = [];

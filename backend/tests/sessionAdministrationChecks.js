@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
-const { signAccessToken } = require('../src/modules/identity/accessTokens');
-const admin = require('../src/modules/identity/sessionAdminService');
+const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
+const admin = require('../src/modules/identity/sessions/sessionAdminService');
 
 module.exports = async function checkSessionAdministration(setup, sessions, base) {
   const ids = [7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008];

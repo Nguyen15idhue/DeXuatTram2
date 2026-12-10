@@ -1,4 +1,4 @@
-import { sessionFetch, sessionMode } from '../features/identity/sessionRequest';
+import { sessionFetch, sessionMode } from '../features/identity/sessions/sessionRequest';
 import { getFileRequestHeaders } from './authenticatedFileUrl';
 
 const CHUNK_SIZE = 65536;

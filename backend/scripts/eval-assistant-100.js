@@ -1,5 +1,5 @@
 const pool = require('../src/utils/db');
-const assistantService = require('../src/services/assistantService');
+const assistantService = require('../src/modules/help-assistant/services/assistantService');
 
 const ADMIN = { id: 1, role: 'SUPER_ADMIN' };
 const CTV = { id: 30, role: 'CTV' };

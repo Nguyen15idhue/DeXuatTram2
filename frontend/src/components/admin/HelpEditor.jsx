@@ -15,7 +15,7 @@ import { api, API_URL } from '../../services/api';
 import { adminHelpApi } from '../../services/helpApi';
 import { VideoBlock, Gallery, HelpImage } from '../help/HelpMedia';
 import HelpHtml from '../help/HelpHtml';
-import { sessionMode } from '../../features/identity/sessionRequest';
+import { sessionMode } from '../../features/identity/sessions/sessionRequest';
 import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'guest'];

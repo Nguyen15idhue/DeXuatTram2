@@ -16,13 +16,13 @@ module.exports = async function emailOtpChecks(setup, runMigrationWithDelimiters
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   const mail = require('../src/integrations/mail/smtp');
   const originalSendMail = mail.sendMail;
-  const sessions = require('../src/modules/identity/sessionService');
-  const otp = require('../src/modules/identity/emailOtpService');
-  const { initializeEmailOtpPolicy } = require('../src/modules/identity/emailOtpConfig');
-  const { createSessionRoutes } = require('../src/modules/identity/session.routes');
+  const sessions = require('../src/modules/identity/sessions/sessionService');
+  const otp = require('../src/modules/identity/credentials/emailOtpService');
+  const { initializeEmailOtpPolicy } = require('../src/modules/identity/credentials/emailOtpConfig');
+  const { createSessionRoutes } = require('../src/modules/identity/sessions/session.routes');
   const { requireAuth } = require('../src/middlewares/auth');
-  const { signAccessToken } = require('../src/modules/identity/accessTokens');
-  const { generateToken } = require('../src/modules/identity/auth.service');
+  const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
+  const { generateToken } = require('../src/modules/identity/authentication/auth.service');
   const { sessionLoginLimiter, sessionPasswordLimiter } = require('../src/middlewares/rateLimits');
   const origin = 'http://localhost:5174';
   const password = 'fake-otp-test-password';
@@ -67,9 +67,9 @@ module.exports = async function emailOtpChecks(setup, runMigrationWithDelimiters
     sessionPasswordLimiter.resetKey('127.0.0.1');
     const app = express();
     app.use(express.json());
-    app.post('/legacy-login', require('../src/modules/identity/auth.controller').login);
+    app.post('/legacy-login', require('../src/modules/identity/authentication/auth.controller').login);
     app.use('/api/auth/session', createSessionRoutes({ origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true, enforcePasswordPolicy: true }));
-    app.use('/api/auth/trusted-browsers', require('../src/modules/identity/trustedBrowser.routes'));
+    app.use('/api/auth/trusted-browsers', require('../src/modules/identity/trusted-browsers/trustedBrowser.routes'));
     app.get('/protected', requireAuth, (req, res) => res.json({ success: true }));
     server = await new Promise(resolve => {
       const listener = app.listen(0, '127.0.0.1', () => resolve(listener));

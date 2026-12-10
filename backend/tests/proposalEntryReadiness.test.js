@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const dynamicUtils = require('../src/services/dynamicUtils');
-const readiness = require('../src/services/proposalEntryReadiness');
+const dynamicUtils = require('../src/modules/dynamic-data/services/dynamicUtils');
+const readiness = require('../src/modules/proposals/services/proposalEntryReadiness');
 
 const originalDefinitions = dynamicUtils.getFieldDefinitionsByEntity;
 const fields = [

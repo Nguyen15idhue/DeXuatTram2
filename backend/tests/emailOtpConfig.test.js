@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { getEmailOtpConfig } = require('../src/modules/identity/emailOtpConfig');
+const { getEmailOtpConfig } = require('../src/modules/identity/credentials/emailOtpConfig');
 
 const valid = {
   AUTH_SESSION_ENABLED: 'true',

@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const reports = require('../src/services/proposalReportService');
-const signatures = require('../src/services/proposalSignatureService');
-const approval = require('../src/services/proposalApprovalService');
-const chairman = require('../src/services/proposalChairmanFileService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const documents = require('../src/services/proposalReportDocumentService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const signatures = require('../src/modules/proposals/services/proposalSignatureService');
+const approval = require('../src/modules/proposals/services/proposalApprovalService');
+const chairman = require('../src/modules/proposals/services/proposalChairmanFileService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
 
 test.after(() => pool.end());
 

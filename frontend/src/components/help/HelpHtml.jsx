@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { sessionMode } from '../../features/identity/sessionRequest';
+import { sessionMode } from '../../features/identity/sessions/sessionRequest';
 import { resolveFileUrl } from '../../utils/authenticatedFileUrl';
 import { sanitizeHelpHtml } from '../../utils/sanitizeHelpHtml';
 import { HelpImage } from './HelpMedia';

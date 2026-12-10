@@ -1,6 +1,6 @@
 const pool = require('./src/utils/db');
-const proposalService = require('./src/services/proposalService');
-const myProposalService = require('./src/services/myProposalService');
+const proposalService = require('./src/modules/proposals/services/proposalService');
+const myProposalService = require('./src/modules/proposals/services/myProposalService');
 const fileService = require('./src/services/fileService');
 
 const API = 'http://localhost:3000';

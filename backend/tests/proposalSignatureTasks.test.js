@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/proposalSignatureService');
-const reports = require('../src/services/proposalReportService');
-const dynamic = require('../src/services/dynamicUtils');
+const service = require('../src/modules/proposals/services/proposalSignatureService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
 test.after(() => pool.end());
 
 const profile = user => ({
@@ -20,9 +20,9 @@ test('signature detail returns the proposal creator name without replacing owner
   };
   t.mock.method(reports, 'resolveScope', async user => profile(user));
   t.mock.method(service, 'canReadChairmanProposal', async () => false);
-  t.mock.method(require('../src/services/proposalReportDocumentService'), 'getSigningDocuments', async () => []);
-  t.mock.method(require('../src/services/proposalProgressService'), 'getProgress', async () => ({ requests: [], activity: [] }));
-  t.mock.method(require('../src/services/proposalChairmanFileService'), 'list', async () => []);
+  t.mock.method(require('../src/modules/proposals/services/proposalReportDocumentService'), 'getSigningDocuments', async () => []);
+  t.mock.method(require('../src/modules/proposals/services/proposalProgressService'), 'getProgress', async () => ({ requests: [], activity: [] }));
+  t.mock.method(require('../src/modules/proposals/services/proposalChairmanFileService'), 'list', async () => []);
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => []);
   t.mock.method(dynamic, 'mergeData', row => row);
   t.mock.method(dynamic, 'enrichUserFields', async row => row);
@@ -60,14 +60,14 @@ test('chairman upload allows Back Office and Finance but denies MKT/CTV departme
 
 test('report files do not fall back to proposal region for GĐTTKD', async t => {
   const files = require('../src/controllers/fileController');
-  const review = require('../src/services/proposalReviewService');
+  const review = require('../src/modules/proposals/services/proposalReviewService');
   const scope = {
     id: 7, region: 'Trung', managedIds: new Set([7, 8]), accountIds: new Set([7, 8, 99])
   };
   let custom = { vung_mien: 'Trung', file_bc_dx: [{ id: 101, name: 'report.pdf' }] };
   let status = 'PROPOSAL_REPORT_CREATING';
   t.mock.method(review, 'resolveReviewer', async () => ({ managementScope: scope }));
-  t.mock.method(require('../src/services/adminUserService'), 'getBranchIds', async () => [7]);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getBranchIds', async () => [7]);
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('SELECT role, token_version, custom_data FROM users')) return [[{
       role: 'SALES', token_version: 0,
@@ -90,11 +90,11 @@ test('report files do not fall back to proposal region for GĐTTKD', async t => 
 
 test('Back Office can read unrelated proposal files while preparing a report', async t => {
   const files = require('../src/controllers/fileController');
-  const review = require('../src/services/proposalReviewService');
+  const review = require('../src/modules/proposals/services/proposalReviewService');
   t.mock.method(review, 'resolveReviewer', async () => ({ managementScope: {
     id: 7, region: null, managedIds: new Set([7]), accountIds: new Set([7, 99])
   } }));
-  t.mock.method(require('../src/services/adminUserService'), 'getBranchIds', async () => [7]);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getBranchIds', async () => [7]);
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('SELECT role, token_version, custom_data FROM users')) return [[{
       role: 'SALES', token_version: 0,

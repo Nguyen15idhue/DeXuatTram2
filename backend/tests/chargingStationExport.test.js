@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const ExcelJS = require('exceljs');
 const pool = require('../src/utils/db');
-const reports = require('../src/services/proposalReportService');
-const stationService = require('../src/services/chargingStationService');
-const access = require('../src/services/chargingStationAccessService');
-const proposalAccess = require('../src/services/proposalAccessService');
-const { buildExport } = require('../src/services/chargingStationExportService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const stationService = require('../src/modules/charging-stations/services/chargingStationService');
+const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
+const proposalAccess = require('../src/modules/proposals/services/proposalAccessService');
+const { buildExport } = require('../src/modules/charging-stations/services/chargingStationExportService');
 
 test('exports all matching rows for a scoped viewer and preserves Excel values and partial progress', async (t) => {
   const user = { id: 17, role: 'CTV' };

@@ -1,17 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/proposalSignatureService');
-const reports = require('../src/services/proposalReportService');
-const review = require('../src/services/proposalReviewService');
-const documents = require('../src/services/proposalReportDocumentService');
-const signedDocuments = require('../src/services/signedDocumentService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const notification = require('../src/services/notificationService');
+const service = require('../src/modules/proposals/services/proposalSignatureService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const review = require('../src/modules/proposals/services/proposalReviewService');
+const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
+const signedDocuments = require('../src/modules/documents/services/signedDocumentService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const notification = require('../src/modules/notifications/services/notificationService');
 
 test('printing uses authorized stamped bytes, converts Word to inline PDF and preserves download behavior', async (t) => {
-  const controller = require('../src/controllers/proposalSignatureController');
-  const converter = require('../src/services/libreOfficeService');
+  const controller = require('../src/modules/proposals/controllers/proposalSignatureController');
+  const converter = require('../src/modules/documents/services/libreOfficeService');
   const stamped = Buffer.from('Word with signatures and initials');
   const pdf = Buffer.from('%PDF-print');
   const calls = [];
@@ -77,7 +77,7 @@ test('signing initials commits once and returns success after writing the audit 
   };
   const auditEntries = [];
   let committed = 0;
-  t.mock.method(require('../src/services/signatureMilestoneService'), 'record', async (connection, id, kind) => {
+  t.mock.method(require('../src/modules/documents/services/signatureMilestoneService'), 'record', async (connection, id, kind) => {
     assert.equal(id, 1148);
     assert.equal(kind, 'normal');
     assert.equal(committed, 0);

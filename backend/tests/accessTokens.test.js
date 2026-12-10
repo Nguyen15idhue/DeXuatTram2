@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
-const { signAccessToken, verifyAccessToken } = require('../src/modules/identity/accessTokens');
+const { signAccessToken, verifyAccessToken } = require('../src/modules/identity/sessions/accessTokens');
 
 const secret = 'a1'.repeat(32);
 const claims = { userId: 7, sessionId: '0123456789abcdef'.repeat(2), tokenVersion: 3 };

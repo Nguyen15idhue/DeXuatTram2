@@ -1,5 +1,5 @@
 const pool = require('../../utils/db');
-const { TILE_PROVIDERS } = require('../../config/tileProviders');
+const { TILE_PROVIDERS } = require('../../modules/maps/config/tileProviders');
 
 const ENABLED = () => process.env.ASSISTANT_DATA_TOOLS !== 'false';
 

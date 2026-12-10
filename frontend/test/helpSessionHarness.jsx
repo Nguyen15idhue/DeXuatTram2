@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import AuthContext from '../src/features/identity/AuthContext';
 import HelpEditor from '../src/components/admin/HelpEditor';
 import { Gallery, VideoBlock } from '../src/components/help/HelpMedia';
-import { registerSessionCoordinator } from '../src/features/identity/sessionRequest';
+import { registerSessionCoordinator } from '../src/features/identity/sessions/sessionRequest';
 import HelpHtml from '../src/components/help/HelpHtml';
 
 export function mountHelpSessionHarness(article = null, html = '<p>Bài hướng dẫn</p><img alt="Ảnh nội dung" src="/api/files/8/image?token=old-secret" />') {

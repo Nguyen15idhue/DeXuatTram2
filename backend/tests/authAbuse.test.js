@@ -1,8 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { getAuthAbuseConfig, normalizeIp, normalizeIdentifier } = require('../src/modules/identity/authAbuseConfig');
-const { createAuthAbuseService, AuthAbuseError, respond } = require('../src/modules/identity/authAbuseService');
-const { actionFor } = require('../src/modules/identity/authAbuse.middleware');
+const { getAuthAbuseConfig, normalizeIp, normalizeIdentifier } = require('../src/modules/identity/security/authAbuseConfig');
+const { createAuthAbuseService, AuthAbuseError, respond } = require('../src/modules/identity/security/authAbuseService');
+const { actionFor } = require('../src/modules/identity/security/authAbuse.middleware');
 
 test('abuse protection is opt-in and rejects invalid or reused secrets and proxy hop counts', () => {
   assert.equal(getAuthAbuseConfig({}), null);

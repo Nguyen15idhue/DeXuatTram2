@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { stockAffectingItems } = require('../src/services/historicalOnImportInventory');
-const { calculateRestockItems } = require('../src/services/chargingStationDeletionService');
+const { stockAffectingItems } = require('../src/modules/dynamic-data/services/historicalOnImportInventory');
+const { calculateRestockItems } = require('../src/modules/charging-stations/services/chargingStationDeletionService');
 
 test('historical shipment rows are excluded from stock-affecting items', () => {
   const items = [

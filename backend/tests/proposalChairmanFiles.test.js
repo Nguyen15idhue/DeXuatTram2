@@ -5,11 +5,11 @@ const path = require('node:path');
 const os = require('node:os');
 const JSZip = require('jszip');
 const pool = require('../src/utils/db');
-const files = require('../src/services/proposalChairmanFileService');
+const files = require('../src/modules/proposals/services/proposalChairmanFileService');
 const fileService = require('../src/services/fileService');
 const fileController = require('../src/controllers/fileController');
-const signatures = require('../src/services/proposalSignatureService');
-const lifecycle = require('../src/services/proposalLifecycle');
+const signatures = require('../src/modules/proposals/services/proposalSignatureService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
 test.after(() => pool.end());
 
 test('common collection validates exact count, IDs, duplicates and legacy payload', () => {
@@ -111,12 +111,12 @@ test('real migration backfills all legacy files idempotently; actual upload atom
     beginTransaction: () => connection.beginTransaction(), commit: () => connection.commit(),
     rollback: () => connection.rollback(), release: () => {}
   }));
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope',
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope',
     async () => ({ userId: 1, role: 'SUPER_ADMIN', isAdmin: true, isFinance: false }));
-  t.mock.method(require('../src/services/proposalReportDocumentService'), 'getSigningDocuments',
+  t.mock.method(require('../src/modules/proposals/services/proposalReportDocumentService'), 'getSigningDocuments',
     async () => [{ id: 11, signing_file_id: 101, source_file_id: 101 }]);
-  t.mock.method(require('../src/services/chargingStationService'), 'createFromApprovedProposal', async () => {});
-  t.mock.method(require('../src/services/notificationService'), 'getUserName', async () => 'Tester');
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationService'), 'createFromApprovedProposal', async () => {});
+  t.mock.method(require('../src/modules/notifications/services/notificationService'), 'getUserName', async () => 'Tester');
   t.mock.method(files, 'validate', async () => {});
   let failAudit = true;
   const log = lifecycle.logActivity;

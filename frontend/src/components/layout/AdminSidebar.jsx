@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/identity/AuthContext";
-import { sessionMode } from "../../features/identity/sessionMode";
+import { sessionMode } from "../../features/identity/sessions/sessionMode";
 import { useState, useEffect } from "react";
 import {
   canAccessCustomers,

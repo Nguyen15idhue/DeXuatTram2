@@ -1,5 +1,5 @@
 import { API_URL, api } from './api';
-import { assertSessionToken, sessionMode } from '../features/identity/sessionRequest';
+import { assertSessionToken, sessionMode } from '../features/identity/sessions/sessionRequest';
 
 const _cache = new Map();
 const _pending = new Map();

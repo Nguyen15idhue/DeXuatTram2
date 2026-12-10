@@ -15,10 +15,10 @@ module.exports = async function passwordRecoveryChecks(db) {
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   const mail = require('../src/integrations/mail/smtp');
   const oldMail = mail.sendMail;
-  const recovery = require('../src/modules/identity/passwordRecoveryService');
-  const config = require('../src/modules/identity/passwordRecoveryConfig');
+  const recovery = require('../src/modules/identity/credentials/passwordRecoveryService');
+  const config = require('../src/modules/identity/credentials/passwordRecoveryConfig');
   const pool = require('../src/utils/db');
-  const sessions = require('../src/modules/identity/sessionService');
+  const sessions = require('../src/modules/identity/sessions/sessionService');
   const messages = [];
   let mailFails = false;
   let server;
@@ -55,7 +55,7 @@ module.exports = async function passwordRecoveryChecks(db) {
     ['b'.repeat(32), userId, 'a'.repeat(32)]);
     const app = express();
     app.use(express.json());
-    app.use('/api/auth/session', require('../src/modules/identity/session.routes').createSessionRoutes({
+    app.use('/api/auth/session', require('../src/modules/identity/sessions/session.routes').createSessionRoutes({
       origin: 'http://localhost:5174', secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true,
     }));
     server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });

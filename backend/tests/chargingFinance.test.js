@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const stations = require('../src/services/chargingStationService');
-const deployments = require('../src/services/chargingStationDeploymentService');
+const stations = require('../src/modules/charging-stations/services/chargingStationService');
+const deployments = require('../src/modules/charging-stations/services/chargingStationDeploymentService');
 const finance = require('../src/services/chargingFinanceService');
 const user = { id: 1, role: 'SUPER_ADMIN' };
 const body = { invoice_type: 'DEPOSIT', amount: 100, evidence_file_id: 11, deposit_refund_required: true };
