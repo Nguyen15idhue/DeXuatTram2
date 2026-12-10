@@ -94,11 +94,9 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
         [session.id, parsed.hash]
       );
       if (used.length) {
-        await connection.query(
-          "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'refresh_reuse' WHERE id = ?",
-          [session.id]
-        );
-        return { error: 'REFRESH_REUSE', userId: session.user_id };
+        // Race condition giữa nhiều tab: không revoke toàn bộ session.
+        // Chỉ từ chối token cũ, client sẽ dùng token mới đã được set qua cookie.
+        return { error: 'SESSION_INVALID', diagnostic: 'refresh_token_reused' };
       }
       return { error: 'SESSION_INVALID', diagnostic: 'refresh_hash_mismatch' };
     }
@@ -123,9 +121,6 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     const expiresAt = await getExpiry(connection, session.id);
     return { id: session.id, userId: session.user_id, tokenVersion: session.token_version, token: nextToken, expiresAt };
   });
-  if (result.error === 'REFRESH_REUSE') {
-    await require('../security/securityAuditService').recordBestEffort({ userId: result.userId, action: 'refresh_reuse' });
-  }
   if (result.error) throw new SessionError(result.error, result.diagnostic);
   return result;
 }
@@ -220,19 +215,30 @@ async function revokeSessionWithCookie(token, expectedId) {
   }
   const revoked = await transaction(async connection => {
     const [lookup] = await connection.query('SELECT user_id FROM auth_sessions WHERE id = ?', [expectedId]);
-    if (!lookup.length) return false;
+    // Phiên đã bị xóa (hết hạn/dọn dữ liệu) thì không còn gì để thu hồi: coi như đăng xuất thành công.
+    if (!lookup.length) return true;
     const [users] = await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
-    if (!users.length) return false;
+    if (!users.length) return true;
     const [rows] = await connection.query(
       `SELECT refresh_hash, revoked_at
        FROM auth_sessions WHERE id = ? AND user_id = ? FOR UPDATE`,
       [expectedId, lookup[0].user_id]
     );
     const session = rows[0];
-    if (!session || !sameHash(parsed.hash, session.refresh_hash)) return false;
+    if (!session) return true;
+    // Nếu session đã bị revoked trước đó, coi như logout thành công
     if (session.revoked_at) return true;
+    // Nếu hash không khớp (cookie cũ sau khi refresh race giữa nhiều tab),
+    // vẫn cho phép thu hồi session này thay vì chặn đăng xuất.
+    if (!sameHash(parsed.hash, session.refresh_hash)) {
+      await connection.query(
+        "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout_hash_mismatch' WHERE id = ? AND revoked_at IS NULL",
+        [expectedId]
+      );
+      return true;
+    }
     await connection.query(
-      "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ?",
+      "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ? AND revoked_at IS NULL",
       [expectedId]
     );
     return true;

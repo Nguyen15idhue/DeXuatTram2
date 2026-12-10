@@ -6,7 +6,7 @@ const fs = require('fs');
 const { requireAuth, requireSuperAdmin } = require('../../../middlewares/auth');
 const fileController = require('../../../controllers/fileController');
 
-const uploadDir = path.join(__dirname, '../../storage/uploads');
+const uploadDir = path.join(__dirname, '../../../../storage/uploads');
 
 const VIDEO_MIME_TO_EXT = {
   'video/mp4': '.mp4',

@@ -452,7 +452,9 @@ export const SessionAuthProvider = ({ children }) => {
         if (active && error?.code === "SESSION_CHANGED") {
           try {
             coordinator.storageChanged();
-          } catch {}
+          } catch (storageError) {
+            console.warn('[AuthContext] storageChanged failed:', storageError?.code, storageError?.message);
+          }
         }
       } finally {
         pending = false;
@@ -500,9 +502,14 @@ export const SessionAuthProvider = ({ children }) => {
   const cancelOtp = (expected) => coordinator.cancelOtp(expected);
   const abandonOtp = (expected) => coordinator.abandonOtp(expected);
   const logout = async (options) => {
+    const expected = account?.session || sessionState;
+    if (!expected) {
+      setSessionMessage("");
+      return { success: true, confirmed: true };
+    }
     try {
-      const result = await coordinator.logout(account?.session || sessionState, options);
-      if (!result.success) setSessionMessage(result.message);
+      const result = await coordinator.logout(expected, options);
+      if (result.success === false) setSessionMessage(result.message);
       else setSessionMessage("");
       return result;
     } catch (error) {
@@ -556,8 +563,6 @@ export const SessionAuthProvider = ({ children }) => {
       {sessionMessage && (
         <div role="status" className="alert alert-warning">
           <span>{sessionMessage}</span>
-          {(sessionState?.pendingLogout || (sessionState?.status === "uncertain" && sessionState.sessionId)) &&
-            <button type="button" className="btn btn-sm" onClick={logout}>Thử thu hồi phiên</button>}
         </div>
       )}
       {activityMessage && <div role="alert" className="alert alert-warning">{activityMessage}</div>}

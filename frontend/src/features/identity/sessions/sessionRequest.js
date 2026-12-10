@@ -107,19 +107,39 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
     let payload = await readAuthPayload(response);
 
     if (payload?.code === 'ACCESS_TOKEN_INVALID' && isReplayable(options.body)) {
-      await prepared.coordinator
-        .observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message)
-        .catch(() => {});
-      const token = await prepared.coordinator.refresh(prepared.expected);
-      prepared.assertCurrent();
-      response = await send(token);
-      prepared.assertCurrent();
-      payload = await readAuthPayload(response);
-      if (['ACCESS_TOKEN_INVALID', 'SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
-        await prepared.coordinator.observeAuthFailure(prepared.expected, token, payload.code, payload.message);
+      try {
+        await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
+      } catch (error) {
+        console.warn('[SessionRequest] observeAuthFailure (1) failed:', error?.code, error?.message);
+      }
+      try {
+        const token = await prepared.coordinator.refresh(prepared.expected);
+        prepared.assertCurrent();
+        response = await send(token);
+        prepared.assertCurrent();
+        payload = await readAuthPayload(response);
+        if (['ACCESS_TOKEN_INVALID', 'SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
+          try {
+            await prepared.coordinator.observeAuthFailure(prepared.expected, token, payload.code, payload.message);
+          } catch (error) {
+            console.warn('[SessionRequest] observeAuthFailure (2) failed:', error?.code, error?.message);
+          }
+          // Không ném lỗi: trả response để caller xử lý (hiển thị thông báo phiên hết hạn)
+          return guardedResponse(response, prepared.assertCurrent);
+        }
+      } catch (refreshError) {
+        console.warn('[SessionRequest] refresh failed:', refreshError?.code, refreshError?.message);
+        // Nếu refresh thất bại (session hết hạn, network...), trả response gốc (401)
+        // để caller xử lý (hiển thị thông báo phiên hết hạn).
+        return guardedResponse(response, prepared.assertCurrent);
       }
     } else if (['SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
-      await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
+      try {
+        await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
+      } catch (error) {
+        console.warn('[SessionRequest] observeAuthFailure (3) failed:', error?.code, error?.message);
+      }
+      return guardedResponse(response, prepared.assertCurrent);
     }
     return guardedResponse(response, prepared.assertCurrent);
   }

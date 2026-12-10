@@ -187,15 +187,24 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
 
   async function authenticate(path, body) {
     return withLock(async () => {
-      const current = readState();
+      let current = readState();
       if (current?.status === 'active') {
         throw new SessionCoordinatorError('SESSION_ACTIVE', 'Hãy đăng xuất phiên hiện tại trước khi đổi tài khoản.');
       }
       if (current?.status === 'otp') {
         throw new SessionCoordinatorError('CHALLENGE_ACTIVE', 'Hãy hoàn tất hoặc hủy yêu cầu OTP hiện tại.');
       }
+      // Trạng thái đăng xuất cũ chưa được xác nhận không được chặn đăng nhập.
+      // Thu hồi best-effort rồi bỏ trạng thái cũ để người dùng tiếp tục được.
       if (current?.pendingLogout || (current?.status === 'uncertain' && current.sessionId)) {
-        throw new SessionCoordinatorError('LOGOUT_UNCONFIRMED', 'Server chưa xác nhận đăng xuất. Hãy thử đăng xuất lại.');
+        const staleSessionId = current.pendingLogout || current.sessionId;
+        try {
+          await post('logout', { sessionId: staleSessionId });
+        } catch (error) {
+          console.warn('[Session] Không thu hồi được phiên cũ trước khi đăng nhập:', error?.code, error?.message);
+        }
+        writeState(newState('signed_out'));
+        current = null;
       }
       const attempt = newState('uncertain');
       credential = null;
@@ -368,22 +377,27 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       const sessionId = current?.status === 'active' || current?.status === 'uncertain'
         ? current.sessionId : current?.pendingLogout;
       if (!sessionId) {
-        if (current?.status === 'uncertain') {
-          return { success: false, message: 'Không thể xác nhận phiên đã được thu hồi. Vui lòng đăng nhập lại.' };
-        }
         writeState(newState('signed_out'));
-        return { success: true };
+        return { success: true, confirmed: true };
       }
-      writeState(newState('signed_out', { pendingLogout: sessionId }));
+      // Kết thúc cục bộ ngay: đăng xuất không được giữ trạng thái treo làm chặn lần đăng nhập sau.
+      writeState(newState('signed_out'));
       try {
         const result = await post('logout', { sessionId });
-        if ((result.status === 200 && result.payload?.success === true) || (alreadyRevoked && result.status === 401)) {
-          writeState(newState('signed_out'));
-          return { success: true };
+        if (result.status === 200 && result.payload?.success === true) {
+          return { success: true, confirmed: true };
         }
-        return { success: false, message: result.payload?.message || 'Server chưa xác nhận thu hồi phiên.' };
+        if (result.status === 401) {
+          // Server không còn phiên này (hết hạn, đã bị xóa) hoặc cookie không khớp: đã đăng xuất trên trình duyệt.
+          return { success: true, confirmed: true, alreadyRevoked: true };
+        }
+        return {
+          success: true,
+          confirmed: false,
+          message: result.payload?.message || 'Server chưa xác nhận thu hồi phiên.',
+        };
       } catch (error) {
-        return { success: false, message: `${error.message} Server chưa xác nhận thu hồi phiên.` };
+        return { success: true, confirmed: false, alreadyRevoked, message: `${error.message} Phiên đã được đăng xuất trên trình duyệt này.` };
       }
     });
   }

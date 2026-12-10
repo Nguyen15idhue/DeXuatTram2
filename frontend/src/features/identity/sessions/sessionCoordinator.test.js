@@ -365,7 +365,7 @@ test('refuses mismatched cookie without adopting another session', async () => {
   assert.equal(first.getToken(), null);
 });
 
-test('logout invalidates other tabs and reports an unconfirmed offline logout', async () => {
+test('logout finalizes local state on other tabs even when the server is unreachable', async () => {
   const f = fixture();
   const first = f.make();
   const second = f.make();
@@ -373,48 +373,40 @@ test('logout invalidates other tabs and reports an unconfirmed offline logout', 
   await second.refresh();
   f.setOffline(true);
   const result = await first.logout(first.getState());
-  assert.equal(result.success, false);
-  assert.match(result.message, /chưa xác nhận/);
+  assert.equal(result.success, true);
+  assert.equal(result.confirmed, false);
+  assert.match(result.message, /đăng xuất trên trình duyệt/);
+  assert.equal(first.getState().status, 'signed_out');
+  assert.equal(first.getState().pendingLogout, undefined);
   second.storageChanged();
   assert.equal(second.getToken(), null);
-  assert.equal(second.getState().pendingLogout, f.sessionId);
+  assert.equal(second.getState().status, 'signed_out');
   await assert.rejects(second.refresh(), { code: 'SESSION_INVALID' });
-  await assert.rejects(second.login('user@example.test', 'password', false), { code: 'LOGOUT_UNCONFIRMED' });
-  assert.equal((await second.logout(second.getState())).success, false);
   f.setOffline(false);
-  assert.equal((await second.logout(second.getState())).success, true);
-  assert.equal(second.getState().pendingLogout, undefined);
+  assert.equal((await second.login('user@example.test', 'password', false)).success, true);
 });
 
-test('explicitly abandoning failed logout allows login without claiming remote revocation', async () => {
+test('server-rejected logout still clears local state so login is not blocked', async () => {
   const f = fixture();
   const first = f.make();
   const second = f.make();
   await first.login('user@example.test', 'password', false);
   f.setCookie(null);
-  assert.equal((await first.logout(first.getState())).success, false);
-  const pending = first.getState();
-  await assert.rejects(first.login('user@example.test', 'password', false), { code: 'LOGOUT_UNCONFIRMED' });
-  f.storage.setItem('unrelated', 'preserve');
-  const before = f.calls.length;
-  assert.equal((await first.abandonPendingLogout(pending)).success, true);
-  assert.equal(f.calls.length, before);
-  assert.equal(first.getState().reason, 'LOGOUT_ABANDONED');
+  const result = await first.logout(first.getState());
+  assert.equal(result.success, true);
+  assert.equal(result.alreadyRevoked, true);
+  assert.equal(first.getState().status, 'signed_out');
   assert.equal(first.getState().pendingLogout, undefined);
-  assert.equal(f.storage.getItem('unrelated'), 'preserve');
   second.storageChanged();
   assert.equal(second.getToken(), null);
   assert.equal((await first.login('user@example.test', 'password', false)).success, true);
-  await assert.rejects(first.abandonPendingLogout(first.getState()), { code: 'SESSION_CHANGED' });
 });
 
-test('abandoning pending logout cannot overwrite a session changed while waiting for the lock', async () => {
+test('abandoning a legacy pending logout cannot overwrite a session changed while waiting for the lock', async () => {
   const f = fixture();
   const c = f.make();
-  await c.login('user@example.test', 'password', false);
-  f.setOffline(true);
-  await c.logout(c.getState());
-  const pending = c.getState();
+  const pending = { status: 'signed_out', generation: 'legacy', pendingLogout: f.sessionId };
+  f.storage.setItem(STORAGE_KEY, JSON.stringify(pending));
   const next = { status: 'active', generation: 'new-account', sessionId: 'c'.repeat(32), lastActivity: 0 };
   f.beforeNextLock(() => f.storage.setItem(STORAGE_KEY, JSON.stringify(next)));
   await assert.rejects(c.abandonPendingLogout(pending), { code: 'SESSION_CHANGED' });
@@ -498,9 +490,9 @@ test('does not silently retry an uncertain refresh', async () => {
   assert.equal(first.getState().status, 'uncertain');
   f.setOffline(false);
   await assert.rejects(first.refresh(), { code: 'SESSION_INVALID' });
-  await assert.rejects(first.login('user@example.test', 'password', false), { code: 'LOGOUT_UNCONFIRMED' });
   assert.equal(f.calls.filter(call => call.url.endsWith('/refresh')).length, 1);
-  assert.equal((await first.logout(first.getState())).success, true);
+  assert.equal((await first.login('user@example.test', 'password', false)).success, true);
+  assert.equal(f.calls.filter(call => call.url.endsWith('/logout')).length, 1);
 });
 
 test('rejects activity and logout from a previously displayed account before and after the lock', async () => {

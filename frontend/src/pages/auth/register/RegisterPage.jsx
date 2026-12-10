@@ -59,7 +59,7 @@ const RegisterPage = () => {
         </h2>
 
         {error && <ErrorMessage message={error} />}
-        {(sessionState?.status === 'active' || sessionState?.pendingLogout ||
+        {(sessionState?.status === 'active' ||
           sessionState?.status === 'otp' || sessionState?.status === 'challenge' ||
           (sessionState?.status === 'uncertain' && sessionState.sessionId)) && (
           <p className="mb-3">Hãy chuyển sang trang đăng nhập để khôi phục phiên hoặc xác nhận đăng xuất.</p>
@@ -144,7 +144,7 @@ const RegisterPage = () => {
             <button
               type="submit"
               className={`btn btn-primary w-full gap-2 ${loading ? 'btn-disabled' : ''}`}
-              disabled={loading || sessionChecking || registerWait > 0 || ['active', 'otp', 'challenge'].includes(sessionState?.status) || !!sessionState?.pendingLogout ||
+              disabled={loading || sessionChecking || registerWait > 0 || ['active', 'otp', 'challenge'].includes(sessionState?.status) ||
                 (sessionState?.status === 'uncertain' && !!sessionState.sessionId)}
             >
               <UserPlus size={18} />

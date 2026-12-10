@@ -11,7 +11,7 @@ const router = express.Router();
 const extensions = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
 const storage = multer.diskStorage({
   destination(req, file, callback) {
-    const dir = path.join(__dirname, '../../storage/uploads/help-images');
+    const dir = path.join(__dirname, '../../../../storage/uploads/help-images');
     fs.mkdirSync(dir, { recursive: true });
     callback(null, dir);
   },

@@ -12,7 +12,7 @@ async function mount(page) {
   await expect(page.getByTestId('session-user')).toHaveText('signed out');
 }
 
-test('failed logout can be explicitly abandoned without claiming remote revocation', async ({ page }) => {
+test('stale logout state is finalized automatically and does not block login', async ({ page }) => {
   let logouts = 0;
   let logins = 0;
   await page.addInitScript(() => {
@@ -42,14 +42,11 @@ test('failed logout can be explicitly abandoned without claiming remote revocati
   });
   await mount(page);
   const app = page.locator('#session-test');
-  await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
-  await app.getByRole('button', { name: 'Thử xác nhận đăng xuất' }).click();
   await expect.poll(() => logouts).toBe(1);
-  await expect(app.getByRole('button', { name: 'Bỏ trạng thái cũ và đăng nhập lại' })).toBeDisabled();
-  await app.getByLabel('Tôi hiểu phiên cũ có thể chưa được thu hồi.').check();
-  await app.getByRole('button', { name: 'Bỏ trạng thái cũ và đăng nhập lại' }).click();
   await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
-  await expect(app.getByText('Đã bỏ trạng thái trên trình duyệt này;', { exact: false })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Thử xác nhận đăng xuất' })).toHaveCount(0);
+  await expect(app.getByLabel('Tôi hiểu phiên cũ có thể chưa được thu hồi.')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmt.local-session.state')).status)).toBe('signed_out');
   await app.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
   await app.locator('input[autocomplete="current-password"]').fill('password');
   await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
@@ -259,11 +256,14 @@ test('login restores a session and handles unconfirmed logout', async ({ page })
 
   await app.getByRole('button', { name: 'Đăng xuất thử' }).click();
   await expect(page.getByTestId('session-user')).toHaveText('signed out');
-  await expect(app.getByRole('button', { name: 'Thử xác nhận đăng xuất' })).toBeVisible();
-  await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeDisabled();
-  logoutOnline = true;
-  await app.getByRole('button', { name: 'Thử xác nhận đăng xuất' }).click();
+  await expect(app.getByRole('button', { name: 'Thử xác nhận đăng xuất' })).toHaveCount(0);
   await expect(app.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmt.local-session.state')).status)).toBe('signed_out');
+  await app.getByPlaceholder('email@example.com hoặc 0912345678').fill('user@example.test');
+  await app.locator('input[autocomplete="current-password"]').fill('password');
+  logoutOnline = true;
+  await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByTestId('session-user')).toHaveText('Test User');
 });
 
 test('expired password is changed before signing in again', async ({ page }) => {
@@ -558,7 +558,7 @@ for (const action of ['activity', 'logout']) {
   });
 }
 
-test('authenticated API requests refresh invalid access without replaying the failed request', async ({ page }) => {
+test('authenticated API requests refresh invalid access and retry the rejected request once', async ({ page }) => {
   let refreshCount = 0;
   const protectedTokens = [];
   await page.route('**/api/**', async route => {
@@ -588,9 +588,6 @@ test('authenticated API requests refresh invalid access without replaying the fa
   await app.locator('input[autocomplete="current-password"]').fill('password');
   await app.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByTestId('session-user')).toHaveText('Test User');
-  await app.getByRole('button', { name: 'Tải dữ liệu thử' }).click();
-  await expect(page.getByTestId('session-request')).toHaveText('Token hết hạn');
-  expect(protectedTokens).toEqual(['Bearer old-access']);
   await app.getByRole('button', { name: 'Tải dữ liệu thử' }).click();
   await expect(page.getByTestId('session-request')).toHaveText('Dữ liệu mới');
   expect(protectedTokens).toEqual(['Bearer old-access', 'Bearer new-access']);

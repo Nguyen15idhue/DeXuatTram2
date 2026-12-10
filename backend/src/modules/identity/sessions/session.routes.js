@@ -51,12 +51,25 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   });
   router.use('/recovery', require('../credentials/passwordRecovery.routes').createRecoveryRoutes({ origin }));
 
+  const readCookieValues = (req, name = COOKIE_NAME) => (req.headers.cookie || '').split(';')
+    .map(part => part.trim())
+    .filter(part => part.startsWith(`${name}=`))
+    .map(part => part.slice(name.length + 1));
   const readCookie = (req, name = COOKIE_NAME) => {
-    const values = (req.headers.cookie || '').split(';')
-      .map(part => part.trim())
-      .filter(part => part.startsWith(`${name}=`))
-      .map(part => part.slice(name.length + 1));
+    const values = readCookieValues(req, name);
     return values.length === 1 ? values[0] : null;
+  };
+  // Trình duyệt có thể còn cookie trùng tên ở path khác; chọn đúng cookie của phiên đang đăng xuất.
+  const readSessionCookie = (req, sessionId) => {
+    const values = readCookieValues(req);
+    if (values.length === 1) return values[0];
+    if (!values.length) return null;
+    const matches = values.filter(value => parseRefreshToken(value)?.sessionId === sessionId);
+    return matches.length === 1 ? matches[0] : null;
+  };
+  const clearCookies = (res) => {
+    res.clearCookie(COOKIE_NAME, cookieOptions);
+    res.clearCookie(COOKIE_NAME, { ...cookieOptions, path: '/' });
   };
   const setCookie = (res, token, expiresAt) => {
     const maxAge = expiresAt.getTime() - Date.now();
@@ -83,7 +96,6 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
         return res.status(403).json({ success: false, code: error.code, message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
       }
-      if (error.code === 'REFRESH_REUSE') console.warn('[AuthSession] Phát hiện refresh token đã sử dụng');
       return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
     }
     if (error instanceof passwordChanges.PasswordChangeError) {
@@ -439,7 +451,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *   post:
    *     tags: [Auth]
    *     summary: Làm mới access token và rotation refresh token
-   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và ID phiên dự kiến. Không gia hạn thời gian không hoạt động.
+   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và ID phiên dự kiến. Mỗi lần refresh được tính là hoạt động nên phiên được gia hạn thêm 7 ngày (không ghi nhớ) hoặc 30 ngày (ghi nhớ).
    *     requestBody:
    *       required: true
    *       content:
@@ -458,16 +470,17 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    */
   router.post('/refresh', protection.existing(sessionRefreshLimiter), async (req, res) => {
     try {
-      const cookie = readCookie(req);
+      const cookieCount = readCookieValues(req).length;
+      const cookie = readSessionCookie(req, req.body?.sessionId);
       const parsed = parseRefreshToken(cookie);
       if (!parsed || typeof req.body?.sessionId !== 'string' || parsed.sessionId !== req.body.sessionId) {
-        const cookieCount = (req.headers.cookie || '').split(';')
-          .filter(part => part.trim().startsWith(`${COOKIE_NAME}=`)).length;
         throw new sessions.SessionError('SESSION_INVALID',
           cookieCount === 0 ? 'refresh_cookie_missing' : cookieCount > 1 ? 'refresh_cookie_duplicate'
             : !parsed ? 'refresh_cookie_invalid' : 'refresh_session_mismatch');
       }
-      const session = await sessions.rotateRefreshToken(cookie, false, enforcePasswordPolicy);
+      // Refresh là hoạt động của người dùng: xoay token và gia hạn phiên trong cùng transaction.
+      // Không gọi recordActivity sau khi xoay vì hash đã đổi, token cũ không còn hợp lệ.
+      const session = await sessions.rotateRefreshToken(cookie, true, enforcePasswordPolicy);
       const token = accessToken(session);
       setCookie(res, session.token, session.expiresAt);
       return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
@@ -491,7 +504,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    */
   router.post('/activity', protection.existing(sessionActivityLimiter), requireAuth, requireSession, async (req, res) => {
     try {
-      const token = readCookie(req);
+      const token = readSessionCookie(req, req.user.sessionId);
       const result = await sessions.recordActivity(token, req.user.sessionId, req.user.id, req.user.tokenVersion, enforcePasswordPolicy);
       setCookie(res, token, result.expiresAt);
       return res.json({ success: true });
@@ -506,7 +519,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *   post:
    *     tags: [Auth]
    *     summary: Thu hồi phiên đăng nhập theo cookie và ID phiên dự kiến
-   *     description: Cần Origin, header X-TMT-Session là 1 và cookie refresh đúng phiên; không cần access token. Phiên hết hạn hoặc đã thu hồi vẫn đăng xuất được khi cookie khớp.
+   *     description: Cần Origin, header X-TMT-Session là 1 và cookie refresh đúng phiên; không cần access token. Đăng xuất có tính idempotent — phiên đã hết hạn, đã thu hồi hoặc đã bị xóa vẫn trả thành công và xóa cookie.
    *     requestBody:
    *       required: true
    *       content:
@@ -525,15 +538,17 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    */
   router.post('/logout', protection.existing(sessionLogoutLimiter), async (req, res) => {
     try {
-      const cookie = readCookie(req);
+      const cookieCount = readCookieValues(req).length;
+      const cookie = readSessionCookie(req, req.body?.sessionId);
       if (!cookie) {
-        const cookieCount = (req.headers.cookie || '').split(';')
-          .filter(part => part.trim().startsWith(`${COOKIE_NAME}=`)).length;
-        throw new sessions.SessionError('SESSION_INVALID',
-          cookieCount > 1 ? 'logout_cookie_duplicate' : 'logout_cookie_missing');
+        if (cookieCount > 1) {
+          console.warn('[AuthSession] Logout gặp cookie trùng tên nhưng không khớp phiên:', { cookieCount });
+        }
+        clearCookies(res);
+        return res.json({ success: true });
       }
       await sessions.revokeSessionWithCookie(cookie, req.body?.sessionId);
-      res.clearCookie(COOKIE_NAME, cookieOptions);
+      clearCookies(res);
       return res.json({ success: true });
     } catch (error) {
       return fail(res, error, req);
