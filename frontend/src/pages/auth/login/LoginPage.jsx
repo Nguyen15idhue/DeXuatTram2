@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../features/identity/AuthContext";
 import ErrorMessage from "../../../components/ErrorMessage";
@@ -23,7 +23,7 @@ const LoginPage = () => {
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
-  const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const autoLogoutAttempted = useRef(false);
   const {
     login,
     logout,
@@ -36,7 +36,6 @@ const LoginPage = () => {
     resendOtp,
     cancelOtp,
     abandonOtp,
-    abandonPendingLogout,
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,7 +69,6 @@ const LoginPage = () => {
   }, [recoveryAttempt]);
 
   useEffect(() => {
-    setConfirmAbandon(false);
     setOtpCode("");
     setTrustBrowser(false);
     if (sessionState?.status === "otp" || sessionState?.status === "challenge")
@@ -193,18 +191,7 @@ const LoginPage = () => {
       setLoading(false);
     }
   };
-  const abandonLogout = async () => {
-    if (!confirmAbandon || loading) return;
-    setLoading(true);
-    setError("");
-    try {
-      await abandonPendingLogout(sessionState);
-    } catch (cause) {
-      setError(cause.message || "Không thể bỏ trạng thái phiên cũ.");
-    } finally {
-      setLoading(false);
-    }
-  };
+
   const challenge = sessionState?.status === "challenge";
   const otp = sessionState?.status === "otp";
   const expiresSeconds = otp
@@ -225,6 +212,19 @@ const LoginPage = () => {
   const passwordWait = retry.seconds("expired-password");
   const cancelWait = retry.seconds("otp-cancel");
   const recoveryStateWait = retry.seconds("recovery-state");
+
+  useEffect(() => {
+    if (!needsLogout || autoLogoutAttempted.current) return;
+    autoLogoutAttempted.current = true;
+    const performAutoLogout = async () => {
+      try {
+        await logout();
+      } catch (cause) {
+        setError(cause.message || "Phiên đã hết hạn. Vui lòng đăng nhập lại.");
+      }
+    };
+    performAutoLogout();
+  }, [needsLogout, logout]);
 
   return (
     <div className="card bg-base-100 shadow-xl w-full max-w-md">
@@ -416,7 +416,6 @@ const LoginPage = () => {
                 disabled={
                   loading ||
                   sessionChecking ||
-                  needsLogout ||
                   sessionState?.status === "active" ||
                   loginWait > 0
                 }
@@ -454,31 +453,6 @@ const LoginPage = () => {
               </div>
             )}
           </form>
-        )}
-        {needsLogout && (
-          <div className="space-y-3 mt-3">
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={loading || sessionChecking}
-              onClick={retryLogout}
-            >
-              Thử xác nhận đăng xuất
-            </button>
-            <p className="text-sm">
-              Nếu vẫn không thể xác nhận, bạn có thể bỏ trạng thái cũ để đăng nhập lại.
-              Thao tác này không xác nhận thu hồi phiên trên server và không xóa trình duyệt tin cậy.
-            </p>
-            <label className="flex items-start gap-2">
-              <input type="checkbox" className="checkbox" checked={confirmAbandon}
-                disabled={loading || sessionChecking} onChange={event => setConfirmAbandon(event.target.checked)} />
-              <span>Tôi hiểu phiên cũ có thể chưa được thu hồi.</span>
-            </label>
-            <button type="button" className="btn btn-outline"
-              disabled={!confirmAbandon || loading || sessionChecking} onClick={abandonLogout}>
-              Bỏ trạng thái cũ và đăng nhập lại
-            </button>
-          </div>
         )}
         {sessionState?.status === "active" && sessionMessage && (
           <div className="flex gap-2 mt-3">

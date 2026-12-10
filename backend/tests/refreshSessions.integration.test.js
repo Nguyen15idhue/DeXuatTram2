@@ -815,9 +815,17 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     assert.ok(Math.abs(renewed.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
     const [remaining] = await setup.query('SELECT TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(3), expires_at) AS hours FROM auth_sessions WHERE id = ?', [initial.id]);
     assert.ok(remaining[0].hours >= 167 && remaining[0].hours <= 168);
-    await assert.rejects(sessions.rotateRefreshToken(first.token, true), { code: 'REFRESH_REUSE' });
-    await assert.rejects(sessions.rotateRefreshToken(renewed.token, true), { code: 'SESSION_INVALID' });
-    await assert.rejects(sessions.assertActiveSession(initial.id, 1, 0), { code: 'SESSION_INVALID' });
+    await assert.rejects(
+      sessions.rotateRefreshToken(first.token, true),
+      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
+    );
+    const third = await sessions.rotateRefreshToken(renewed.token, true);
+    assert.ok(Math.abs(third.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
+    await sessions.assertActiveSession(initial.id, 1, 0);
+    await assert.rejects(
+      sessions.rotateRefreshToken(renewed.token, true),
+      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
+    );
 
     const concurrent = await sessions.createSession(1, 0, true);
     assert.ok(Math.abs(concurrent.expiresAt.getTime() - Date.now() - 30 * 86400000) < 10000);
@@ -828,9 +836,12 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       sessions.rotateRefreshToken(concurrent.token, true),
     ]);
     assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
-    assert.equal(results.filter(result => result.status === 'rejected' && result.reason.code === 'REFRESH_REUSE').length, 1);
+    assert.equal(results.filter(result => result.status === 'rejected' && result.reason.code === 'SESSION_INVALID' &&
+      result.reason.diagnostic === 'refresh_token_reused').length, 1);
     const winner = results.find(result => result.status === 'fulfilled').value;
-    await assert.rejects(sessions.rotateRefreshToken(winner.token, true), { code: 'SESSION_INVALID' });
+    const winnerNext = await sessions.rotateRefreshToken(winner.token, true);
+    assert.notEqual(winnerNext.token, winner.token);
+    await sessions.assertActiveSession(concurrent.id, 1, 0);
 
     const logout = await sessions.createSession(1, 0, false);
     await sessions.revokeSession(logout.id, 1);
@@ -945,13 +956,17 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.equal(wrongRefresh.status, 401);
       assert.equal(wrongRefresh.headers.get('set-cookie'), null);
       assert.equal((await post('/api/auth/session/refresh', { cookie })).status, 401);
-      const refresh = await post('/api/auth/session/refresh', { cookie, body: { sessionId: loginData.sessionId, interacted: true } });
+      const refresh = await post('/api/auth/session/refresh', { cookie, body: { sessionId: loginData.sessionId } });
       assert.equal(refresh.status, 200);
-      const nextCookie = refresh.headers.get('set-cookie').split(';')[0];
+      let nextCookie = refresh.headers.get('set-cookie').split(';')[0];
       assert.notEqual(nextCookie, cookie);
-      const refreshData = (await refresh.json()).data;
-      const [notExtended] = await setup.query('SELECT TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(3), expires_at) AS hours FROM auth_sessions WHERE id = ?', [loginData.sessionId]);
-      assert.ok(notExtended[0].hours <= 24);
+      let refreshData = (await refresh.json()).data;
+      const [extendedByRefresh] = await setup.query('SELECT TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(3), expires_at) AS hours FROM auth_sessions WHERE id = ?', [loginData.sessionId]);
+      assert.ok(extendedByRefresh[0].hours >= 719);
+      const refreshAgain = await post('/api/auth/session/refresh', { cookie: nextCookie, body: { sessionId: loginData.sessionId } });
+      assert.equal(refreshAgain.status, 200);
+      nextCookie = refreshAgain.headers.get('set-cookie').split(';')[0];
+      refreshData = (await refreshAgain.json()).data;
       assert.equal((await post('/api/auth/session/activity', { cookie, access: refreshData.accessToken })).status, 401);
       const activityResponse = await post('/api/auth/session/activity', { cookie: nextCookie, access: refreshData.accessToken });
       assert.equal(activityResponse.status, 200);
@@ -962,17 +977,18 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.match(wrongSessionLogout.headers.get('x-auth-request-id'), /^[0-9a-f-]{36}$/);
       assert.equal(wrongSessionLogout.headers.get('set-cookie'), null);
       const missingCookieLogout = await post('/api/auth/session/logout', { body: { sessionId: loginData.sessionId } });
-      assert.equal(missingCookieLogout.status, 401);
-      assert.equal(missingCookieLogout.headers.get('set-cookie'), null);
+      assert.equal(missingCookieLogout.status, 200);
+      assert.match(missingCookieLogout.headers.get('set-cookie'), /tmt_refresh=;/);
       const duplicateCookieLogout = await post('/api/auth/session/logout', {
         cookie: `${nextCookie}; ${nextCookie}`, body: { sessionId: loginData.sessionId }
       });
-      assert.equal(duplicateCookieLogout.status, 401);
-      assert.equal(duplicateCookieLogout.headers.get('set-cookie'), null);
+      assert.equal(duplicateCookieLogout.status, 200);
+      assert.match(duplicateCookieLogout.headers.get('set-cookie'), /tmt_refresh=;/);
       assert.equal((await post('/api/auth/session/logout', { cookie: nextCookie })).status, 401);
       assert.equal((await post('/api/auth/session/logout', { cookie: nextCookie, body: { sessionId: loginData.sessionId }, requestOrigin: 'https://other.example.test' })).status, 403);
-      assert.equal((await post('/api/auth/session/logout', { cookie, body: { sessionId: loginData.sessionId } })).status, 401);
       assert.equal((await request('/api/admin/reports', refreshData.accessToken)).status, 200);
+      assert.equal((await post('/api/auth/session/logout', { cookie, body: { sessionId: loginData.sessionId } })).status, 200);
+      assert.equal((await request('/api/admin/reports', refreshData.accessToken)).status, 401);
       const logoutResponse = await post('/api/auth/session/logout', { cookie: nextCookie, body: { sessionId: loginData.sessionId } });
       assert.equal(logoutResponse.status, 200);
       assert.match(logoutResponse.headers.get('set-cookie'), /tmt_refresh=;/);
@@ -1012,7 +1028,8 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.equal((await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: portalSession.id } })).status, 401);
       assert.equal((await request('/api/admin/reports', (await replayRotation.json()).data.accessToken)).status, 200);
       assert.equal((await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: replayId } })).status, 401);
-      assert.equal((await post('/api/auth/session/refresh', { cookie: replayNext, body: { sessionId: replayId } })).status, 401);
+      const replayAgain = await post('/api/auth/session/refresh', { cookie: replayNext, body: { sessionId: replayId } });
+      assert.equal(replayAgain.status, 200);
       assert.equal((await post('/api/auth/session/login', { body: loginBody })).status, 429);
       assert.equal((await post('/api/auth/session/refresh')).status, 401);
     } finally {

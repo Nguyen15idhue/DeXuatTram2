@@ -113,9 +113,10 @@ test('reports invalid session without replaying and keeps guest requests anonymo
   f.setResponse(async () => new Response(JSON.stringify({ code: 'SESSION_INVALID' }), {
     status: 401, headers: { 'content-type': 'application/json' },
   }));
-  await assert.rejects(f.fetchWithSession('/api/admin/items', {
+  const response = await f.fetchWithSession('/api/admin/items', {
     method: 'POST', headers: { Authorization: 'Bearer old-A' },
-  }), { code: 'SESSION_INVALID' });
+  });
+  assert.equal(response.status, 401);
   assert.deepEqual(f.calls[1], { failure: 'SESSION_INVALID', token: 'fresh-A' });
   assert.equal(f.calls.filter(call => call.url).length, 1);
   await f.fetchWithSession('https://outside.test/file');

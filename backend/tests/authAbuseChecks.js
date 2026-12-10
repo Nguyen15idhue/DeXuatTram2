@@ -143,7 +143,9 @@ module.exports = async function authAbuseChecks(setup) {
     ]);
     await assert.rejects(abuse.consume([abuse.rate(recoverySend[0],
       normalizeIp('2001:db8:feed:ff::a'), recoverySend[1], recoverySend[2])]), { status: 429 });
-    assert.equal((await call('logout', { sessionId: 'invalid' })).status, 401);
+    const invalidLogout = await call('logout', { sessionId: 'invalid' });
+    assert.equal(invalidLogout.status, 200);
+    assert.match(invalidLogout.headers.get('set-cookie'), /tmt_refresh=;/);
     assert.equal((await call('refresh', { sessionId: 'invalid' })).status, 401);
     assert.equal((await call('recovery/state', {})).status, 200);
     assert.equal((await call('otp/cancel', {})).status, 404);
