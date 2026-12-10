@@ -34,6 +34,7 @@ const RAW_HEADERS = [
   "Trang_thai_xuat_hoa_don",
 ];
 const RAW_LEGACY_COLUMNS = 16;
+const END_TIME_TOLERANCE_MS = 1000;
 const RAW_STATUS = new Map([
   ["CHARGING", "Đang sạc"],
   ["FINISHED", "Đã kết thúc"],
@@ -221,9 +222,13 @@ const aggregate = ({ date, points, customers, transactions, fetchedAt, faultFetc
       excludedMissingEnd++;
       continue;
     }
-    const end = timestamp(transaction.endTime, "thời gian kết thúc phiên");
+    let end = timestamp(transaction.endTime, "thời gian kết thúc phiên");
+    if (end < start) {
+      if (start - end > END_TIME_TOLERANCE_MS)
+        throw error("CMS trả thời lượng hoặc doanh thu phiên không hợp lệ", 502);
+      end = start;
+    }
     if (
-      end < start ||
       typeof transaction.totalCost !== "number" ||
       !Number.isFinite(transaction.totalCost) ||
       transaction.totalCost < 0
@@ -630,12 +635,17 @@ const buildRawRows = (from, transactions, to = from, until = null) => {
     );
     const date = dayKey(new Date(start));
     if (date < from || date > to || (until !== null && start > until)) continue;
-    const end =
+    let end =
       transaction.endTime == null || transaction.endTime === ""
         ? null
         : timestamp(transaction.endTime, "thời gian kết thúc phiên raw");
-    if (end !== null && end < start)
-      throw error("Thời gian kết thúc phiên raw trước giờ bắt đầu");
+    if (end !== null && end < start) {
+      if (start - end > END_TIME_TOLERANCE_MS)
+        throw error(
+          `Thời gian kết thúc phiên raw trước giờ bắt đầu (phiên ${transaction.id}: ${transaction.startTime} → ${transaction.endTime})`,
+        );
+      end = start;
+    }
     if (!/^[A-Za-z0-9_ -]+$/.test(transaction.id || ""))
       throw error("CMS trả mã phiên raw thiếu hoặc không hợp lệ");
     if (!/^[A-Z_0-9]+$/.test(transaction.status || ""))

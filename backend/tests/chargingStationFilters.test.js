@@ -31,7 +31,7 @@ test('export date bounds apply to the same station shipment', () => {
 });
 
 test('filter catalogs reuse scoped user options and report missing configuration', async t => {
-  const users = require('../src/services/adminUserService');
+  const users = require('../src/modules/identity/accounts/adminUser.service');
   const dataLists = require('../src/services/dataListService');
   const dynamic = require('../src/services/dynamicUtils');
   const userOptions = t.mock.method(users, 'getUserOptions', async () => [{ id: 11, full_name: 'Fixture' }]);

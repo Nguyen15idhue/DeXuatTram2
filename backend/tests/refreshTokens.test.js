@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createSessionId, createRefreshToken, parseRefreshToken, sameHash } = require('../src/modules/identity/refreshTokens');
+const { createSessionId, createRefreshToken, parseRefreshToken, sameHash } = require('../src/modules/identity/sessions/refreshTokens');
 
 test('refresh tokens have random canonical secrets and store only a digest', () => {
   const id = createSessionId();

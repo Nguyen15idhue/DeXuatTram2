@@ -1,5 +1,5 @@
 import { api } from '../services/api';
-import { assertSessionToken, sessionMode } from '../features/identity/sessionRequest';
+import { assertSessionToken, sessionMode } from '../features/identity/sessions/sessionRequest';
 
 export const COUNTDOWN_CONFIG_EVENT = 'countdown:refresh';
 

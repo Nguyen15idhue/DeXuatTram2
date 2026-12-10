@@ -67,7 +67,7 @@ test('report files do not fall back to proposal region for GĐTTKD', async t => 
   let custom = { vung_mien: 'Trung', file_bc_dx: [{ id: 101, name: 'report.pdf' }] };
   let status = 'PROPOSAL_REPORT_CREATING';
   t.mock.method(review, 'resolveReviewer', async () => ({ managementScope: scope }));
-  t.mock.method(require('../src/services/adminUserService'), 'getBranchIds', async () => [7]);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getBranchIds', async () => [7]);
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('SELECT role, token_version, custom_data FROM users')) return [[{
       role: 'SALES', token_version: 0,
@@ -94,7 +94,7 @@ test('Back Office can read unrelated proposal files while preparing a report', a
   t.mock.method(review, 'resolveReviewer', async () => ({ managementScope: {
     id: 7, region: null, managedIds: new Set([7]), accountIds: new Set([7, 99])
   } }));
-  t.mock.method(require('../src/services/adminUserService'), 'getBranchIds', async () => [7]);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getBranchIds', async () => [7]);
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('SELECT role, token_version, custom_data FROM users')) return [[{
       role: 'SALES', token_version: 0,

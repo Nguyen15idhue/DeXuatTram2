@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../features/identity/AuthContext";
-import { sessionFetch as fetch, sessionMode } from "../../../features/identity/sessionRequest";
+import { sessionFetch as fetch, sessionMode } from "../../../features/identity/sessions/sessionRequest";
 import { downloadAuthenticatedFile } from "../../../services/api";
 import PageHeader from "../../../components/ui/PageHeader";
 import CrmFullSyncPanel from "../../../components/admin/CrmFullSyncPanel";

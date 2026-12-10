@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../../features/identity/AuthContext';
-import { sessionMode } from '../../../features/identity/sessionMode';
+import { sessionMode } from '../../../features/identity/sessions/sessionMode';
 import { adminUserService, sessionAdminService } from '../../../services/api';
 import useDebouncedValue from '../../../hooks/useDebouncedValue';
 import PageHeader from '../../../components/ui/PageHeader';
 import SearchableSelect from '../../../components/ui/SearchableSelect';
 import Dialog from '../../../components/ui/Dialog';
 import Pagination from '../../../components/Pagination';
-import TrustedBrowsers from '../../../features/identity/TrustedBrowsers';
+import TrustedBrowsers from '../../../features/identity/components/TrustedBrowsers';
 
 const STATES = { ACTIVE: 'Còn hiệu lực', REVOKED: 'Đã thu hồi / vô hiệu', EXPIRED: 'Hết hạn' };
 const AUTH_METHODS = {

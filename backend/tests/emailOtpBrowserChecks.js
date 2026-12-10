@@ -66,14 +66,14 @@ module.exports = async function emailOtpBrowserChecks(setup) {
     const { sessionLoginLimiter, sessionPasswordLimiter } = require('../src/middlewares/rateLimits');
     sessionLoginLimiter.resetKey('127.0.0.1');
     sessionPasswordLimiter.resetKey('127.0.0.1');
-    const { createSessionRoutes } = require('../src/modules/identity/session.routes');
+    const { createSessionRoutes } = require('../src/modules/identity/sessions/session.routes');
     const app = express();
     app.use(express.json());
     app.use('/api/auth/session', createSessionRoutes({
       origin, secret: process.env.ACCESS_TOKEN_SECRET, allowInsecureLocal: true, enforcePasswordPolicy: true,
     }));
-    app.use('/api/auth/trusted-browsers', require('../src/modules/identity/trustedBrowser.routes'));
-    app.use('/api/auth', require('../src/modules/identity/auth.routes'));
+    app.use('/api/auth/trusted-browsers', require('../src/modules/identity/trusted-browsers/trustedBrowser.routes'));
+    app.use('/api/auth', require('../src/modules/identity/authentication/auth.routes'));
     server = await new Promise((resolve, reject) => {
       const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
       listener.once('error', reject);

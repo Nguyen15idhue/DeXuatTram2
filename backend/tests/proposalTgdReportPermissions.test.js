@@ -141,7 +141,7 @@ test('report-upload task notifications do not target TGĐ even as owner or ances
     { id: 7, role: 'ADMIN', custom_data: { department: 'Ban Tổng giám đốc', chuc_vu: 'Tổng giám đốc' } },
     { id: 1, role: 'SUPER_ADMIN', custom_data: {} }
   ]]);
-  t.mock.method(require('../src/services/adminUserService'), 'getAncestorIds', async () => [7]);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getAncestorIds', async () => [7]);
   const recipients = require('../src/services/proposalStepRecipients');
   for (const status of ['PROPOSAL_REPORT_CREATING', 'PROPOSAL_REPORT_RE_CREATING', 'PROPOSAL_REPORT_UPDATING']) {
     const ids = await recipients.resolveStepRecipients(status, { ...proposal, user_id: 7 });
@@ -163,7 +163,7 @@ test('Back Office can handle report tasks for unrelated proposals without broade
     { id: 8, role: 'CTV', custom_data: { department: 'Back Office' } },
     { id: 1, role: 'SUPER_ADMIN', custom_data: {} }
   ]]);
-  t.mock.method(require('../src/services/adminUserService'), 'getAncestorIds', async () => []);
+  t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getAncestorIds', async () => []);
   const recipients = require('../src/services/proposalStepRecipients');
   for (const status of ['PROPOSAL_REPORT_CREATING', 'PROPOSAL_REPORT_RE_CREATING', 'PROPOSAL_REPORT_UPDATING']) {
     const ids = await recipients.resolveStepRecipients(status, proposal);

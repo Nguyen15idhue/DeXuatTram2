@@ -574,7 +574,7 @@ const getSignerCandidatesForProposal = async (proposal) => {
   const ownerId = Number(proposal.user_id) || null;
   const assigneeId = Number(parseCustomData(proposal.custom_data).nguoi_phu_trach?.id) || null;
   const assignee = rows.find(row => Number(row.id) === assigneeId);
-  const adminUserService = require('./adminUserService');
+  const adminUserService = require('../modules/identity/accounts/adminUser.service');
   const managerIds = new Set(
     assignee?.role === 'CTV'
       ? (await adminUserService.getAncestorIds(assigneeId)).map(Number)

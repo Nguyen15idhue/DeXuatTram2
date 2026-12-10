@@ -10,7 +10,7 @@ const { values, addInFilter } = require('../utils/multiValueFilter');
 const PROPOSAL_FIXED_COLUMNS = ['owner_name', 'owner_phone', 'latitude', 'longitude', 'address', 'area', 'land_type', 'description', 'status', 'tracking_code', 'note', 'review_level', 'quy_hoach_score', 'quy_hoach_note', 'phap_ly_score', 'phap_ly_note', 'ngay_du_kien_on'];
 
 exports.getBranchUserIds = async (salesId) => {
-  const adminUserService = require('./adminUserService');
+  const adminUserService = require('../modules/identity/accounts/adminUser.service');
   return adminUserService.getBranchIds(salesId);
 };
 
@@ -126,7 +126,7 @@ exports.buildListWhere = async (status, search, scope = {}, uuTien, columnFilter
   addInFilter(where, params, 'p.user_id', extra.ownerUserId);
   const managers = values(extra.managerUserId);
   if (managers.length) {
-    const branches = await Promise.all(managers.map((id) => require('./adminUserService').getBranchIds(Number(id))));
+    const branches = await Promise.all(managers.map((id) => require('../modules/identity/accounts/adminUser.service').getBranchIds(Number(id))));
     const branchIds = [...new Set(branches.flat())];
     if (branchIds.length === 0) where.push('1 = 0');
     else {

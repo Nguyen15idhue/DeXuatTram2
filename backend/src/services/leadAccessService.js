@@ -46,7 +46,7 @@ const buildScope = async (user, executor = pool, alias = 'l') => {
   const ctx = await getContext(user, executor);
   assertAccess(ctx);
   if (ctx.canViewAll) return null;
-  const ids = await require('./adminUserService').getBranchIds(ctx.id);
+  const ids = await require('../modules/identity/accounts/adminUser.service').getBranchIds(ctx.id);
   const branch = [...new Set([Number(ctx.id), ...ids.map(Number)])];
   if (ctx.isGdtt) {
     return { sql: `(${alias}.assigned_department = ? OR ${alias}.assigned_user_id IN (?))`, params: [ctx.department, branch] };
@@ -58,7 +58,7 @@ const permissionResolver = async (user, executor = pool) => {
   const ctx = await getContext(user, executor);
   assertAccess(ctx);
   const global = ctx.canViewAll;
-  const ids = global ? [] : await require('./adminUserService').getBranchIds(ctx.id);
+  const ids = global ? [] : await require('../modules/identity/accounts/adminUser.service').getBranchIds(ctx.id);
   const branch = new Set([Number(ctx.id), ...ids.map(Number)]);
   return (lead) => {
     const inScope = global || branch.has(Number(lead.assigned_user_id))

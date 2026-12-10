@@ -1,6 +1,6 @@
 const pool = require('../utils/db');
 const dynamicUtils = require('./dynamicUtils');
-const adminUserService = require('./adminUserService');
+const adminUserService = require('../modules/identity/accounts/adminUser.service');
 
 const userId = (value) => {
   let parsed = value;

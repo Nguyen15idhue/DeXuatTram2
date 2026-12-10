@@ -254,7 +254,7 @@ const canAccessFile = async (file, req) => {
       const [props] = await pool.query('SELECT user_id, status, review_level, custom_data FROM station_proposals');
       let branchIds = null;
       if (requesterRole === 'SALES' || requesterRole === 'NPP') {
-        const ids = await require('../services/adminUserService').getBranchIds(requesterId);
+        const ids = await require('./adminUser.service').getBranchIds(requesterId);
         branchIds = new Set(ids.map(Number));
       }
       const gradingStatuses = new Set([...proposalGradingService.DOWNSTREAM_STATUSES, 'CANCELLED']);

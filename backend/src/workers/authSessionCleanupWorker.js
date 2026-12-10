@@ -1,5 +1,5 @@
-const sessions = require('../modules/identity/sessionService');
-const passwordChanges = require('../modules/identity/passwordChangeService');
+const sessions = require('../modules/identity/sessions/sessionService');
+const passwordChanges = require('../modules/identity/credentials/passwordChangeService');
 
 function start() {
   let running = false;
@@ -9,7 +9,7 @@ function start() {
     try {
       await sessions.deleteExpiredSessions(100);
       await passwordChanges.deleteExpiredChallenges(100);
-      if (require('../modules/identity/emailOtpConfig').isEmailOtpEnabled()) {
+      if (require('../modules/identity/credentials/emailOtpConfig').isEmailOtpEnabled()) {
         const pool = require('../utils/db');
         await pool.query('DELETE FROM auth_login_challenges WHERE expires_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 30 MINUTE) ORDER BY expires_at LIMIT 100');
         await pool.query('DELETE FROM auth_otp_buckets WHERE bucket_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 DAY) ORDER BY bucket_start LIMIT 100');

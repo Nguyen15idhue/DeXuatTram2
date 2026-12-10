@@ -7,7 +7,7 @@ import {
   adminProposalService,
 } from "../../services/api";
 import { useAuth } from "../../features/identity/AuthContext";
-import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
+import { sessionFetch as fetch } from "../../features/identity/sessions/sessionRequest";
 import { useNavigate } from "react-router-dom";
 import FieldRenderer from "../dynamic/FieldRenderer";
 import DynamicField from "../dynamic/DynamicField";

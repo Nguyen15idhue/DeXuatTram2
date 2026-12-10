@@ -1,4 +1,4 @@
-const abuse = require('../modules/identity/authAbuseService');
+const abuse = require('../modules/identity/security/authAbuseService');
 
 function start() {
   let running = false;

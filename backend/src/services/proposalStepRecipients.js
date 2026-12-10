@@ -120,7 +120,7 @@ const reportUploadUsers = async (proposal) => {
   const ownerId = Number(proposal.user_id) || null;
   const custom = parseCustomData(proposal.custom_data);
   const responsibleIds = [ownerId, custom.nguoi_phu_trach?.id, custom.sales_quan_ly?.id].map(Number).filter(Boolean);
-  const ancestors = await Promise.all(responsibleIds.map((id) => require('./adminUserService').getAncestorIds(id)));
+  const ancestors = await Promise.all(responsibleIds.map((id) => require('../modules/identity/accounts/adminUser.service').getAncestorIds(id)));
   const ancestorIds = new Set([...responsibleIds, ...ancestors.flat().map(Number)]);
 
   return users

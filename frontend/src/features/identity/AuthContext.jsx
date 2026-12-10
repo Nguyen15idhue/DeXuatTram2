@@ -7,10 +7,10 @@ import {
   useRef,
 } from "react";
 import { authService, resetAuthExpiredFlag, API_URL } from "../../services/api";
-import { createSessionCoordinator, STORAGE_KEY } from "./sessionCoordinator";
-import { registerSessionCoordinator } from "./sessionRequest";
-import { sessionMode } from "./sessionMode";
-import { readAuthResponse } from "./authRetry";
+import { createSessionCoordinator, STORAGE_KEY } from "./sessions/sessionCoordinator";
+import { registerSessionCoordinator } from "./sessions/sessionRequest";
+import { sessionMode } from "./sessions/sessionMode";
+import { readAuthResponse } from "./authentication/authRetry";
 
 const AuthContext = createContext(null);
 

@@ -200,7 +200,7 @@ const addProposalFilters = async (where, params, filters = {}, dateField = 'p.cr
   addInFilter(where, params, 'p.user_id', filters.ownerUserId);
   const managers = values(filters.managerUserId);
   if (managers.length) {
-    const adminUserService = require('./adminUserService');
+    const adminUserService = require('../modules/identity/accounts/adminUser.service');
     const branches = await Promise.all(managers.map((id) => adminUserService.getBranchIds(Number(id))));
     const branchIds = [...new Set(branches.flat())];
     if (branchIds.length === 0) where.push('1 = 0');

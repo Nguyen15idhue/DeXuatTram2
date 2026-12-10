@@ -162,7 +162,7 @@ const append = (where, params, filters) => {
 const options = async user => {
   const dynamic = require('./dynamicUtils');
   const [users, provinces, fields, userFields] = await Promise.all([
-    require('./adminUserService').getUserOptions({ role: user.role, userId: user.id }),
+    require('../modules/identity/accounts/adminUser.service').getUserOptions({ role: user.role, userId: user.id }),
     require('./dataListService').getProvinceRows(),
     dynamic.getFieldDefinitionsByEntity('station_proposals'),
     dynamic.getFieldDefinitionsByEntity('users')

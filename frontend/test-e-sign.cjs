@@ -29,7 +29,7 @@ const pool = require('./src/utils/db');
       const [result] = await pool.query(
         "INSERT INTO users (full_name,email,password,role,status,custom_data) VALUES (?,?,'not-a-login-password',?,'ACTIVE','{}')",
         [prefix + '-' + role, email, role]);
-      users.push({role,token:require('./src/modules/identity/auth.service').generateToken(result.insertId,email,role)});
+      users.push({role,token:require('./src/modules/identity/authentication/auth.service').generateToken(result.insertId,email,role)});
     }
     const [signatures] = await pool.query('SELECT id,file_path FROM signatures');
     const missingImages = signatures.filter(row => !row.file_path || !require('fs').existsSync(row.file_path))

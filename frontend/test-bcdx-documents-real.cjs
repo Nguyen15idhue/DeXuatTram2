@@ -86,7 +86,7 @@ const prefix = ${JSON.stringify(prefix)};
     finally { connection.release(); }
     const [lists]=await pool.query('SELECT data FROM data_list_rows WHERE list_id=18 ORDER BY sort_order,id LIMIT 1');
     const pole=typeof lists[0].data==='string'?JSON.parse(lists[0].data):lists[0].data;
-    console.log(JSON.stringify({userId,proposalId,sources,pole,token:require('./src/modules/identity/auth.service').generateToken(userId,prefix+'@example.invalid','SUPER_ADMIN'),pdf:bytes.toString('base64')}));
+    console.log(JSON.stringify({userId,proposalId,sources,pole,token:require('./src/modules/identity/authentication/auth.service').generateToken(userId,prefix+'@example.invalid','SUPER_ADMIN'),pdf:bytes.toString('base64')}));
   } finally { await pool.end(); }
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});
 `

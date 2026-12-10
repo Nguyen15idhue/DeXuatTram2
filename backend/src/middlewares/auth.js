@@ -1,10 +1,10 @@
 const jwt = require('jsonwebtoken');
 const { isLeadPortalId, isLeadPortalUser, canManageAllLeads } = require('../utils/leadPortal');
-const { verifyAccessToken } = require('../modules/identity/accessTokens');
-const sessionService = require('../modules/identity/sessionService');
-const { isSessionEnabled } = require('../modules/identity/sessionConfig');
-const { getPasswordStatus } = require('../modules/identity/passwordPolicy');
-const { getLegacyTransition } = require('../modules/identity/legacyTransition');
+const { verifyAccessToken } = require('../modules/identity/sessions/accessTokens');
+const sessionService = require('../modules/identity/sessions/sessionService');
+const { isSessionEnabled } = require('../modules/identity/sessions/sessionConfig');
+const { getPasswordStatus } = require('../modules/identity/credentials/passwordPolicy');
+const { getLegacyTransition } = require('../modules/identity/sessions/legacyTransition');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -58,7 +58,7 @@ const requireAuth = async (req, res, next) => {
   }
 
   try {
-    if (!decoded.sessionId && (require('../modules/identity/emailOtpConfig').isEmailOtpEnabled() ||
+    if (!decoded.sessionId && (require('../modules/identity/credentials/emailOtpConfig').isEmailOtpEnabled() ||
         (isSessionEnabled() && (await getLegacyTransition()).expired))) {
       return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập cũ đã hết thời gian chuyển tiếp' });
     }

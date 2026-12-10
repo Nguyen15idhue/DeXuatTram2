@@ -46,7 +46,7 @@ if (enableOtp) {
   });
 }
 if (enableRecovery) {
-  const { getPasswordRecoveryConfig } = require('../src/modules/identity/passwordRecoveryConfig');
+  const { getPasswordRecoveryConfig } = require('../src/modules/identity/credentials/passwordRecoveryConfig');
   const recoveryUpdates = {
     AUTH_PASSWORD_RECOVERY_ENABLED: 'true',
     PASSWORD_RECOVERY_HMAC_SECRET: parsed.PASSWORD_RECOVERY_HMAC_SECRET || randomBytes(32).toString('hex'),

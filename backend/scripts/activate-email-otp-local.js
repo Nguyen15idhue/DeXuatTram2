@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { getEmailOtpConfig } = require('../src/modules/identity/emailOtpConfig');
+const { getEmailOtpConfig } = require('../src/modules/identity/credentials/emailOtpConfig');
 const pool = require('../src/utils/db');
 
 async function main() {

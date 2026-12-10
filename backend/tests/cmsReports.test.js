@@ -695,6 +695,48 @@ test("raw rows use Vietnam start date, retain charging and zero-cost sessions, a
   ], "2026-11-16", Date.parse("2026-11-16T08:30:00Z")).map(row => row[0]), ["before"]);
 });
 
+test("raw rows treat CMS second-truncated end times as the same instant instead of failing", () => {
+  const base = { id: "raw-truncated", status: "CANCELLED", totalCost: 0 };
+  for (const [startTime, endTime] of [
+    ["2026-12-09T14:00:10.270Z", "2026-12-09T14:00:10.000Z"],
+    ["2026-12-09T06:47:35.189Z", "2026-12-09T06:47:35.000Z"],
+  ]) {
+    const [row] = reports.buildRawRows("2026-12-09", [
+      { ...base, startTime, endTime },
+    ]);
+    assert.equal(row[4], row[3]);
+    assert.equal(row[5], 0);
+  }
+  assert.throws(
+    () =>
+      reports.buildRawRows("2026-12-09", [
+        {
+          ...base,
+          startTime: "2026-12-09T14:00:10Z",
+          endTime: "2026-12-09T13:58:00Z",
+        },
+      ]),
+    /Thời gian kết thúc phiên raw trước giờ bắt đầu \(phiên raw-truncated/,
+  );
+});
+
+test("summary counts a positive-cost session whose CMS end time is truncated to the same second", () => {
+  const input = fixture();
+  input.transactions = [
+    {
+      pointId: "1",
+      status: "FINISHED",
+      startTime: "2026-11-16T16:30:00.500Z",
+      endTime: "2026-11-16T16:30:00.000Z",
+      totalCost: 1500,
+    },
+  ];
+  const row = reports.aggregate(input);
+  assert.equal(row[7], 1);
+  assert.equal(row[13], 0);
+  assert.equal(row[18], 1500);
+});
+
 test("raw writer upserts by ID and preserves existing unverified columns", async (t) => {
   const { config, writes, reads, requests } = fakeSheets(t, [[...reports.RAW_HEADERS, "So_tien_sac_VND"], ["fixture-old"]], {
     title: "Phien_sac_raw", rowCount: 2,

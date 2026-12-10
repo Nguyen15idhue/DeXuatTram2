@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 process.env.JWT_SECRET = 'fixture-security-audit-secret';
-const audit = require('../src/modules/identity/securityAuditService');
+const audit = require('../src/modules/identity/security/securityAuditService');
 
 test('security events enforce bounded, parameterized filters and do not expose unverified actors', async () => {
   const calls = [];
@@ -78,8 +78,8 @@ test('alert reviews serialize on the event and reject stale versions without ove
 });
 
 test('a failed account audit is reported without undoing a successful lock', async t => {
-  const users = require('../src/services/adminUserService');
-  const controller = require('../src/controllers/adminUserController');
+  const users = require('../src/modules/identity/accounts/adminUser.service');
+  const controller = require('../src/modules/identity/accounts/adminUser.controller');
   t.mock.method(users, 'findSecuritySnapshot', async () => ({ id: 2, role: 'CTV', status: 'ACTIVE' }));
   t.mock.method(users, 'updateStatus', async () => true);
   t.mock.method(users, 'findById', async () => ({ id: 2, status: 'LOCKED' }));
@@ -95,12 +95,12 @@ test('a failed account audit is reported without undoing a successful lock', asy
 });
 
 test('successful legacy login does not wait for best-effort audit storage', async t => {
-  const controller = require('../src/modules/identity/auth.controller');
-  const auth = require('../src/modules/identity/auth.service');
-  const protection = require('../src/modules/identity/authAbuse.middleware');
-  const abuse = require('../src/modules/identity/authAbuseService');
-  const sessionConfig = require('../src/modules/identity/sessionConfig');
-  const otpConfig = require('../src/modules/identity/emailOtpConfig');
+  const controller = require('../src/modules/identity/authentication/auth.controller');
+  const auth = require('../src/modules/identity/authentication/auth.service');
+  const protection = require('../src/modules/identity/security/authAbuse.middleware');
+  const abuse = require('../src/modules/identity/security/authAbuseService');
+  const sessionConfig = require('../src/modules/identity/sessions/sessionConfig');
+  const otpConfig = require('../src/modules/identity/credentials/emailOtpConfig');
   t.mock.method(otpConfig, 'isEmailOtpEnabled', () => false);
   t.mock.method(sessionConfig, 'isSessionEnabled', () => false);
   t.mock.method(abuse, 'config', () => null);
@@ -145,7 +145,7 @@ test('security audit API requires SUPER_ADMIN and returns no-store responses', a
     throw new Error('Unexpected query');
   });
   const app = express();
-  app.use('/audit', require('../src/modules/identity/securityAudit.routes'));
+  app.use('/audit', require('../src/modules/identity/security/securityAudit.routes'));
   const server = await new Promise(resolve => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { requestKeyForIntent } from "../../../utils/chargingFulfillment";
 import { useAuth } from "../../../features/identity/AuthContext";
-import { sessionFetch as fetch } from "../../../features/identity/sessionRequest";
+import { sessionFetch as fetch } from "../../../features/identity/sessions/sessionRequest";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   supplierService,

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import SearchableSelect from '../ui/SearchableSelect';
 import { useAuth } from '../../features/identity/AuthContext';
-import { sessionFetch as fetch } from '../../features/identity/sessionRequest';
+import { sessionFetch as fetch } from '../../features/identity/sessions/sessionRequest';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 

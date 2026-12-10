@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { useAuth } from "../../features/identity/AuthContext";
-import { sessionFetch as fetch } from "../../features/identity/sessionRequest";
+import { sessionFetch as fetch } from "../../features/identity/sessions/sessionRequest";
 import { api } from "../../services/api";
 import AuthenticatedImage from "../common/AuthenticatedImage";
 import { resolveFileRequestUrl } from "../../utils/authenticatedFileUrl";

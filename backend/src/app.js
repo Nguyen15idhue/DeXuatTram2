@@ -1,13 +1,13 @@
 require('dotenv').config();
 if (!process.env.TZ) process.env.TZ = 'Asia/Ho_Chi_Minh';
-const { isLocalSessionEnabled } = require('./modules/identity/localSessionConfig');
-const { validateSessionConfig } = require('./modules/identity/sessionConfig');
+const { isLocalSessionEnabled } = require('./modules/identity/sessions/localSessionConfig');
+const { validateSessionConfig } = require('./modules/identity/sessions/sessionConfig');
 const sessionConfig = validateSessionConfig();
-require('./modules/identity/emailOtpConfig').getEmailOtpConfig();
-const recoveryConfig = require('./modules/identity/passwordRecoveryConfig').getPasswordRecoveryConfig();
-const abuse = require('./modules/identity/authAbuseService');
+require('./modules/identity/credentials/emailOtpConfig').getEmailOtpConfig();
+const recoveryConfig = require('./modules/identity/credentials/passwordRecoveryConfig').getPasswordRecoveryConfig();
+const abuse = require('./modules/identity/security/authAbuseService');
 const abuseConfig = abuse.config();
-const abuseHttp = require('./modules/identity/authAbuse.middleware');
+const abuseHttp = require('./modules/identity/security/authAbuse.middleware');
 const localSessionConfig = isLocalSessionEnabled() ? sessionConfig : null;
 const express = require('express');
 const cors = require('cors');
@@ -17,7 +17,7 @@ const ttlCache = require('./utils/ttlCache');
 const { authLimiter, adminLimiter } = require('./middlewares/rateLimits');
 const swaggerUi = require('swagger-ui-express');
 const testRoutes = require('./routes/test');
-const authRoutes = require('./modules/identity/auth.routes');
+const authRoutes = require('./modules/identity/authentication/auth.routes');
 const stationsRoutes = require('./routes/stations');
 const proposalsRoutes = require('./routes/proposals');
 const adminProposalsRoutes = require('./routes/adminProposals');
@@ -34,7 +34,7 @@ const chargingStationCareRoutes = require('./routes/chargingStationCare');
 const chargingFinanceRoutes = require('./routes/chargingFinance');
 const warehouseRoutes = require('./routes/warehouse');
 const myProposalsRoutes = require('./routes/myProposals');
-const adminUsersRoutes = require('./routes/adminUsers');
+const adminUsersRoutes = require('./modules/identity/accounts/adminUsers.routes');
 const adminLeadsRoutes = require('./routes/adminLeads');
 const adminReportsRoutes = require('./routes/adminReports');
 const excelRoutes = require('./routes/excel');
@@ -151,13 +151,13 @@ if (process.env.ENABLE_SWAGGER !== 'false') {
 // Routes
 app.use(require('./middlewares/auth').restrictLeadPortal);
 app.use('/api', testRoutes);
-app.use('/api/admin/security-audit', adminLimiter, require('./modules/identity/securityAudit.routes'));
+app.use('/api/admin/security-audit', adminLimiter, require('./modules/identity/security/securityAudit.routes'));
 if (sessionConfig) {
-  const { createSessionRoutes } = require('./modules/identity/session.routes');
+  const { createSessionRoutes } = require('./modules/identity/sessions/session.routes');
   app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
-  app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessionAdmin.routes'));
-  if (require('./modules/identity/emailOtpConfig').isEmailOtpEnabled()) {
-    app.use('/api/auth/trusted-browsers', adminLimiter, require('./modules/identity/trustedBrowser.routes'));
+  app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessions/sessionAdmin.routes'));
+  if (require('./modules/identity/credentials/emailOtpConfig').isEmailOtpEnabled()) {
+    app.use('/api/auth/trusted-browsers', adminLimiter, require('./modules/identity/trusted-browsers/trustedBrowser.routes'));
   }
 }
 if (localSessionConfig) {
@@ -237,10 +237,10 @@ app.get('/health', (req, res) => {
 // Start server
 async function startServer() {
   await abuse.initialize();
-  await require('./modules/identity/emailOtpConfig').initializeEmailOtpPolicy();
-  await require('./modules/identity/passwordRecoveryConfig').validateRecoverySchema();
+  await require('./modules/identity/credentials/emailOtpConfig').initializeEmailOtpPolicy();
+  await require('./modules/identity/credentials/passwordRecoveryConfig').validateRecoverySchema();
   if (sessionConfig && !localSessionConfig) {
-    await require('./modules/identity/legacyTransition').initializeSessionPolicy();
+    await require('./modules/identity/sessions/legacyTransition').initializeSessionPolicy();
   }
   app.listen(PORT, localSessionConfig ? '127.0.0.1' : '0.0.0.0', () => {
   if (sessionConfig) require('./workers/authSessionCleanupWorker').start();

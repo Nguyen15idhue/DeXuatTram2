@@ -89,7 +89,7 @@ const buildViewScope = async (user) => {
     "CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data,'$.sales_quan_ly.id')) AS UNSIGNED) = ?"
   ];
   if (['SALES', 'NPP'].includes(user.role)) {
-    const ids = await require('./adminUserService').getBranchIds(Number(user.id));
+    const ids = await require('../modules/identity/accounts/adminUser.service').getBranchIds(Number(user.id));
     if (ids.length) {
       conditions.push(`(p.user_id IN (?)
         OR CAST(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data,'$.nguoi_phu_trach.id')) AS UNSIGNED) IN (?)
