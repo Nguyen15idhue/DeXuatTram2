@@ -11,7 +11,7 @@ const runFixture = (action) => JSON.parse(execFileSync('docker',
   ['exec', '-i', '-w', '/app', 'station-backend', 'node'], {
     encoding: 'utf8',
     input: `
-const pool = require('./src/utils/db');
+const pool = require('../backend/src/utils/db');
 (async () => {
   const prefix = ${JSON.stringify(prefix)};
   const users = [];
@@ -52,12 +52,12 @@ const pool = require('./src/utils/db');
       ['orphan', 'WAITING_ALLOCATION', null], ['staff', 'CONSULTING', 'staff']
     ]) {
       const [journey] = await pool.query("INSERT INTO business_journeys (journey_code,current_stage,status,started_at) VALUES (?,'NEW','ACTIVE',NOW())", [require('crypto').randomUUID()]);
-      const calendar = await require('./src/services/businessCalendarService').getCalendar();
+      const calendar = await require('../backend/src/modules/platform/services/businessCalendarService').getCalendar();
       const [result] = await pool.query(
         'INSERT INTO leads (journey_id,full_name,phone,created_by,customer_classification,assigned_department,assigned_user_id,consultation_status,first_contact_deadline_at,consultation_calendar_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
         [journey.insertId, prefix + '-' + kind, '0900000000', users[0].id, 'TIEM_NANG', department,
           assignee ? users.find(u => u.kind === assignee).id : null, status,
-          status === 'WAITING_FIRST_CONTACT' ? require('./src/services/businessCalendarService').addWorkingMinutes(new Date(), 240, calendar) : null,
+          status === 'WAITING_FIRST_CONTACT' ? require('../backend/src/modules/platform/services/businessCalendarService').addWorkingMinutes(new Date(), 240, calendar) : null,
           status === 'WAITING_FIRST_CONTACT' ? calendar.id : null]);
       records[kind] = result.insertId;
     }

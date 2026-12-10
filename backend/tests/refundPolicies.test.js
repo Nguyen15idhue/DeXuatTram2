@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { permissions, validate } = require('../src/services/refundPolicyService');
-const { selectPolicy, calculate } = require('../src/services/refundCalculation');
+const { permissions, validate } = require('../src/modules/refunds/services/refundPolicyService');
+const { selectPolicy, calculate } = require('../src/modules/refunds/services/refundCalculation');
 const { createClient } = require('../src/services/cmsApiService');
 const pool = require('../src/utils/db');
-const sessions = require('../src/services/refundSessionService');
+const sessions = require('../src/modules/refunds/services/refundSessionService');
 
 test('phân quyền hoàn tiền theo vai trò và phòng ban', () => {
   for (const [role, dept, read, write] of [
@@ -65,7 +65,7 @@ test('danh mục hãng CMS phân trang khi response không có page và limit, t
 });
 
 test('sửa chính sách đang chạy yêu cầu xác nhận và rollback khi vừa hết hạn', async () => {
-  const service = require('../src/services/refundPolicyService');
+  const service = require('../src/modules/refunds/services/refundPolicyService');
   const original = pool.getConnection;
   const queries = [];
   let rolledBack = false;
@@ -109,7 +109,7 @@ test('API kiểm tra quyền từ phòng ban trong DB trước khi ghi', async (
     throw new Error(`Unexpected query: ${sql}`);
   };
   const app = express();
-  app.use(express.json(), require('../src/routes/refundPolicies'));
+  app.use(express.json(), require('../src/modules/refunds/routes/refundPolicies'));
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;

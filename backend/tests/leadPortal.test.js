@@ -10,7 +10,7 @@ const pool = require('../src/utils/db');
 const sessions = require('../src/modules/identity/sessions/sessionService');
 const { signAccessToken } = require('../src/modules/identity/sessions/accessTokens');
 const { restrictLeadPortal, requireAuth, optionalAuth, requireLeadManager, requireLeadWriter } = require('../src/middlewares/auth');
-const leadAccess = require('../src/services/leadAccessService');
+const leadAccess = require('../src/modules/leads/services/leadAccessService');
 
 test('only the configured active MKT can manage all leads, without changing its actor role', async () => {
   const executor = {

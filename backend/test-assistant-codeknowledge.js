@@ -1,6 +1,6 @@
 const router = require('./src/services/assistant/router');
-const assistantService = require('./src/services/assistantService');
-const codeKnowledgeService = require('./src/services/codeKnowledgeService');
+const assistantService = require('./src/modules/help-assistant/services/assistantService');
+const codeKnowledgeService = require('./src/modules/help-assistant/services/codeKnowledgeService');
 const pool = require('./src/utils/db');
 
 const results = [];

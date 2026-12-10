@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const filters = require('../src/services/chargingStationFilterService');
+const filters = require('../src/modules/charging-stations/services/chargingStationFilterService');
 const pool = require('../src/utils/db');
 
 test.after(() => pool.end());
@@ -32,8 +32,8 @@ test('export date bounds apply to the same station shipment', () => {
 
 test('filter catalogs reuse scoped user options and report missing configuration', async t => {
   const users = require('../src/modules/identity/accounts/adminUser.service');
-  const dataLists = require('../src/services/dataListService');
-  const dynamic = require('../src/services/dynamicUtils');
+  const dataLists = require('../src/modules/dynamic-data/services/dataListService');
+  const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
   const userOptions = t.mock.method(users, 'getUserOptions', async () => [{ id: 11, full_name: 'Fixture' }]);
   t.mock.method(dataLists, 'getProvinceRows', async () => [{ ten_tinh: 'Hà Nội', vung_mien: 'Bac' }]);
   const definitions = t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async entity => entity === 'users'
@@ -119,12 +119,12 @@ test('real SQL applies progress, combined filters and dates before pagination', 
     await db.query("UPDATE warehouse_exports SET transport_status='RETURN_PENDING' WHERE id=1");
     assert.deepEqual(await ids({ delivery_status: 'RETURN_PENDING' }), [1]);
 
-    const stationService = require('../src/services/chargingStationService');
-    const reports = require('../src/services/proposalReportService');
-    const access = require('../src/services/chargingStationAccessService');
-    const proposalAccess = require('../src/services/proposalAccessService');
-    const shipping = require('../src/services/chargingStationShippingService');
-    const deployment = require('../src/services/chargingStationDeploymentService');
+    const stationService = require('../src/modules/charging-stations/services/chargingStationService');
+    const reports = require('../src/modules/proposals/services/proposalReportService');
+    const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
+    const proposalAccess = require('../src/modules/proposals/services/proposalAccessService');
+    const shipping = require('../src/modules/charging-stations/services/chargingStationShippingService');
+    const deployment = require('../src/modules/charging-stations/services/chargingStationDeploymentService');
     t.mock.method(pool, 'query', (...args) => db.query(...args));
     t.mock.method(reports, 'resolveScope', async () => ({ isAdmin: false }));
     t.mock.method(access, 'permissions', async () => ({}));

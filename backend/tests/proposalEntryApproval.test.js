@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const policy = require('../src/services/proposalEntryApproval');
+const policy = require('../src/modules/proposals/services/proposalEntryApproval');
 const pool = require('../src/utils/db');
 const mysql = require('mysql2');
-const lifecycle = require('../src/services/proposalLifecycle');
-const readiness = require('../src/services/proposalEntryReadiness');
-const grading = require('../src/services/proposalGradingService');
-const notifications = require('../src/services/notificationService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const readiness = require('../src/modules/proposals/services/proposalEntryReadiness');
+const grading = require('../src/modules/proposals/services/proposalGradingService');
+const notifications = require('../src/modules/notifications/services/notificationService');
 
 const user = (id, role, parent_id = null, title = '', status = 'ACTIVE') => ({
   id, role, parent_id, status, custom_data: { chuc_vu: title, department: 'Trung tâm KD miền Bắc' }

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {
   validateCalendar, canManageCalendar, getCalendar, getCalendarById,
   addWorkingMinutes, addWorkingDays, workingMinutesBetween, MAX_TRAVERSAL_DAYS
-} = require('../src/services/businessCalendarService');
+} = require('../src/modules/platform/services/businessCalendarService');
 
 function calendar(exceptions = {}) {
   return {
@@ -125,7 +125,7 @@ test('database reads preserve immutable IDs, propagate failures, and never fabri
 });
 
 test('saving locks singleton, inserts a new snapshot, switches pointer and commits', async t => {
-  const service = require('../src/services/businessCalendarService');
+  const service = require('../src/modules/platform/services/businessCalendarService');
   const pool = require('../src/utils/db');
   const calls = [];
   const connection = {
@@ -153,7 +153,7 @@ test('saving locks singleton, inserts a new snapshot, switches pointer and commi
 });
 
 test('saving stale snapshots or DB failures rolls back without activating a version', async t => {
-  const service = require('../src/services/businessCalendarService');
+  const service = require('../src/modules/platform/services/businessCalendarService');
   const pool = require('../src/utils/db');
   let queries = 0;
   const calls = [];
@@ -177,7 +177,7 @@ test('routes authorize against fresh DB custom_data, not auth role or absent JWT
   const Module = require('node:module');
   const { sep } = require('node:path');
   const express = require('express');
-  const service = require('../src/services/businessCalendarService');
+  const service = require('../src/modules/platform/services/businessCalendarService');
   let currentUser = { id: 42, role: 'SALES', status: 'ACTIVE', custom_data: '{}' };
   const fakePool = { query: async sql => {
     assert.match(sql, /custom_data FROM users/);
@@ -186,8 +186,8 @@ test('routes authorize against fresh DB custom_data, not auth role or absent JWT
   const originalLoad = Module._load;
   t.mock.method(Module, '_load', function (request, parent, ...args) {
     if (parent?.filename.endsWith(`${sep}routes${sep}businessCalendar.js`)) {
-      if (request === '../utils/db') return fakePool;
-      if (request === '../middlewares/auth') return { requireAuth: (req, res, next) => {
+      if (request === '../../../utils/db') return fakePool;
+      if (request === '../../../middlewares/auth') return { requireAuth: (req, res, next) => {
         req.user = { id: 42, role: 'SUPER_ADMIN' };
         next();
       } };
@@ -202,7 +202,7 @@ test('routes authorize against fresh DB custom_data, not auth role or absent JWT
   t.mock.method(console, 'info', () => {});
   const app = express();
   app.use(express.json());
-  const routePath = require.resolve('../src/routes/businessCalendar');
+  const routePath = require.resolve('../src/modules/platform/routes/businessCalendar');
   delete require.cache[routePath];
   app.use('/api/admin/business-calendar', require(routePath));
   const server = await new Promise(resolve => {

@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const people = require('../src/services/proposalPeopleService');
+const people = require('../src/modules/proposals/services/proposalPeopleService');
 const users = require('../src/modules/identity/accounts/adminUser.service');
-const access = require('../src/services/proposalAccessService');
-const stations = require('../src/services/chargingStationService');
-const controller = require('../src/controllers/adminProposalController');
+const access = require('../src/modules/proposals/services/proposalAccessService');
+const stations = require('../src/modules/charging-stations/services/chargingStationService');
+const controller = require('../src/modules/proposals/controllers/adminProposalController');
 
 test.after(() => pool.end());
 

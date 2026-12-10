@@ -8,7 +8,7 @@ let pages = [];
 require.cache[pdfPath].exports = async (_buffer, options) => {
   for (const page of pages) await options.pagerender(page);
 };
-const { detectAnchors } = require('../src/services/pdfAnchorDetector');
+const { detectAnchors } = require('../src/modules/documents/services/pdfAnchorDetector');
 require.cache[pdfPath].exports = original;
 
 const page = (labels, view = [0, 0, 600, 800]) => ({

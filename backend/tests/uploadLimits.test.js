@@ -7,7 +7,7 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = 'upload-limit-test-secret';
 const pool = require('../src/utils/db');
 const controller = require('../src/controllers/fileController');
-const excel = require('../src/services/excelService');
+const excel = require('../src/modules/dynamic-data/services/excelService');
 const { MAX_UPLOAD_BYTES } = require('../src/utils/uploadLimits');
 
 test('authenticated upload and Excel accept 20MB exactly; guest limit remains 5MB', async t => {

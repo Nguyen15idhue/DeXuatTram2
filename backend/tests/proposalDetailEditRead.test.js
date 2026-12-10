@@ -8,9 +8,9 @@ process.env.AUTH_SESSION_ENABLED = 'false';
 process.env.AUTH_EMAIL_OTP_ENABLED = 'false';
 
 const pool = require('../src/utils/db');
-const service = require('../src/services/proposalDetailEditReadService');
-const writer = require('../src/services/proposalDetailEditWriteService');
-const inventory = require('../src/services/proposalDetailEditInventory');
+const service = require('../src/modules/proposals/services/proposalDetailEditReadService');
+const writer = require('../src/modules/proposals/services/proposalDetailEditWriteService');
+const inventory = require('../src/modules/proposals/services/proposalDetailEditInventory');
 
 test.after(() => pool.end());
 
@@ -38,7 +38,7 @@ test('detail-edit read is disabled by default and restricted to SUPER_ADMIN', as
   }));
   const app = express();
   app.use(express.json());
-  app.use('/api/admin/proposals', require('../src/routes/adminProposals'));
+  app.use('/api/admin/proposals', require('../src/modules/proposals/routes/adminProposals'));
   let writes = 0;
   t.mock.method(writer, 'update', async (id, body, actor, options) => {
     writes++;

@@ -1,6 +1,6 @@
 const pool = require('../src/utils/db');
-const helpService = require('../src/services/helpService');
-const assistantService = require('../src/services/assistantService');
+const helpService = require('../src/modules/help-assistant/services/helpService');
+const assistantService = require('../src/modules/help-assistant/services/assistantService');
 const dataTools = require('../src/services/assistant/dataTools');
 const guard = require('../src/services/assistant/guard');
 const { CASES } = require('./eval-assistant-100');

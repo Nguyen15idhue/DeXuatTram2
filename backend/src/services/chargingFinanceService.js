@@ -1,6 +1,6 @@
 const pool = require('../utils/db');
-const chargingStationService = require('./chargingStationService');
-const readiness = require('./chargingStationReadiness');
+const chargingStationService = require('../modules/charging-stations/services/chargingStationService');
+const readiness = require('../modules/charging-stations/services/chargingStationReadiness');
 const { MAX_UPLOAD_BYTES } = require('../utils/uploadLimits');
 
 const err = (message, statusCode) => Object.assign(new Error(message), { statusCode });
@@ -20,7 +20,7 @@ const assertFinanceManager = (user) => chargingStationService.assertFinanceManag
 );
 
 const listInvoices = async (stationId, user, { page = 1, limit = 20 } = {}) => {
-  await require('./chargingStationAccessService').assertFinanceViewer(user);
+  await require('../modules/charging-stations/services/chargingStationAccessService').assertFinanceViewer(user);
   const id = toId(stationId, 'Mã trạm');
   if (!await chargingStationService.canViewChargingStation(id, user)) {
     throw err('Không có quyền xem tài chính ON trạm này', 403);
@@ -253,7 +253,7 @@ const createInvoice = async (stationId, data = {}, user, ctx = {}) => {
     await chargingStationService.advanceToDeliveryIfReady(connection, { id }, ctx);
     await chargingStationService.advanceProposalToDeploying(proposalId, ctx, connection);
     if (invoiceType === 'DEPOSIT' && station.status !== 'CANCELLED') {
-      await require('./chargingStationDeploymentService').refreshStationProgress(connection, id, ctx);
+      await require('../modules/charging-stations/services/chargingStationDeploymentService').refreshStationProgress(connection, id, ctx);
     }
     await connection.commit();
     transactionStarted = false;

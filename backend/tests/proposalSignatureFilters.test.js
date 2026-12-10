@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const filters = require('../src/services/proposalSignatureFilterService');
-const signatures = require('../src/services/proposalSignatureService');
-const reports = require('../src/services/proposalReportService');
-const dynamic = require('../src/services/dynamicUtils');
-const milestones = require('../src/services/signatureMilestoneService');
+const filters = require('../src/modules/proposals/services/proposalSignatureFilterService');
+const signatures = require('../src/modules/proposals/services/proposalSignatureService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const milestones = require('../src/modules/documents/services/signatureMilestoneService');
 const { deriveMilestones, recoverRounds, main: backfillMilestones } = require('../scripts/backfill-signature-milestones');
 const fs = require('fs');
 const path = require('path');
@@ -336,8 +336,8 @@ test('real MySQL: complete catalogs preserve proposal scope and legacy milestone
     await connection.rollback();
     assert.equal((await connection.query('SELECT id FROM proposal_signature_rounds WHERE proposal_id=3'))[0].length, 0);
     const express = require('express');
-    const controller = require('../src/controllers/proposalSignatureController');
-    const router = require('../src/routes/proposalSignatures');
+    const controller = require('../src/modules/proposals/controllers/proposalSignatureController');
+    const router = require('../src/modules/proposals/routes/proposalSignatures');
     assert.ok(router.stack.find(layer => layer.route?.path === '/filter-options'));
     const app = express();
     let requestUser = signer;

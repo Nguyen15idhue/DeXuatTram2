@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const reports = require('../src/services/proposalReportService');
-const approval = require('../src/services/proposalApprovalService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const approval = require('../src/modules/proposals/services/proposalApprovalService');
 const users = require('../src/modules/identity/accounts/adminUser.service');
-const documents = require('../src/services/proposalReportDocumentService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const requests = require('../src/services/proposalRequestService');
+const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
 
 const user = (id, department, chuc_vu, role = 'SALES') => ({
   id, full_name: `User ${id}`, role, custom_data: { department, chuc_vu }
@@ -187,7 +187,7 @@ test('preview signer candidates include active template users and reject inactiv
 test('anchor detection is tied to the selected document and resolves active responsible user', async (t) => {
   const fs = require('fs/promises');
   const files = require('../src/services/fileService');
-  const detector = require('../src/services/pdfAnchorDetector');
+  const detector = require('../src/modules/documents/services/pdfAnchorDetector');
   const proposal = { id: 71, user_id: 7, status: 'PROPOSAL_REPORT_REVIEWING', custom_data: { nguoi_phu_trach: { id: 7 } } };
   const snapshot = { box: { width: 0.3, height: 0.1 }, anchors: [
     { anchor_token: 'sign_gdkv', label: 'Ký GĐKV', mode: 'field', field: 'nguoi_phu_trach' },
@@ -320,7 +320,7 @@ test('report submission derives model from committed poles, keeps TDT amounts an
 });
 
 test('saving signature config rejects users excluded by the updated candidate rules', async (t) => {
-  const signature = require('../src/services/proposalSignatureService');
+  const signature = require('../src/modules/proposals/services/proposalSignatureService');
   t.mock.method(reports, 'resolveScope', async () => ({ role: 'SUPER_ADMIN', isAdmin: true }));
   t.mock.method(signature._internals, 'withSignatureMutationLock', async (_id, action) => action());
   t.mock.method(documents, 'listDocuments', async () => [{
@@ -388,7 +388,7 @@ test('paired submission checks retained documents under lock and activates both 
   t.mock.method(lifecycle, 'logActivity', async () => {});
   t.mock.method(lifecycle, 'transition', async () => ({}));
   t.mock.method(requests, 'closeRequests', async () => {});
-  const generation = require('../src/services/proposalReportGenerationService');
+  const generation = require('../src/modules/proposals/services/proposalReportGenerationService');
   const draft = await reports.getGenerationDraft(71);
   const input = {
     user: { id: 1, role: 'SUPER_ADMIN' }, id: 71, files, chotSoLuongTru: rows,
@@ -411,7 +411,7 @@ test('paired submission checks retained documents under lock and activates both 
   assert.equal(commits, 1);
   assert.equal(rollbacks, 1);
   retainedCurrent = 1;
-  t.mock.method(require('../src/services/documentService'), 'resolveManagerPhone', async (_proposal, _connection, lock) => {
+  t.mock.method(require('../src/modules/documents/services/documentService'), 'resolveManagerPhone', async (_proposal, _connection, lock) => {
     assert.equal(lock, true);
     return { id: 8, phone: 'changed' };
   });

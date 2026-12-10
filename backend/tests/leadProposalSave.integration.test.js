@@ -8,13 +8,13 @@ test('combined save commits and rolls back on MySQL', {
 }, async (t) => {
   assert.equal(process.env.DB_NAME, 'copilot_lead_test');
   const pool = require('../src/utils/db');
-  const leads = require('../src/services/leadService');
-  const access = require('../src/services/leadAccessService');
-  const proposals = require('../src/services/proposalService');
-  const journey = require('../src/services/journeyActivityService');
-  const sync = require('../src/services/journeySyncService');
-  const requirement = require('../src/services/leadProposalRequirement');
-  const service = require('../src/services/leadProposalService');
+  const leads = require('../src/modules/leads/services/leadService');
+  const access = require('../src/modules/leads/services/leadAccessService');
+  const proposals = require('../src/modules/proposals/services/proposalService');
+  const journey = require('../src/modules/leads/services/journeyActivityService');
+  const sync = require('../src/modules/leads/services/journeySyncService');
+  const requirement = require('../src/modules/leads/services/leadProposalRequirement');
+  const service = require('../src/modules/leads/services/leadProposalService');
   try {
     await pool.query(`CREATE TABLE leads (
       id INT PRIMARY KEY, journey_id INT NOT NULL, sales_outcome VARCHAR(20),

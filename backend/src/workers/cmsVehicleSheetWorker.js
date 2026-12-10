@@ -6,7 +6,7 @@ const tick = (now = new Date()) => {
   const hourMinute = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
   }).format(now);
-  const reports = require('../services/cmsReportService');
+  const reports = require('../modules/reports/services/cmsReportService');
   const d = reports.dayKey(now);
   if (hourMinute === '06:00' && lastDay !== d) {
     lastDay = d;

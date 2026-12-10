@@ -180,7 +180,7 @@ const LEAD_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MKT', 'SALES'];
 
 const requireLeadManager = async (req, res, next) => {
   try {
-    const access = require('../services/leadAccessService');
+    const access = require('../modules/leads/services/leadAccessService');
     const ctx = await access.getContext(req.user);
     access.assertAccess(ctx);
     req.leadAccessGranted = true;
@@ -275,7 +275,7 @@ const requireChargingStationViewer = (req, res, next) => {
 
 const requireChargingStationManager = async (req, res, next) => {
   try {
-    await require('../services/chargingStationAccessService').assertFullControl(req.user);
+    await require('../modules/charging-stations/services/chargingStationAccessService').assertFullControl(req.user);
     next();
   } catch (error) {
     if (error.statusCode === 403) return res.status(403).json({ success: false, message: error.message });

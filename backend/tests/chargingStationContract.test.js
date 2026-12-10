@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/chargingStationService');
-const access = require('../src/services/chargingStationAccessService');
+const service = require('../src/modules/charging-stations/services/chargingStationService');
+const access = require('../src/modules/charging-stations/services/chargingStationAccessService');
 
 const user = { id: 1, role: 'SUPER_ADMIN' };
 const body = {
@@ -56,10 +56,10 @@ const setup = (t, fileOverrides = {}, status = 'DOING') => {
     return [[]];
   });
   t.mock.method(access, 'buildViewScope', async () => ({ sql: '1=1', params: [] }));
-  t.mock.method(require('../src/services/adminProposalService'), 'getProposalWithUser', async () => ({ id: 2 }));
-  t.mock.method(require('../src/services/chargingStationShippingService'), 'getSummary', async () => ({}));
-  t.mock.method(require('../src/services/chargingStationDeploymentService'), 'getDeployments', async () => []);
-  t.mock.method(require('../src/services/chargingStationOverrideService'), 'getEditToken', async () => 'test-token');
+  t.mock.method(require('../src/modules/proposals/services/adminProposalService'), 'getProposalWithUser', async () => ({ id: 2 }));
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationShippingService'), 'getSummary', async () => ({}));
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationDeploymentService'), 'getDeployments', async () => []);
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationOverrideService'), 'getEditToken', async () => 'test-token');
   return { calls, connection, files };
 };
 
@@ -207,12 +207,12 @@ test('ON list resolves proposal people in one batch without changing pagination 
     ]];
     return [[]];
   });
-  t.mock.method(require('../src/services/chargingStationWorkService'), 'getFilter', async () => ({ sql: '1=1', params: [] }));
-  t.mock.method(require('../src/services/proposalReportService'), 'resolveScope', async () => ({ role: 'SUPER_ADMIN' }));
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationWorkService'), 'getFilter', async () => ({ sql: '1=1', params: [] }));
+  t.mock.method(require('../src/modules/proposals/services/proposalReportService'), 'resolveScope', async () => ({ role: 'SUPER_ADMIN' }));
   t.mock.method(access, 'permissions', async () => ({}));
   t.mock.method(access, 'recordPermissions', async () => ({}));
-  t.mock.method(require('../src/services/proposalAccessService'), 'buildOwnerMatcher', async () => () => false);
-  t.mock.method(require('../src/services/chargingStationShippingService'), 'getSummary', async () => ({ items: [] }));
+  t.mock.method(require('../src/modules/proposals/services/proposalAccessService'), 'buildOwnerMatcher', async () => () => false);
+  t.mock.method(require('../src/modules/charging-stations/services/chargingStationShippingService'), 'getSummary', async () => ({ items: [] }));
   const result = await service.listChargingStations({ stage: 'thong-tin-chung', tab: 'all', page: 1, limit: 20, user });
   assert.equal(result.pagination.total, 2);
   assert.deepEqual(result.items[0].nguoi_de_xuat, { id: 2, label: 'Proposer' });

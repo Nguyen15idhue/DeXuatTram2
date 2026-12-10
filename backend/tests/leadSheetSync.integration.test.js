@@ -60,7 +60,7 @@ test('Lead Sheet milestones use matching latest logs in an isolated database', {
       'leadSheetSyncService.js')).toString('base64');
     const script = `
       const Module = require('module');
-      const filename = '/app/src/services/leadSheetSyncService.js';
+      const filename = '/app/src/modules/leads/services/leadSheetSyncService.js';
       const m = new Module(filename, module);
       m.filename = filename;
       m.paths = Module._nodeModulePaths('/app/src/services');

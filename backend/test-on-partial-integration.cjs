@@ -23,9 +23,9 @@ test('real MySQL partial delivery, returns and parallel activation remain atomic
     };
   };
   const ctx = (user) => ({ actorId: user.id, actorRole: user.role, ip: '127.0.0.1' });
-  const stations = require('./src/services/chargingStationService');
-  const shipping = require('./src/services/chargingStationShippingService');
-  const deployments = require('./src/services/chargingStationDeploymentService');
+  const stations = require('./src/modules/charging-stations/services/chargingStationService');
+  const shipping = require('./src/modules/charging-stations/services/chargingStationShippingService');
+  const deployments = require('./src/modules/charging-stations/services/chargingStationDeploymentService');
   const finance = require('./src/services/chargingFinanceService');
   const request = () => randomUUID();
   const suffix = Date.now();

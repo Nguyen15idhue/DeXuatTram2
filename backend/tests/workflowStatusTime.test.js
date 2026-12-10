@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const pool = require('../src/utils/db');
-const { attachProposalStatusTimes } = require('../src/services/workflowStatusTimeService');
-const { attachMapStatusTimes } = require('../src/services/mapWorkflowStatusTimeService');
+const { attachProposalStatusTimes } = require('../src/modules/charging-stations/services/workflowStatusTimeService');
+const { attachMapStatusTimes } = require('../src/modules/charging-stations/services/mapWorkflowStatusTimeService');
 
 test.after(() => pool.end());
 

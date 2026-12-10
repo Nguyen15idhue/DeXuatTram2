@@ -156,11 +156,11 @@ async function exercisePasswordAndLockFlows(setup, sessions, baseId, migrationAp
     assert.equal(newUsers[0].token_version, 0);
     if (migrationApplied) assert.equal(newUsers[0].stamped, 1);
 
-    const dynamicEngine = require('../src/services/dynamicEngineService');
+    const dynamicEngine = require('../src/modules/dynamic-data/services/dynamicEngineService');
     const originalCompute = dynamicEngine.computePostFormulas;
     try {
       dynamicEngine.computePostFormulas = async () => ({});
-      const { runImportRows } = require('../src/services/excelImportRunner');
+      const { runImportRows } = require('../src/modules/dynamic-data/services/excelImportRunner');
       const imported = await runImportRows({
         jobId: 'auth-test', entity: 'users', params: {},
         rows: [{ rowNumber: 1, fixedData: { full_name: 'Imported', email: `imported-${baseId}@example.test`, password }, dynamicData: {} }],

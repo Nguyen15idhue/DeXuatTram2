@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { HEADERS, OBJECTIVE_FAULT_HEADER } = require('../backend/src/services/cmsReportService');
+const { HEADERS, OBJECTIVE_FAULT_HEADER } = require('../backend/src/modules/reports/services/cmsReportService');
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5175' });
 

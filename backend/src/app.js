@@ -18,68 +18,68 @@ const { authLimiter, adminLimiter } = require('./middlewares/rateLimits');
 const swaggerUi = require('swagger-ui-express');
 const testRoutes = require('./routes/test');
 const authRoutes = require('./modules/identity/authentication/auth.routes');
-const stationsRoutes = require('./routes/stations');
-const proposalsRoutes = require('./routes/proposals');
-const adminProposalsRoutes = require('./routes/adminProposals');
-const proposalRequestsRoutes = require('./routes/proposalRequests');
-const proposalGradingRoutes = require('./routes/proposalGrading');
-const proposalReviewRoutes = require('./routes/proposalReviews');
-const proposalDesignRoutes = require('./routes/proposalDesigns');
-const proposalReportRoutes = require('./routes/proposalReports');
-const proposalApprovalRoutes = require('./routes/proposalApprovals');
-const proposalSignatureRoutes = require('./routes/proposalSignatures');
-const chargingStationRoutes = require('./routes/chargingStations');
-const supplierRoutes = require('./routes/suppliers');
-const chargingStationCareRoutes = require('./routes/chargingStationCare');
-const chargingFinanceRoutes = require('./routes/chargingFinance');
-const warehouseRoutes = require('./routes/warehouse');
-const myProposalsRoutes = require('./routes/myProposals');
+const stationsRoutes = require('./modules/stations/routes/stations');
+const proposalsRoutes = require('./modules/proposals/routes/proposals');
+const adminProposalsRoutes = require('./modules/proposals/routes/adminProposals');
+const proposalRequestsRoutes = require('./modules/proposals/routes/proposalRequests');
+const proposalGradingRoutes = require('./modules/proposals/routes/proposalGrading');
+const proposalReviewRoutes = require('./modules/proposals/routes/proposalReviews');
+const proposalDesignRoutes = require('./modules/proposals/routes/proposalDesigns');
+const proposalReportRoutes = require('./modules/proposals/routes/proposalReports');
+const proposalApprovalRoutes = require('./modules/proposals/routes/proposalApprovals');
+const proposalSignatureRoutes = require('./modules/proposals/routes/proposalSignatures');
+const chargingStationRoutes = require('./modules/charging-stations/routes/chargingStations');
+const supplierRoutes = require('./modules/warehouse/routes/suppliers');
+const chargingStationCareRoutes = require('./modules/charging-stations/routes/chargingStationCare');
+const chargingFinanceRoutes = require('./modules/charging-stations/routes/chargingFinance');
+const warehouseRoutes = require('./modules/warehouse/routes/warehouse');
+const myProposalsRoutes = require('./modules/proposals/routes/myProposals');
 const adminUsersRoutes = require('./modules/identity/accounts/adminUsers.routes');
-const adminLeadsRoutes = require('./routes/adminLeads');
-const adminReportsRoutes = require('./routes/adminReports');
-const excelRoutes = require('./routes/excel');
-const customExcelExportRoutes = require('./routes/customExcelExport');
-const mapUtilsRoutes = require('./routes/mapUtils');
-const dashboardRoutes = require('./routes/dashboard');
-const fieldDefinitionsRoutes = require('./routes/fieldDefinitions');
-const formsRoutes = require('./routes/forms');
-const formFieldsRoutes = require('./routes/formFields');
-const viewsRoutes = require('./routes/views');
-const viewFieldsRoutes = require('./routes/viewFields');
-const dynamicEngineRoutes = require('./routes/dynamicEngine');
+const adminLeadsRoutes = require('./modules/leads/routes/adminLeads');
+const adminReportsRoutes = require('./modules/reports/routes/adminReports');
+const excelRoutes = require('./modules/dynamic-data/routes/excel');
+const customExcelExportRoutes = require('./modules/dynamic-data/routes/customExcelExport');
+const mapUtilsRoutes = require('./modules/maps/routes/mapUtils');
+const dashboardRoutes = require('./modules/reports/routes/dashboard');
+const fieldDefinitionsRoutes = require('./modules/dynamic-data/routes/fieldDefinitions');
+const formsRoutes = require('./modules/dynamic-data/routes/forms');
+const formFieldsRoutes = require('./modules/dynamic-data/routes/formFields');
+const viewsRoutes = require('./modules/dynamic-data/routes/views');
+const viewFieldsRoutes = require('./modules/dynamic-data/routes/viewFields');
+const dynamicEngineRoutes = require('./modules/dynamic-data/routes/dynamicEngine');
 const filesRoutes = require('./routes/files');
-const dataListsRoutes = require('./routes/dataLists');
-const dataListsPublicRoutes = require('./routes/dataListsPublic');
-const formulasRoutes = require('./routes/formulas');
-const mapConfigsRoutes = require('./routes/mapConfigs');
-const tilesRoutes = require('./routes/tiles');
-const notificationsRoutes = require('./routes/notifications');
-const geocodeRoutes = require('./routes/geocode');
-const adminGeocodeConfigRoutes = require('./routes/adminGeocodeConfig');
-const proposalActivityRoutes = require('./routes/proposalActivity');
-const lifecycleConfigRoutes = require('./routes/lifecycleConfig');
-const helpPublicRoutes = require('./routes/helpPublic');
-const adminHelpRoutes = require('./routes/adminHelp');
-const adminAssistantRoutes = require('./routes/adminAssistant');
-const adminDocumentsRoutes = require('./routes/adminDocuments');
-const adminHelpVideosRoutes = require('./routes/adminHelpVideos');
-const adminHelpImagesRoutes = require('./routes/adminHelpImages');
-const assistantRoutes = require('./routes/assistant');
-const crmPartnerRoutes = require('./routes/crmPartner');
-const crmConfigRoutes = require('./routes/crmConfig');
+const dataListsRoutes = require('./modules/dynamic-data/routes/dataLists');
+const dataListsPublicRoutes = require('./modules/dynamic-data/routes/dataListsPublic');
+const formulasRoutes = require('./modules/dynamic-data/routes/formulas');
+const mapConfigsRoutes = require('./modules/maps/routes/mapConfigs');
+const tilesRoutes = require('./modules/maps/routes/tiles');
+const notificationsRoutes = require('./modules/notifications/routes/notifications');
+const geocodeRoutes = require('./modules/maps/routes/geocode');
+const adminGeocodeConfigRoutes = require('./modules/maps/routes/adminGeocodeConfig');
+const proposalActivityRoutes = require('./modules/proposals/routes/proposalActivity');
+const lifecycleConfigRoutes = require('./modules/proposals/routes/lifecycleConfig');
+const helpPublicRoutes = require('./modules/help-assistant/routes/helpPublic');
+const adminHelpRoutes = require('./modules/help-assistant/routes/adminHelp');
+const adminAssistantRoutes = require('./modules/help-assistant/routes/adminAssistant');
+const adminDocumentsRoutes = require('./modules/documents/routes/adminDocuments');
+const adminHelpVideosRoutes = require('./modules/help-assistant/routes/adminHelpVideos');
+const adminHelpImagesRoutes = require('./modules/help-assistant/routes/adminHelpImages');
+const assistantRoutes = require('./modules/help-assistant/routes/assistant');
+const crmPartnerRoutes = require('./modules/crm/routes/crmPartner');
+const crmConfigRoutes = require('./modules/crm/routes/crmConfig');
 const { crmWebhookLimiter } = require('./middlewares/rateLimits');
-const evReportsRoutes = require('./routes/evReports');
-const proposalSheetSyncRoutes = require('./routes/proposalSheetSync');
-const onStationSheetSyncRoutes = require('./routes/onStationSheetSync');
-const signaturesRoutes = require('./routes/signatures');
-const proposalLifecycleWorker = require('./workers/proposalLifecycleWorker');
-const importWorker = require('./workers/importWorker');
-const evReportSheetSyncWorker = require('./workers/evReportSheetSyncWorker');
-const proposalSheetSyncWorker = require('./workers/proposalSheetSyncWorker');
-const onStationSheetSyncWorker = require('./workers/onStationSheetSyncWorker');
-const crmInboundPollingWorker = require('./workers/crmInboundPollingWorker');
-const crmOutboundWorker = require('./workers/crmOutboundWorker');
-const crmFullSyncWorker = require('./workers/crmFullSyncWorker');
+const evReportsRoutes = require('./modules/reports/routes/evReports');
+const proposalSheetSyncRoutes = require('./modules/proposals/routes/proposalSheetSync');
+const onStationSheetSyncRoutes = require('./modules/charging-stations/routes/onStationSheetSync');
+const signaturesRoutes = require('./modules/documents/routes/signatures');
+const proposalLifecycleWorker = require('./modules/proposals/workers/proposalLifecycleWorker');
+const importWorker = require('./modules/dynamic-data/workers/importWorker');
+const evReportSheetSyncWorker = require('./modules/reports/workers/evReportSheetSyncWorker');
+const proposalSheetSyncWorker = require('./modules/proposals/workers/proposalSheetSyncWorker');
+const onStationSheetSyncWorker = require('./modules/charging-stations/workers/onStationSheetSyncWorker');
+const crmInboundPollingWorker = require('./modules/crm/workers/crmInboundPollingWorker');
+const crmOutboundWorker = require('./modules/crm/workers/crmOutboundWorker');
+const crmFullSyncWorker = require('./modules/crm/workers/crmFullSyncWorker');
 const app = express();
 app.set('trust proxy', abuseConfig ? abuseConfig.trustProxy : 1);
 const PORT = process.env.PORT || 3000;
@@ -173,11 +173,11 @@ app.use('/api/proposals', proposalsRoutes);
 app.use('/api/ev-reports', evReportsRoutes);
 app.use('/api/admin/signatures', adminLimiter, signaturesRoutes);
 app.use('/api/admin/proposals', adminLimiter, adminProposalsRoutes);
-app.use('/api/admin/historical-on-import', adminLimiter, require('./routes/historicalOnImport'));
+app.use('/api/admin/historical-on-import', adminLimiter, require('./modules/dynamic-data/routes/historicalOnImport'));
 app.use('/api/admin/proposal-sheet-sync', adminLimiter, proposalSheetSyncRoutes);
 app.use('/api/admin/on-station-sheet-sync', adminLimiter, onStationSheetSyncRoutes);
-app.use('/api/admin/cms-reports', adminLimiter, require('./routes/cmsReports'));
-app.use('/api/admin/refund-policies', adminLimiter, require('./routes/refundPolicies'));
+app.use('/api/admin/cms-reports', adminLimiter, require('./modules/reports/routes/cmsReports'));
+app.use('/api/admin/refund-policies', adminLimiter, require('./modules/refunds/routes/refundPolicies'));
 app.use('/api/admin/proposal-requests', adminLimiter, proposalRequestsRoutes);
 app.use('/api/admin/proposal-grading', adminLimiter, proposalGradingRoutes);
 app.use('/api/admin/proposal-reviews', adminLimiter, proposalReviewRoutes);
@@ -185,18 +185,18 @@ app.use('/api/admin/proposal-layouts', adminLimiter, proposalDesignRoutes);
 app.use('/api/admin/proposal-reports', adminLimiter, proposalReportRoutes);
 app.use('/api/admin/proposal-approvals', adminLimiter, proposalApprovalRoutes);
 app.use('/api/admin/proposal-signatures', adminLimiter, proposalSignatureRoutes);
-app.use('/api/admin/charging-stations', adminLimiter, require('./routes/chargingStationShipping'));
-app.use('/api/admin/charging-stations', require('./routes/chargingStationDeployments'));
+app.use('/api/admin/charging-stations', adminLimiter, require('./modules/charging-stations/routes/chargingStationShipping'));
+app.use('/api/admin/charging-stations', require('./modules/charging-stations/routes/chargingStationDeployments'));
 app.use('/api/admin/charging-stations', chargingStationRoutes);
 app.use('/api/admin/suppliers', adminLimiter, supplierRoutes);
 app.use('/api/admin/charging-stations', chargingStationCareRoutes);
 app.use('/api/admin/charging-finance', adminLimiter, chargingFinanceRoutes);
 app.use('/api/admin/warehouse', adminLimiter, warehouseRoutes);
-app.use('/api/admin/shipping-carriers', adminLimiter, require('./routes/shippingCarriers'));
+app.use('/api/admin/shipping-carriers', adminLimiter, require('./modules/warehouse/routes/shippingCarriers'));
 app.use('/api/my-proposals', myProposalsRoutes);
 app.use('/api/admin/users', adminLimiter, adminUsersRoutes);
 app.use('/api/admin/leads', adminLimiter, adminLeadsRoutes);
-app.use('/api/admin/business-calendar', adminLimiter, require('./routes/businessCalendar'));
+app.use('/api/admin/business-calendar', adminLimiter, require('./modules/platform/routes/businessCalendar'));
 app.use('/api/admin/reports', adminLimiter, adminReportsRoutes);
 app.use('/api/admin/excel/custom', adminLimiter, customExcelExportRoutes);
 app.use('/api/admin/excel', adminLimiter, excelRoutes);
@@ -254,15 +254,15 @@ async function startServer() {
   require('./platform/redis/client').startRedis().catch(() => {
     console.error('[Redis] Không thể khởi tạo; kiểm tra cấu hình và kết nối');
   });
-  require('./workers/proposalDocumentRecoveryWorker').start().catch(error => {
+  require('./modules/proposals/workers/proposalDocumentRecoveryWorker').start().catch(error => {
     console.error('[ProposalRecoveryWorker] start error:', error);
   });
-  require('./workers/proposalReportConversionWorker').start().catch((error) => {
+  require('./modules/proposals/workers/proposalReportConversionWorker').start().catch((error) => {
     console.error('[ReportConversionWorker] start error:', error);
   });
   console.log(`Server running on port ${PORT}`);
   console.log(`Swagger UI: http://localhost:${PORT}/api-docs`);
-  require('./workers/leadConsultationWorker').start().catch((error) => {
+  require('./modules/leads/workers/leadConsultationWorker').start().catch((error) => {
     console.error('[LeadConsultationWorker] start error:', error);
   });
   proposalLifecycleWorker.start().catch((err) => {
@@ -277,11 +277,11 @@ async function startServer() {
   proposalSheetSyncWorker.start().catch((err) => {
     console.error('[ProposalSheetSyncWorker] start error:', err.message);
   });
-  require('./services/leadSheetSyncService').start();
+  require('./modules/leads/services/leadSheetSyncService').start();
   onStationSheetSyncWorker.start().catch((err) => {
     console.error('[OnStationSheetSyncWorker] start error:', err.message);
   });
-  require('./workers/cmsReportWorker').start();
+  require('./modules/reports/workers/cmsReportWorker').start();
   require('./workers/cmsVehicleSheetWorker').start();
   require('./workers/cmsCustomerSheetWorker').start();
   crmInboundPollingWorker.start().catch((err) => {
@@ -296,7 +296,7 @@ async function startServer() {
   // Cleanup old webhook logs (120 days) daily at 02:00
   const runCrmLogCleanup = async () => {
     try {
-      const crmWebhookLogService = require('./services/crmWebhookLogService');
+      const crmWebhookLogService = require('./modules/crm/services/crmWebhookLogService');
       await crmWebhookLogService.cleanupOld(120);
     } catch (e) { /* silent */ }
   };
@@ -310,8 +310,8 @@ startServer().catch(error => {
 });
 
 const fileService = require('./services/fileService');
-const formulaService = require('./services/formulaService');
-const importJobService = require('./services/importJobService');
+const formulaService = require('./modules/dynamic-data/services/formulaService');
+const importJobService = require('./modules/dynamic-data/services/importJobService');
 const runOrphanCleanup = async () => {
   try {
     const ttl = Number(process.env.ORPHAN_FILE_TTL_HOURS) || 24;

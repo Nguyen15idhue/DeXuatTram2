@@ -4,7 +4,7 @@ const pool = require('../utils/db');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const libreOfficeService = require('./libreOfficeService');
+const libreOfficeService = require('../modules/documents/services/libreOfficeService');
 const fileService = require('./fileService');
 
 const STORAGE_ROOT = path.join(__dirname, '../../storage/uploads');

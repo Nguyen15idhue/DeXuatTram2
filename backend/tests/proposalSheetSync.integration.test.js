@@ -51,7 +51,7 @@ test('status timestamps and related ON/user changes enqueue proposals transactio
       'proposalSheetSyncService.js')).toString('base64');
     const script = `
       const Module = require('module');
-      const filename = '/app/src/services/proposalSheetSyncService.js';
+      const filename = '/app/src/modules/proposals/services/proposalSheetSyncService.js';
       const m = new Module(filename, module);
       m.filename = filename;
       m.paths = Module._nodeModulePaths('/app/src/services');
@@ -79,7 +79,7 @@ test('status timestamps and related ON/user changes enqueue proposals transactio
       'proposalSheetSyncService.js')).toString('base64');
     const script = `
       const Module = require('module');
-      const filename = '/app/src/services/proposalSheetSyncService.js';
+      const filename = '/app/src/modules/proposals/services/proposalSheetSyncService.js';
       const m = new Module(filename, module);
       m.filename = filename;
       m.paths = Module._nodeModulePaths('/app/src/services');

@@ -4,7 +4,7 @@ const express = require('express');
 const Module = require('node:module');
 process.env.JWT_SECRET ||= 'historical-import-route-test-only';
 const { requireSuperAdmin } = require('../src/middlewares/auth');
-const { verifyProof } = require('../src/services/historicalOnImportProof');
+const { verifyProof } = require('../src/modules/dynamic-data/services/historicalOnImportProof');
 
 test('preview and confirmation require SUPER_ADMIN and bind confirmation to the validated file', async () => {
   const nativeLoad = Module._load;
@@ -19,8 +19,8 @@ test('preview and confirmation require SUPER_ADMIN and bind confirmation to the 
   };
   Module._load = function (request, parent, isMain) {
     if (parent?.filename.endsWith('historicalOnImport.js')) {
-      if (request === '../middlewares/auth') return auth;
-      if (request === '../middlewares/rateLimits') return { excelLimiter: (req, res, next) => next() };
+      if (request === '../../../middlewares/auth') return auth;
+      if (request === '../../../middlewares/rateLimits') return { excelLimiter: (req, res, next) => next() };
       if (request === '../services/historicalOnImportPreview') return {
         loadCatalog: async () => ({ poles: [{ id: 1, name: 'AC 22kW' }] }),
         preview: async buffer => [{ row: 2, action: 'create', errors: buffer.toString() === 'invalid' ? ['Sai'] : [], warnings: [] }]
@@ -37,7 +37,7 @@ test('preview and confirmation require SUPER_ADMIN and bind confirmation to the 
     return nativeLoad.call(this, request, parent, isMain);
   };
   let router;
-  try { router = require('../src/routes/historicalOnImport'); } finally { Module._load = nativeLoad; }
+  try { router = require('../src/modules/dynamic-data/routes/historicalOnImport'); } finally { Module._load = nativeLoad; }
   const app = express();
   app.use('/import', router);
   const server = await new Promise(resolve => {

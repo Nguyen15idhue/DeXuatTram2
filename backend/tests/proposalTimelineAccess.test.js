@@ -4,17 +4,17 @@ process.env.JWT_SECRET = 'proposal-timeline-unit-test-only';
 const express = require('express');
 const pool = require('../src/utils/db');
 const auth = require('../src/middlewares/auth');
-const access = require('../src/services/proposalAccessService');
-const admin = require('../src/services/adminProposalService');
-const grading = require('../src/services/proposalGradingService');
-const review = require('../src/services/proposalReviewService');
-const layouts = require('../src/services/proposalDesignService');
-const reports = require('../src/services/proposalReportService');
-const approvals = require('../src/services/proposalApprovalService');
-const signatures = require('../src/services/proposalSignatureService');
-const documents = require('../src/services/proposalReportDocumentService');
-const requests = require('../src/services/proposalRequestService');
-const timelineAccess = require('../src/services/proposalTimelineAccessService');
+const access = require('../src/modules/proposals/services/proposalAccessService');
+const admin = require('../src/modules/proposals/services/adminProposalService');
+const grading = require('../src/modules/proposals/services/proposalGradingService');
+const review = require('../src/modules/proposals/services/proposalReviewService');
+const layouts = require('../src/modules/proposals/services/proposalDesignService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const approvals = require('../src/modules/proposals/services/proposalApprovalService');
+const signatures = require('../src/modules/proposals/services/proposalSignatureService');
+const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
+const timelineAccess = require('../src/modules/proposals/services/proposalTimelineAccessService');
 
 const contexts = ['general', 'grading', 'review', 'layout', 'report', 'approval', 'signature', 'request', 'signature-config'];
 const users = {
@@ -87,7 +87,7 @@ test.before(async () => {
   const original = auth.requireAuth;
   auth.requireAuth = (req, res, next) => req.user
     ? next() : res.status(401).json({ success: false });
-  const router = require('../src/routes/proposalActivity');
+  const router = require('../src/modules/proposals/routes/proposalActivity');
   auth.requireAuth = original;
   const app = express();
   app.use((req, res, next) => {

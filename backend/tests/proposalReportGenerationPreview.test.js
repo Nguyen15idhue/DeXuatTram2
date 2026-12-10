@@ -2,17 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const PizZip = require('pizzip');
 const pool = require('../src/utils/db');
-const dynamic = require('../src/services/dynamicUtils');
-const reports = require('../src/services/proposalReportService');
-const templates = require('../src/services/documentTemplateService');
-const documents = require('../src/services/documentService');
-const converter = require('../src/services/libreOfficeService');
-const generation = require('../src/services/proposalReportGenerationService');
-const { getSystemDateTokens } = require('../src/services/documentSystemTokens');
-const rendering = require('../src/services/documentRendering');
-const adminProposals = require('../src/services/adminProposalService');
-const formulaEngine = require('../src/services/documentFormula');
-const lifecycle = require('../src/services/proposalLifecycle');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const templates = require('../src/modules/documents/services/documentTemplateService');
+const documents = require('../src/modules/documents/services/documentService');
+const converter = require('../src/modules/documents/services/libreOfficeService');
+const generation = require('../src/modules/proposals/services/proposalReportGenerationService');
+const { getSystemDateTokens } = require('../src/modules/documents/services/documentSystemTokens');
+const rendering = require('../src/modules/documents/services/documentRendering');
+const adminProposals = require('../src/modules/proposals/services/adminProposalService');
+const formulaEngine = require('../src/modules/documents/services/documentFormula');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
 
 const user = { id: 1, role: 'SUPER_ADMIN' };
 const fields = [
@@ -81,7 +81,7 @@ test('automatic phone token is detected in headers even when split across runs',
 });
 
 test('signature boxes preserve split Word tokens and reject mixed paragraphs', () => {
-  const boxes = require('../src/services/documentSignatureBoxService');
+  const boxes = require('../src/modules/documents/services/documentSignatureBoxService');
   const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{sign_</w:t></w:r><w:r><w:t>gdkv}</w:t></w:r></w:p></w:body></w:document>';
   const result = boxes.replaceAnchorWithBox(xml, '{sign_gdkv}', 'Ký GĐKV', 3000, 1000);
   assert.match(result, /Ký GĐKV/);
@@ -92,7 +92,7 @@ test('signature boxes preserve split Word tokens and reject mixed paragraphs', (
 });
 
 test('QR image is embedded with the proposal URL', async (t) => {
-  const qr = require('../src/services/documentQrService');
+  const qr = require('../src/modules/documents/services/documentQrService');
   const helper = require('../src/utils/qrHelper');
   const generate = helper.generateQrPngBuffer;
   const spy = t.mock.method(helper, 'generateQrPngBuffer', (...args) => generate(...args));
@@ -217,7 +217,7 @@ test('generation save merges proposal fields transactionally, detects concurrent
   t.mock.method(templates, 'listTemplates', async () => [{ ...template, model: 'LK', mapping }]);
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => definitions);
   t.mock.method(reports, 'normalizePreviewChotRows', async () => ({ rows, total: 200 }));
-  t.mock.method(require('../src/services/dynamicEngineService'), 'computePostFormulas', async () => ({ derived: 'Calculated' }));
+  t.mock.method(require('../src/modules/dynamic-data/services/dynamicEngineService'), 'computePostFormulas', async () => ({ derived: 'Calculated' }));
   const logs = [];
   t.mock.method(lifecycle, 'logActivity', async entry => logs.push(entry));
   let before, writes = 0, rolledBack = 0;
@@ -279,7 +279,7 @@ test('generation save merges proposal fields transactionally, detects concurrent
     fieldEdits: [{ template_id: 10, values: { investor: 'Must rollback' } }]
   }), /Audit unavailable/);
   assert.equal(proposal.custom_data.investor, 'New');
-  t.mock.method(require('../src/services/proposalAccessService'), 'canActAsProposalOwner', async () => false);
+  t.mock.method(require('../src/modules/proposals/services/proposalAccessService'), 'canActAsProposalOwner', async () => false);
   await assert.rejects(reports.saveGenerationDraft({ ...next, user: { id: 99, role: 'ADMIN' } }), { statusCode: 403 });
   assert.equal(proposal.custom_data.investor, 'New');
   assert.equal(rolledBack, 7);
@@ -324,14 +324,14 @@ test('only the unchanged, complete preview PDF may be sent for review', async (t
   t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{name}: {quantity}; {extra}') }));
   t.mock.method(documents, 'buildData', async () => ({ data: { name: 'Tên mới', quantity: 3 } }));
   t.mock.method(converter, 'convertToPdf', async () => ({ pdfBuffer: pdf, fontWarnings: [] }));
-  t.mock.method(require('../src/services/proposalApprovalService'), 'detectAnchorsForPdf', async () => ({
+  t.mock.method(require('../src/modules/proposals/services/proposalApprovalService'), 'detectAnchorsForPdf', async () => ({
     anchors: [{ anchor_token: 'sign_gdkv', found: true, user_id: 7, user_name: 'Người phụ trách' }]
   }));
   let candidates = [
     { id: 7, full_name: 'Người phụ trách', chuc_vu: 'GĐKV' },
     { id: 8, full_name: 'Back Office', department: 'Back Office' }
   ];
-  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => candidates);
+  t.mock.method(require('../src/modules/proposals/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => candidates);
   t.mock.method(require('fs/promises'), 'mkdir', async () => {});
   t.mock.method(require('fs/promises'), 'writeFile', async () => {});
 
@@ -414,7 +414,7 @@ test('NQ_LK previews split poles and reject swapped or stale PDFs before sending
   t.mock.method(reports, 'canUploadReport', async () => true);
   t.mock.method(reports, 'getGenerationDraft', async () => draft);
   t.mock.method(reports, 'uploadReport', async input => { uploaded = input; return { status: 'PROPOSAL_REPORT_REVIEWING' }; });
-  t.mock.method(require('../src/services/proposalReportDocumentService'), 'listDocuments', async () => [
+  t.mock.method(require('../src/modules/proposals/services/proposalReportDocumentService'), 'listDocuments', async () => [
     { id: 7, is_current: 1, source_file_id: 33, report_model: null, signed_file_id: null }
   ]);
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => fields);
@@ -426,7 +426,7 @@ test('NQ_LK previews split poles and reject swapped or stale PDFs before sending
     return { data: { name: 'Khách', quantity: value.tong_gia_tri_chot } };
   });
   t.mock.method(converter, 'convertToPdf', async () => ({ pdfBuffer: Buffer.from('%PDF-pair'), fontWarnings: [] }));
-  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(require('../src/modules/proposals/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
   t.mock.method(require('fs/promises'), 'mkdir', async () => {});
   t.mock.method(require('fs/promises'), 'writeFile', async () => {});
   t.mock.method(require('fs/promises'), 'open', async () => ({ writeFile: async () => {}, close: async () => {} }));
@@ -529,7 +529,7 @@ test('automatic manager phone uses only the selected SALES and invalidates a sta
     rendered.push(new PizZip(buffer).file('word/document.xml').asText());
     return { pdfBuffer: Buffer.from('%PDF-phone'), fontWarnings: [] };
   });
-  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(require('../src/modules/proposals/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
   t.mock.method(require('fs/promises'), 'mkdir', async () => {});
   t.mock.method(require('fs/promises'), 'writeFile', async () => {});
   const input = { proposalId: 4, templateId: 10, user, values: {}, savedDraftRevision: draft.revision };
@@ -600,7 +600,7 @@ test('NQ_LK PDF footers and formulas use the numeric subtotal of each pole group
   t.mock.method(templates, 'listTemplates', async () => templatesForGroups);
   t.mock.method(templates, 'listTokens', async () => []);
   t.mock.method(templates, 'readDocxXml', async () => ({ zip: createDocx('{poles_f_sum_value}; {total}; {legacy_f_sum_value}') }));
-  t.mock.method(require('../src/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
+  t.mock.method(require('../src/modules/proposals/services/proposalApprovalService'), 'getDocumentSignerCandidates', async () => []);
   t.mock.method(converter, 'convertToPdf', async buffer => {
     rendered.push(new PizZip(buffer).file('word/document.xml').asText());
     return { pdfBuffer: Buffer.from('%PDF-pair'), fontWarnings: [] };

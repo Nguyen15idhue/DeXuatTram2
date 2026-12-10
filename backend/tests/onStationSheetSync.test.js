@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/onStationSheetSyncService');
+const service = require('../src/modules/charging-stations/services/onStationSheetSyncService');
 
 const proposal = (overrides = {}) => ({
   id: 1, ma_tram: 'ON-INTERNAL', cms_station_code: 'EMS001',

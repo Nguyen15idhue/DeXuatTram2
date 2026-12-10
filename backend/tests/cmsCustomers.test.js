@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { google } = require('googleapis');
 const cmsApi = require('../src/services/cmsApiService');
-const reports = require('../src/services/cmsReportService');
+const reports = require('../src/modules/reports/services/cmsReportService');
 const customers = require('../src/services/cmsCustomerSheetService');
 const { createKeyedSheetWriter } = require('../src/services/cmsVehicleSheetService');
 

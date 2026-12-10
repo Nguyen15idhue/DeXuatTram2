@@ -9,7 +9,7 @@ const fixture = (action) => JSON.parse(execFileSync('docker',
   ['exec', '-i', '-w', '/app', 'station-backend', 'node'], {
     encoding: 'utf8',
     input: `
-const pool = require('./src/utils/db');
+const pool = require('../backend/src/utils/db');
 (async () => {
   try {
     const prefix = ${JSON.stringify(prefix)};
@@ -17,7 +17,7 @@ const pool = require('./src/utils/db');
       const [users] = await pool.query('SELECT id FROM users WHERE email LIKE ?', [prefix + '%@example.invalid']);
       for (const user of users) {
         const [signatures] = await pool.query('SELECT id FROM signatures WHERE user_id = ?', [user.id]);
-        for (const signature of signatures) await require('./src/services/signatureService').remove(signature.id, {id:user.id,role:'SALES'});
+        for (const signature of signatures) await require('../backend/src/modules/documents/services/signatureService').remove(signature.id, {id:user.id,role:'SALES'});
         await pool.query('DELETE FROM users WHERE id = ?', [user.id]);
       }
       console.log('[]');
@@ -29,7 +29,7 @@ const pool = require('./src/utils/db');
       const [result] = await pool.query(
         "INSERT INTO users (full_name,email,password,role,status,custom_data) VALUES (?,?,'not-a-login-password',?,'ACTIVE','{}')",
         [prefix + '-' + role, email, role]);
-      users.push({role,token:require('./src/modules/identity/authentication/auth.service').generateToken(result.insertId,email,role)});
+      users.push({role,token:require('../backend/src/modules/identity/authentication/auth.service').generateToken(result.insertId,email,role)});
     }
     const [signatures] = await pool.query('SELECT id,file_path FROM signatures');
     const missingImages = signatures.filter(row => !row.file_path || !require('fs').existsSync(row.file_path))

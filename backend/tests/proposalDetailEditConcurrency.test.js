@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const concurrency = require('../src/services/proposalDetailEditConcurrency');
+const concurrency = require('../src/modules/proposals/services/proposalDetailEditConcurrency');
 
 test('disabled guard does not touch the database', async () => {
   assert.equal(concurrency.versionColumn(false), '');

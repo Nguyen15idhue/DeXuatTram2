@@ -2,17 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
 const users = require('../src/modules/identity/accounts/adminUser.service');
-const admin = require('../src/services/adminProposalService');
-const dynamic = require('../src/services/dynamicUtils');
-const access = require('../src/services/proposalAccessService');
-const review = require('../src/services/proposalReviewService');
-const reports = require('../src/services/proposalReportService');
-const layouts = require('../src/services/proposalDesignService');
-const approvals = require('../src/services/proposalApprovalService');
-const signatures = require('../src/services/proposalSignatureService');
-const requests = require('../src/services/proposalRequestService');
-const grading = require('../src/services/proposalGradingService');
-const controller = require('../src/controllers/adminProposalController');
+const admin = require('../src/modules/proposals/services/adminProposalService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const access = require('../src/modules/proposals/services/proposalAccessService');
+const review = require('../src/modules/proposals/services/proposalReviewService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const layouts = require('../src/modules/proposals/services/proposalDesignService');
+const approvals = require('../src/modules/proposals/services/proposalApprovalService');
+const signatures = require('../src/modules/proposals/services/proposalSignatureService');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
+const grading = require('../src/modules/proposals/services/proposalGradingService');
+const controller = require('../src/modules/proposals/controllers/adminProposalController');
 
 const profile = (id, role, department, chuc_vu = '') => ({
   id, role, full_name: `Fixture ${id}`, status: 'ACTIVE',
@@ -38,7 +38,7 @@ let queries = [];
 let mutations = 0;
 const originals = {
   query: pool.query, branch: admin.getBranchUserIds, ancestors: users.getAncestorIds,
-  fields: dynamic.getFieldDefinitionsByEntity, progress: require('../src/services/proposalProgressService').getProgress,
+  fields: dynamic.getFieldDefinitionsByEntity, progress: require('../src/modules/proposals/services/proposalProgressService').getProgress,
   byId: admin.getProposalById
 };
 
@@ -46,7 +46,7 @@ test.before(() => {
   admin.getBranchUserIds = async (id) => [Number(id), 20];
   users.getAncestorIds = async (id) => Number(id) === 20 ? [2, 9] : [];
   dynamic.getFieldDefinitionsByEntity = async () => [];
-  require('../src/services/proposalProgressService').getProgress = async () => ({});
+  require('../src/modules/proposals/services/proposalProgressService').getProgress = async () => ({});
   admin.getProposalById = async () => proposal;
   pool.query = async (sql, params = []) => {
     queries.push({ sql, params });
@@ -82,7 +82,7 @@ test.after(async () => {
   users.getAncestorIds = originals.ancestors;
   dynamic.getFieldDefinitionsByEntity = originals.fields;
   admin.getProposalById = originals.byId;
-  require('../src/services/proposalProgressService').getProgress = originals.progress;
+  require('../src/modules/proposals/services/proposalProgressService').getProgress = originals.progress;
   await pool.end();
 });
 
@@ -101,7 +101,7 @@ test('Back Office receives legal grading tasks while Strategy cannot grade legal
   assert.equal(grading.resolveGradingRole('Phòng Chiến lược KD'), null);
   assert.equal(grading.resolveGradingRole('Back Office'), 'PL');
   assert.equal(grading.resolveGradingRole('BackOffice'), 'PL');
-  const recipients = require('../src/services/proposalStepRecipients');
+  const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
   const tasks = await recipients.resolveGradingTasks('GRADING', {
     ...proposal, status: 'GRADING', quy_hoach_score: 2, phap_ly_score: null,
     custom_data: { legal_document: [1], dkkd_cccd_hkd: [2] }
@@ -155,7 +155,7 @@ test('GĐTTKD must explicitly select scored departments and provide a nonblank r
 });
 
 test('explicit regrade selection creates requests only for chosen departments', async (t) => {
-  const lifecycle = require('../src/services/proposalLifecycle');
+  const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
   const originalQuery = pool.query;
   const created = [];
   t.mock.method(pool, 'query', async (sql, params) => {
@@ -224,7 +224,7 @@ test('report list, filters, task count and upload use the organizational scope; 
 test('report detail and document access deny unrelated SALES while ADMIN can read', async t => {
   proposal.status = 'PROPOSAL_REPORT_CREATING';
   proposal.user_id = 100;
-  t.mock.method(require('../src/services/proposalProgressService'), 'getProgress', async () => ({ requests: [], activity: [] }));
+  t.mock.method(require('../src/modules/proposals/services/proposalProgressService'), 'getProgress', async () => ({ requests: [], activity: [] }));
   const query = pool.query;
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (/SELECT p\.\*, p\.ma_de_xuat_gen/.test(sql)) {
@@ -257,7 +257,7 @@ test('review detail permissions keep ADMIN read-all while restricting actions to
 });
 
 test('specialist notifications target only professional handlers or legitimate report owners', async () => {
-  const recipients = require('../src/services/proposalStepRecipients');
+  const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
   assert.deepEqual(await recipients.resolveStepRecipients('DESIGNING', proposal), [1, 10]);
   assert.deepEqual(await recipients.resolveStepRecipients('PROPOSAL_REPORT_REVIEWING', proposal), [1, 6, 11]);
   const reportRecipients = await recipients.resolveStepRecipients('PROPOSAL_REPORT_CREATING', proposal);

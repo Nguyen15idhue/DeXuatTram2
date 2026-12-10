@@ -1,7 +1,7 @@
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^\d{10}$/;
 
-const dynamicUtils = require('../services/dynamicUtils');
+const dynamicUtils = require('../modules/dynamic-data/services/dynamicUtils');
 const pool = require('../utils/db');
 
 function evalCondition(data, c) {

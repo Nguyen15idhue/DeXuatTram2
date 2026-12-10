@@ -49,7 +49,7 @@ test.describe('additional Docker session acceptance', () => {
       throw new Error('Acceptance requires a loopback origin without a path.');
     }
     const created = inBackend(`
-      const fs=require('node:fs'), pool=require('./src/utils/db'), bcrypt=require('bcryptjs');
+      const fs=require('node:fs'), pool=require('../backend/src/utils/db'), bcrypt=require('bcryptjs');
       (async()=>{
         const {origin,accounts}=JSON.parse(fs.readFileSync(0,'utf8'));
         if(process.env.AUTH_SESSION_ENABLED!=='true' || process.env.AUTH_SESSION_ORIGIN!==origin)
@@ -79,7 +79,7 @@ test.describe('additional Docker session acceptance', () => {
     const fixtures = accounts.filter(account => account.id).map(({ id, email }) => ({ id, email }));
     if (!fixtures.length) return;
     const cleaned = inBackend(`
-      const fs=require('node:fs'), path=require('node:path'), pool=require('./src/utils/db');
+      const fs=require('node:fs'), path=require('node:path'), pool=require('../backend/src/utils/db');
       (async()=>{
         const fixtures=JSON.parse(fs.readFileSync(0,'utf8')), ids=fixtures.map(row=>row.id);
         const [users]=await pool.query('SELECT id,email FROM users WHERE id IN (?)',[ids]);
@@ -89,7 +89,7 @@ test.describe('additional Docker session acceptance', () => {
         for(const file of files) {
           const root=path.resolve('storage/uploads'), target=path.resolve(root,file.storage_key);
           if(!target.startsWith(root+path.sep)) throw new Error('Invalid fixture file path.');
-          await require('./src/services/fileService').deleteFile(file.id);
+          await require('../backend/src/services/fileService').deleteFile(file.id);
           if(fs.existsSync(target)) throw new Error('Fixture file was not removed.');
           await pool.query('DELETE FROM files WHERE id=? AND uploaded_by IN (?)',[file.id,ids]);
         }

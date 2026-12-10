@@ -10,8 +10,8 @@ test('real Word conversion, fixed PDF, retry, permissions and legacy preservatio
   skip: process.env.RUN_REPORT_DOCUMENT_TESTS !== '1', timeout: 180000
 }, async () => {
   const pool = require('../src/utils/db');
-  const documents = require('../src/services/proposalReportDocumentService');
-  const converter = require('../src/services/libreOfficeService');
+  const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
+  const converter = require('../src/modules/documents/services/libreOfficeService');
   const prefix = `report-doc-${crypto.randomUUID()}`;
   const users = [];
   const proposals = [];
@@ -124,7 +124,7 @@ test('real Word conversion, fixed PDF, retry, permissions and legacy preservatio
     const express = require('express');
     const app = express();
     app.use(express.json());
-    app.use('/api/my-proposals', require('../src/routes/myProposals'));
+    app.use('/api/my-proposals', require('../src/modules/proposals/routes/myProposals'));
     app.use('/api/files', require('../src/routes/files'));
     server = await new Promise(resolve => {
       const instance = app.listen(0, '127.0.0.1', () => resolve(instance));

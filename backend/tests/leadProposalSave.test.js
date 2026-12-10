@@ -1,13 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const leads = require('../src/services/leadService');
-const access = require('../src/services/leadAccessService');
-const proposals = require('../src/services/proposalService');
-const journey = require('../src/services/journeyActivityService');
-const sync = require('../src/services/journeySyncService');
-const requirement = require('../src/services/leadProposalRequirement');
-const service = require('../src/services/leadProposalService');
+const leads = require('../src/modules/leads/services/leadService');
+const access = require('../src/modules/leads/services/leadAccessService');
+const proposals = require('../src/modules/proposals/services/proposalService');
+const journey = require('../src/modules/leads/services/journeyActivityService');
+const sync = require('../src/modules/leads/services/journeySyncService');
+const requirement = require('../src/modules/leads/services/leadProposalRequirement');
+const service = require('../src/modules/leads/services/leadProposalService');
 
 const actor = { id: 8, role: 'SUPER_ADMIN' };
 const lead = { id: 3, journey_id: 4, sales_outcome: null, assigned_user_id: 8 };

@@ -61,13 +61,13 @@ test('entry tasks and approval serialize against proposal edits', {
   await setup.query(migration);
   await setup.query(migration);
   const pool = require('../src/utils/db');
-  const approval = require('../src/services/proposalEntryApproval');
-  const dynamic = require('../src/services/dynamicUtils');
-  const lifecycle = require('../src/services/proposalLifecycle');
-  const notification = require('../src/services/notificationService');
-  const grading = require('../src/services/proposalGradingService');
-  const requests = require('../src/services/proposalRequestService');
-  const access = require('../src/services/proposalAccessService');
+  const approval = require('../src/modules/proposals/services/proposalEntryApproval');
+  const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+  const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+  const notification = require('../src/modules/notifications/services/notificationService');
+  const grading = require('../src/modules/proposals/services/proposalGradingService');
+  const requests = require('../src/modules/proposals/services/proposalRequestService');
+  const access = require('../src/modules/proposals/services/proposalAccessService');
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => [
     { key: 'owner_name', label: 'Tên', type: 'text', required: 1 },
     { key: 'latitude', label: 'Vĩ độ', type: 'number', required: 1 },

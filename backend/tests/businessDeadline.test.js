@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const deadlines = require('../src/services/businessDeadlineService');
-const calendars = require('../src/services/businessCalendarService');
+const deadlines = require('../src/modules/platform/services/businessDeadlineService');
+const calendars = require('../src/modules/platform/services/businessCalendarService');
 
 const calendar = {
   id: 7,

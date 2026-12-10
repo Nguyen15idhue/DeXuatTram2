@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const dynamic = require('../src/services/dynamicUtils');
-const enrichment = require('../src/services/addressEnrichment');
-const admin = require('../src/services/adminProposalService');
-const owner = require('../src/services/myProposalService');
-const detailEditConcurrency = require('../src/services/proposalDetailEditConcurrency');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const enrichment = require('../src/modules/maps/services/addressEnrichment');
+const admin = require('../src/modules/proposals/services/adminProposalService');
+const owner = require('../src/modules/proposals/services/myProposalService');
+const detailEditConcurrency = require('../src/modules/proposals/services/proposalDetailEditConcurrency');
 
 const row = {
   user_id: 7, status: 'PENDING', custom_data: '{}', latitude: 21, longitude: 105,

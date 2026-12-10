@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/supplierService');
-const warehouse = require('../src/services/warehouseService');
+const service = require('../src/modules/warehouse/services/supplierService');
+const warehouse = require('../src/modules/warehouse/services/warehouseService');
 
 const admin = { id: 1, role: 'ADMIN' };
 const backOffice = { id: 2, role: 'SALES' };
@@ -108,7 +108,7 @@ test('stock endpoint enforces real JWT roles and exposes stale stock as HTTP 409
   const jwt = require('jsonwebtoken');
   const app = express();
   app.use(express.json());
-  app.use('/api/admin/warehouse', require('../src/routes/warehouse'));
+  app.use('/api/admin/warehouse', require('../src/modules/warehouse/routes/warehouse'));
   const roles = ['SUPER_ADMIN', 'ADMIN', 'SALES', 'CTV', 'NPP', 'MKT'];
   t.mock.method(pool, 'query', async (sql, params) => [[{
     id: params[0], role: roles[params[0] - 1], status: 'ACTIVE', token_version: 0

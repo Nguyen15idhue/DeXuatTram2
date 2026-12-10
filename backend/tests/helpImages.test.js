@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const { canReadHelpImage, isImageUrl, referencesImage } = require('../src/services/helpImageService');
+const { canReadHelpImage, isImageUrl, referencesImage } = require('../src/modules/help-assistant/services/helpImageService');
 
 test('only exact image nodes and canonical local image URLs match', () => {
   assert.equal(isImageUrl('/api/files/8/image', 8), true);

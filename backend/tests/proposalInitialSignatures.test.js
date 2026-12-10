@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const { PDFDocument } = require('pdf-lib');
 const QRCode = require('qrcode');
-const signedDocuments = require('../src/services/signedDocumentService');
+const signedDocuments = require('../src/modules/documents/services/signedDocumentService');
 
 test('stamps initial signatures as image-only marks on each configured PDF page', async () => {
   const pdf = await PDFDocument.create();

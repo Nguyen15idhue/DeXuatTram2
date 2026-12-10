@@ -46,7 +46,7 @@ const harness = async (overrides = {}) => {
     }
   };
   const mocks = {
-    '../utils/db': executor,
+    '../../../utils/db': executor,
     'fs/promises': { access: async () => {} },
     './signatureSnapshotService': snapshots,
     './signedDocumentService': { validateSignature: async id => {
@@ -54,14 +54,14 @@ const harness = async (overrides = {}) => {
       if (overrides.invalidCurrent) throw Object.assign(new Error('Invalid image'), { statusCode: 400 });
       return { bytes: Buffer.from('new image') };
     } },
-    './proposalSignatureService': { _internals: { withSignatureMutationLock: async (id, fn) => fn(connection) } },
-    './proposalLifecycle': { logActivity: async log => {
+    '../../proposals/services/proposalSignatureService': { _internals: { withSignatureMutationLock: async (id, fn) => fn(connection) } },
+    '../../proposals/services/proposalLifecycle': { logActivity: async log => {
       assert.equal(log.connection, connection);
       if (overrides.auditFails) throw new Error('Audit unavailable');
       logs.push(log);
     } }
   };
-  const filename = path.resolve(__dirname, '../src/services/signatureRepairService.js');
+  const filename = path.resolve(__dirname, '../src/modules/documents/services/signatureRepairService.js');
   const module = { exports: {} };
   const source = await fs.readFile(filename, 'utf8');
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(

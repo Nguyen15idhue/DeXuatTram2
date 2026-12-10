@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/services/proposalSignatureService');
-const reports = require('../src/services/proposalReportService');
-const dynamic = require('../src/services/dynamicUtils');
-const notification = require('../src/services/notificationService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const milestones = require('../src/services/signatureMilestoneService');
+const service = require('../src/modules/proposals/services/proposalSignatureService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const notification = require('../src/modules/notifications/services/notificationService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const milestones = require('../src/modules/documents/services/signatureMilestoneService');
 const originals = {
   getConnection: pool.getConnection, query: pool.query, scope: reports.resolveScope,
   fields: dynamic.getFieldDefinitionsByEntity, merge: dynamic.mergeData, create: notification.create, milestone: milestones.record,

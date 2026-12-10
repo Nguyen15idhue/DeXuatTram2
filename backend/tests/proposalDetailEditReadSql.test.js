@@ -2,10 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mysql = require('mysql2/promise');
 const pool = require('../src/utils/db');
-const service = require('../src/services/proposalDetailEditReadService');
-const writeService = require('../src/services/proposalDetailEditWriteService');
-const detailEditConcurrency = require('../src/services/proposalDetailEditConcurrency');
-const requests = require('../src/services/proposalRequestService');
+const service = require('../src/modules/proposals/services/proposalDetailEditReadService');
+const writeService = require('../src/modules/proposals/services/proposalDetailEditWriteService');
+const detailEditConcurrency = require('../src/modules/proposals/services/proposalDetailEditConcurrency');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
 
 test.after(() => pool.end());
 

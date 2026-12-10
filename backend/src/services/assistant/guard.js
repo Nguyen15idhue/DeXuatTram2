@@ -1,4 +1,4 @@
-const helpService = require('../helpService');
+const helpService = require('../../modules/help-assistant/services/helpService');
 
 const SCOPE_IN = 'in';
 const SCOPE_OUT = 'out';

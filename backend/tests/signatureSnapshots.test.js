@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
 const load = async (name, mocks) => {
-  const filename = path.resolve(__dirname, '../src/services', name);
+  const filename = path.resolve(__dirname, '../src/modules/documents/services', name);
   const module = { exports: {} };
   const nativeRequire = createRequire(filename);
   const source = await fs.readFile(filename, 'utf8');
@@ -26,7 +26,7 @@ test('snapshot round-trip is immutable, checks hash and does not fall back on co
     }
     return [rows.has(args[0]) ? [rows.get(args[0])] : []];
   };
-  const snapshots = await load('signatureSnapshotService.js', { '../utils/db': { query } });
+  const snapshots = await load('signatureSnapshotService.js', { '../../../utils/db': { query } });
   const image = Buffer.from('original image');
   await snapshots.save(1, image, { query });
   assert.deepEqual(await snapshots.read(1), image);
@@ -50,7 +50,7 @@ test('legacy preservation copies only referenced old signatures, including histo
     }
   };
   const snapshots = await load('signatureSnapshotService.js', {
-    '../utils/db': executor,
+    '../../../utils/db': executor,
     './signedDocumentService': { validateSignature: async id => {
       assert.equal(id, 11);
       converted++;
@@ -85,7 +85,7 @@ const profileHarness = async ({ preserveFails = false, insertFails = false } = {
     release: () => events.push('release')
   };
   const service = await load('signatureService.js', {
-    '../utils/db': { query, getConnection: async () => connection },
+    '../../../utils/db': { query, getConnection: async () => connection },
     fs: { unlinkSync: filename => events.push(`unlink ${filename}`) },
     './signatureSnapshotService': { preserveLegacy: async () => {
       events.push('preserve');
@@ -164,14 +164,14 @@ test('real MySQL migration, legacy backfill, concurrent replacement and profile 
     await pool.query(migration);
     let signedDocuments;
     const snapshots = await load('signatureSnapshotService.js', {
-      '../utils/db': pool,
+      '../../../utils/db': pool,
       './signedDocumentService': { validateSignature: id => signedDocuments.validateSignature(id) }
     });
     signedDocuments = await load('signedDocumentService.js', {
-      '../utils/db': pool, './signatureSnapshotService': snapshots
+      '../../../utils/db': pool, './signatureSnapshotService': snapshots
     });
     const profiles = await load('signatureService.js', {
-      '../utils/db': pool, './signatureSnapshotService': snapshots
+      '../../../utils/db': pool, './signatureSnapshotService': snapshots
     });
     const createImage = async (name, color) => {
       const filename = path.join(root, name);

@@ -1,15 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const reports = require('../src/services/proposalReportService');
-const approvals = require('../src/services/proposalApprovalService');
-const access = require('../src/services/proposalAccessService');
-const dynamic = require('../src/services/dynamicUtils');
-const progress = require('../src/services/proposalProgressService');
-const lifecycle = require('../src/services/proposalLifecycle');
-const requests = require('../src/services/proposalRequestService');
-const review = require('../src/services/proposalReviewService');
-const layouts = require('../src/services/proposalDesignService');
+const reports = require('../src/modules/proposals/services/proposalReportService');
+const approvals = require('../src/modules/proposals/services/proposalApprovalService');
+const access = require('../src/modules/proposals/services/proposalAccessService');
+const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
+const progress = require('../src/modules/proposals/services/proposalProgressService');
+const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
+const requests = require('../src/modules/proposals/services/proposalRequestService');
+const review = require('../src/modules/proposals/services/proposalReviewService');
+const layouts = require('../src/modules/proposals/services/proposalDesignService');
 const tgd = { id: 7, role: 'ADMIN' };
 let proposal;
 let queries;
@@ -60,7 +60,7 @@ test('TGĐ cannot upload reports even as owner/assignee; detail permissions deny
   const detail = await reports.getProposalDetail({ user: tgd, id: proposal.id });
   assert.equal(detail.permissions.canUpload, false);
   await assert.rejects(reports.uploadReport({ user: tgd, id: proposal.id, files: [{ id: 1 }] }), { statusCode: 403 });
-  await assert.rejects(require('../src/services/proposalReportGenerationService').listPreviewOptions({
+  await assert.rejects(require('../src/modules/proposals/services/proposalReportGenerationService').listPreviewOptions({
     user: tgd, proposalId: proposal.id
   }), { statusCode: 403 });
   assert.equal(queries.some(query => /^\s*(UPDATE|INSERT|DELETE)/.test(query.sql)), false);
@@ -142,7 +142,7 @@ test('report-upload task notifications do not target TGĐ even as owner or ances
     { id: 1, role: 'SUPER_ADMIN', custom_data: {} }
   ]]);
   t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getAncestorIds', async () => [7]);
-  const recipients = require('../src/services/proposalStepRecipients');
+  const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
   for (const status of ['PROPOSAL_REPORT_CREATING', 'PROPOSAL_REPORT_RE_CREATING', 'PROPOSAL_REPORT_UPDATING']) {
     const ids = await recipients.resolveStepRecipients(status, { ...proposal, user_id: 7 });
     assert.equal(ids.includes(7), false);
@@ -164,7 +164,7 @@ test('Back Office can handle report tasks for unrelated proposals without broade
     { id: 1, role: 'SUPER_ADMIN', custom_data: {} }
   ]]);
   t.mock.method(require('../src/modules/identity/accounts/adminUser.service'), 'getAncestorIds', async () => []);
-  const recipients = require('../src/services/proposalStepRecipients');
+  const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
   for (const status of ['PROPOSAL_REPORT_CREATING', 'PROPOSAL_REPORT_RE_CREATING', 'PROPOSAL_REPORT_UPDATING']) {
     const ids = await recipients.resolveStepRecipients(status, proposal);
     assert.ok(ids.includes(6));

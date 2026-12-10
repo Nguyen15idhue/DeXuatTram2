@@ -1,4 +1,4 @@
-const proposalLifecycle = require('../services/proposalLifecycle');
+const proposalLifecycle = require('../modules/proposals/services/proposalLifecycle');
 
 exports.get = async (req, res) => {
   try {

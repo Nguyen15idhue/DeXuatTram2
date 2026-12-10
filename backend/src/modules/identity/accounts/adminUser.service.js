@@ -1,5 +1,5 @@
 const pool = require('../../../utils/db');
-const dynamicUtils = require('../../../services/dynamicUtils');
+const dynamicUtils = require('../../dynamic-data/services/dynamicUtils');
 const { gdttTitlesFor, gdkvTitlesFor, isGdkv, isGdtt } = require('../../../constants/salesRanks');
 
 const USER_SELECT = 'SELECT id, full_name, email, phone, role, status, parent_id, custom_data, created_at FROM users';
