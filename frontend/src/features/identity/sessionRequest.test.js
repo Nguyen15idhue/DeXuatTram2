@@ -90,16 +90,34 @@ test('guards stream chunks and never repeats a failed mutation', async () => {
   assert.equal(f.calls.length, 1);
 });
 
-test('reports invalid access without replaying and keeps guest requests anonymous', async () => {
+test('retries once after refreshing when the access token expired', async () => {
   const f = fixture();
-  f.setResponse(async () => new Response(JSON.stringify({ code: 'ACCESS_TOKEN_INVALID' }), {
+  let count = 0;
+  f.setResponse(async () => (++count === 1
+    ? new Response(JSON.stringify({ code: 'ACCESS_TOKEN_INVALID', message: 'hết hạn' }), {
+      status: 401, headers: { 'content-type': 'application/json' },
+    })
+    : new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } })));
+  const response = await f.fetchWithSession('/api/admin/items', {
+    method: 'POST', headers: { Authorization: 'Bearer old-A' }, body: 'payload',
+  });
+  assert.deepEqual(await response.json(), { ok: true });
+  const sends = f.calls.filter(call => call.url);
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1].options.headers.get('authorization'), 'Bearer fresh-A');
+  assert.equal(sends[1].options.body, 'payload');
+});
+
+test('reports invalid session without replaying and keeps guest requests anonymous', async () => {
+  const f = fixture();
+  f.setResponse(async () => new Response(JSON.stringify({ code: 'SESSION_INVALID' }), {
     status: 401, headers: { 'content-type': 'application/json' },
   }));
   await assert.rejects(f.fetchWithSession('/api/admin/items', {
     method: 'POST', headers: { Authorization: 'Bearer old-A' },
-  }), { code: 'ACCESS_TOKEN_INVALID' });
-  assert.deepEqual(f.calls[1], { failure: 'ACCESS_TOKEN_INVALID', token: 'fresh-A' });
+  }), { code: 'SESSION_INVALID' });
+  assert.deepEqual(f.calls[1], { failure: 'SESSION_INVALID', token: 'fresh-A' });
+  assert.equal(f.calls.filter(call => call.url).length, 1);
   await f.fetchWithSession('https://outside.test/file');
-  assert.equal(f.calls.length, 3);
-  assert.deepEqual(f.calls[2].options, {});
+  assert.deepEqual(f.calls[f.calls.length - 1].options, {});
 });

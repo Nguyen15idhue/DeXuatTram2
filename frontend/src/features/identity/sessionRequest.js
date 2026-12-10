@@ -69,6 +69,24 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
     });
   }
 
+  function isReplayable(body) {
+    if (body === undefined || body === null) return true;
+    if (typeof body === 'string' || typeof body === 'object') {
+      return !(typeof ReadableStream !== 'undefined' && body instanceof ReadableStream);
+    }
+    return true;
+  }
+
+  async function readAuthPayload(response) {
+    if (response.status !== 401 && response.status !== 403) return null;
+    if (!response.headers.get('content-type')?.includes('json')) return null;
+    try {
+      return await response.clone().json();
+    } catch {
+      return null;
+    }
+  }
+
   async function fetchWithSession(url, options = {}) {
     if (!enabled) return request(url, options);
     const headers = new Headers(options.headers);
@@ -79,18 +97,29 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
     if (!match || destination.origin !== origin || !destination.pathname.startsWith('/api/')) {
       throw new SessionCoordinatorError('UNTRUSTED_REQUEST', 'Không thể xác minh đích của yêu cầu xác thực.');
     }
+    const send = (token) => {
+      headers.set('Authorization', `Bearer ${token}`);
+      return request(url, { ...options, headers, cache: 'no-store' });
+    };
     const prepared = await prepare(match[1]);
-    headers.set('Authorization', `Bearer ${prepared.token}`);
+    let response = await send(prepared.token);
     prepared.assertCurrent();
-    const response = await request(url, { ...options, headers, cache: 'no-store' });
-    prepared.assertCurrent();
-    if ((response.status === 401 || response.status === 403) &&
-        response.headers.get('content-type')?.includes('json')) {
-      const payload = await response.clone().json();
+    let payload = await readAuthPayload(response);
+
+    if (payload?.code === 'ACCESS_TOKEN_INVALID' && isReplayable(options.body)) {
+      await prepared.coordinator
+        .observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message)
+        .catch(() => {});
+      const token = await prepared.coordinator.refresh(prepared.expected);
       prepared.assertCurrent();
+      response = await send(token);
+      prepared.assertCurrent();
+      payload = await readAuthPayload(response);
       if (['ACCESS_TOKEN_INVALID', 'SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
-        await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
+        await prepared.coordinator.observeAuthFailure(prepared.expected, token, payload.code, payload.message);
       }
+    } else if (['SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
+      await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
     }
     return guardedResponse(response, prepared.assertCurrent);
   }

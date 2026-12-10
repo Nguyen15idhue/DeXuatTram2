@@ -251,20 +251,21 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     });
   }
 
-  async function refreshLocked(expected) {
+  async function refreshLocked(expected, marginMs = TOKEN_MARGIN_MS, quiet = false) {
     const current = expected ? assertCurrent(expected) : readState();
     if (!current || current.status !== 'active') {
       throw new SessionCoordinatorError('SESSION_INVALID', 'Không có phiên để khôi phục.');
     }
+    const margin = Number.isFinite(marginMs) && marginMs >= 0 ? marginMs : TOKEN_MARGIN_MS;
     if (credential && credential.generation === current.generation &&
         credential.sessionId === current.sessionId &&
-        credential.expiresAt - TOKEN_MARGIN_MS > now()) return credential.token;
+        credential.expiresAt - margin > now()) return credential.token;
     let result;
     try {
       result = await post('refresh', { sessionId: current.sessionId });
     } catch (error) {
       assertCurrent(current);
-      writeState(newState('uncertain', { sessionId: current.sessionId }));
+      if (!quiet) writeState(newState('uncertain', { sessionId: current.sessionId }));
       throw error;
     }
     assertCurrent(current);
@@ -294,8 +295,8 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     }
   }
 
-  async function refresh(expected) {
-    return withLock(() => refreshLocked(expected));
+  async function refresh(expected, marginMs, quiet) {
+    return withLock(() => refreshLocked(expected, marginMs, quiet));
   }
 
   async function observeAuthFailure(expected, token, code, message) {
