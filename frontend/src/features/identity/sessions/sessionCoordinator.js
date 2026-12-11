@@ -4,15 +4,21 @@ const STORAGE_KEY = 'tmt.local-session.state';
 const LOCK_NAME = 'tmt.local-session.cookie';
 const ACTIVITY_INTERVAL_MS = 60 * 1000;
 const TOKEN_MARGIN_MS = 30 * 1000;
-const LOCK_WAIT_MS = 15000;
+const LOCK_WAIT_MS = 65000;
 const REQUEST_TIMEOUT_MS = 20000;
+const REFRESH_TIMEOUT_MS = 60000;
+const ACTIVITY_TIMEOUT_MS = 60000;
+const REFRESH_RETRY_DELAY_MS = 500;
 const MAIL_REQUEST_TIMEOUT_MS = 45000;
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 export class SessionCoordinatorError extends Error {
-  constructor(code, message) {
+  constructor(code, message, { retryable = false } = {}) {
     super(message);
     this.name = 'SessionCoordinatorError';
     this.code = code;
+    this.retryable = retryable;
   }
 }
 
@@ -118,6 +124,30 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     }
   }
 
+  function retryableRefreshError(error) {
+    return error instanceof SessionCoordinatorError &&
+      ['NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code);
+  }
+
+  async function postRefresh(sessionId) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await post('refresh', { sessionId }, undefined, REFRESH_TIMEOUT_MS);
+        if (attempt === 0 && [500, 502, 504].includes(result.status)) {
+          await wait(REFRESH_RETRY_DELAY_MS);
+          continue;
+        }
+        return result;
+      } catch (error) {
+        if (attempt === 0 && retryableRefreshError(error)) {
+          await wait(REFRESH_RETRY_DELAY_MS);
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
   function assertCurrent(expected) {
     const state = readState();
     if (!expected || !state || state.status !== 'active' || state.generation !== expected.generation ||
@@ -125,6 +155,26 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw new SessionCoordinatorError('SESSION_CHANGED', 'Phiên đã thay đổi ở tab khác.');
     }
     return state;
+  }
+
+  function resumeActiveState(current) {
+    if (!current || current.status !== 'uncertain' || !current.sessionId) {
+      throw new SessionCoordinatorError('SESSION_CHANGED', 'Không có phiên cần khôi phục.');
+    }
+    const active = newState('active', { sessionId: current.sessionId, lastActivity: 0 });
+    writeState(active);
+    return active;
+  }
+
+  async function resumeSession(expected) {
+    return withLock(async () => {
+      const current = readState();
+      if (!expected || !current || current.status !== 'uncertain' ||
+          current.generation !== expected.generation || current.sessionId !== expected.sessionId) {
+        throw new SessionCoordinatorError('SESSION_CHANGED', 'Phiên đã thay đổi ở tab khác.');
+      }
+      return resumeActiveState(current);
+    });
   }
 
   function acceptCredential(data, state) {
@@ -196,8 +246,8 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       }
       // Trạng thái đăng xuất cũ chưa được xác nhận không được chặn đăng nhập.
       // Thu hồi best-effort rồi bỏ trạng thái cũ để người dùng tiếp tục được.
-      if (current?.pendingLogout || (current?.status === 'uncertain' && current.sessionId)) {
-        const staleSessionId = current.pendingLogout || current.sessionId;
+      if (current?.pendingLogout) {
+        const staleSessionId = current.pendingLogout;
         try {
           await post('logout', { sessionId: staleSessionId });
         } catch (error) {
@@ -205,6 +255,12 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         }
         writeState(newState('signed_out'));
         current = null;
+      }
+      // Phiên cũ từng bị hạ xuống uncertain (lỗi refresh tạm thời) được khôi phục,
+      // không thu hồi để tránh mất phiên đang còn hợp lệ.
+      if (current?.status === 'uncertain' && current.sessionId) {
+        resumeActiveState(current);
+        throw new SessionCoordinatorError('SESSION_ACTIVE', 'Phiên đang được khôi phục. Vui lòng chờ trong giây lát.');
       }
       const attempt = newState('uncertain');
       credential = null;
@@ -271,10 +327,10 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         credential.expiresAt - margin > now()) return credential.token;
     let result;
     try {
-      result = await post('refresh', { sessionId: current.sessionId });
+      result = await postRefresh(current.sessionId);
     } catch (error) {
       assertCurrent(current);
-      if (!quiet) writeState(newState('uncertain', { sessionId: current.sessionId }));
+      error.retryable = true;
       throw error;
     }
     assertCurrent(current);
@@ -290,8 +346,11 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw new SessionCoordinatorError('SESSION_INVALID', 'Phiên không hợp lệ hoặc đã hết hạn.');
     }
     if (result.status !== 200 || result.payload?.success !== true) {
-      writeState(newState('uncertain', { sessionId: current.sessionId }));
-      throw new SessionCoordinatorError('UNCERTAIN', result.payload?.message || 'Không xác định được kết quả làm mới phiên.');
+      throw new SessionCoordinatorError(
+        'UNCERTAIN',
+        result.payload?.message || 'Không xác định được kết quả làm mới phiên.',
+        { retryable: true }
+      );
     }
     try {
       const token = acceptCredential(result.payload.data, current);
@@ -299,7 +358,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       return token;
     } catch (error) {
       assertCurrent(current);
-      writeState(newState('uncertain', { sessionId: current.sessionId }));
+      error.retryable = true;
       throw error;
     }
   }
@@ -335,10 +394,10 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       current = assertCurrent(expected);
       let result;
       try {
-        result = await post('activity', {}, token);
+        result = await post('activity', {}, token, ACTIVITY_TIMEOUT_MS);
       } catch (error) {
         assertCurrent(current);
-        writeState(newState('uncertain', { sessionId: current.sessionId }));
+        error.retryable = true;
         throw error;
       }
       assertCurrent(current);
@@ -357,8 +416,11 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         throw new SessionCoordinatorError(result.payload?.code || 'SESSION_INVALID', result.payload?.message || 'Phiên đã hết hạn.');
       }
       if (result.status !== 200 || result.payload?.success !== true) {
-        writeState(newState('uncertain', { sessionId: current.sessionId }));
-        throw new SessionCoordinatorError('UNCERTAIN', result.payload?.message || 'Không xác định được kết quả ghi nhận hoạt động.');
+        throw new SessionCoordinatorError(
+          'UNCERTAIN',
+          result.payload?.message || 'Không xác định được kết quả ghi nhận hoạt động.',
+          { retryable: true }
+        );
       }
       writeState({ ...current, lastActivity: now() });
       return true;
@@ -453,6 +515,7 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     }),
     refresh,
     activity,
+    resumeSession,
     logout,
     abandonPendingLogout,
     changeExpiredPassword,

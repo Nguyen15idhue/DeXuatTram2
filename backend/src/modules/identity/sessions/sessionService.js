@@ -10,6 +10,16 @@ class SessionError extends Error {
   }
 }
 
+function refreshGraceSeconds() {
+  const raw = Number(process.env.REFRESH_ROTATION_GRACE_SECONDS);
+  if (!Number.isFinite(raw)) return 60;
+  return Math.min(300, Math.max(0, Math.floor(raw)));
+}
+
+function isPreviousRefreshToken(session, hash) {
+  return Boolean(session.previous_in_grace) && sameHash(hash, session.previous_refresh_hash);
+}
+
 async function transaction(work) {
   const connection = await pool.getConnection();
   try {
@@ -69,10 +79,12 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     const [lookup] = await connection.query('SELECT user_id FROM auth_sessions WHERE id = ?', [parsed.sessionId]);
     if (!lookup.length) return { error: 'SESSION_INVALID', diagnostic: 'session_missing' };
     const [users] = await connection.query('SELECT id, status, token_version FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
+    const graceSeconds = refreshGraceSeconds();
     const [rows] = await connection.query(
-      `SELECT *, expires_at > UTC_TIMESTAMP(3) AS is_unexpired
+      `SELECT *, expires_at > UTC_TIMESTAMP(3) AS is_unexpired,
+              (previous_used_at IS NOT NULL AND previous_used_at > DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? SECOND)) AS previous_in_grace
        FROM auth_sessions WHERE id = ? AND user_id = ? FOR UPDATE`,
-      [parsed.sessionId, lookup[0].user_id]
+      [graceSeconds, parsed.sessionId, lookup[0].user_id]
     );
     const session = rows[0];
     if (!session || session.revoked_at || !session.is_unexpired) return {
@@ -88,17 +100,23 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
       );
       return { error: 'SESSION_INVALID', diagnostic: 'account_changed' };
     }
+    let grace = false;
     if (!sameHash(parsed.hash, session.refresh_hash)) {
-      const [used] = await connection.query(
-        'SELECT 1 FROM auth_used_refresh_tokens WHERE session_id = ? AND token_hash = ? FOR UPDATE',
-        [session.id, parsed.hash]
-      );
-      if (used.length) {
-        // Race condition giữa nhiều tab: không revoke toàn bộ session.
-        // Chỉ từ chối token cũ, client sẽ dùng token mới đã được set qua cookie.
-        return { error: 'SESSION_INVALID', diagnostic: 'refresh_token_reused' };
+      grace = isPreviousRefreshToken(session, parsed.hash);
+      if (!grace) {
+        const [used] = await connection.query(
+          'SELECT 1 FROM auth_used_refresh_tokens WHERE session_id = ? AND token_hash = ? FOR UPDATE',
+          [session.id, parsed.hash]
+        );
+        if (used.length) {
+          // Race condition giữa nhiều tab: không revoke toàn bộ session.
+          // Chỉ từ chối token cũ, client sẽ dùng token mới đã được set qua cookie.
+          return { error: 'SESSION_INVALID', diagnostic: 'refresh_token_reused' };
+        }
+        return { error: 'SESSION_INVALID', diagnostic: 'refresh_hash_mismatch' };
       }
-      return { error: 'SESSION_INVALID', diagnostic: 'refresh_hash_mismatch' };
+      // Token liền trước còn trong grace: response rotate trước đó có thể đã mất
+      // Set-Cookie (timeout/abort). Chấp nhận rotate lại để client tự phục hồi.
     }
     if (enforcePasswordPolicy && (await getPasswordStatus(session.user_id, connection, true)).expired) {
       return { error: 'PASSWORD_CHANGE_REQUIRED' };
@@ -108,18 +126,20 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     const nextToken = createRefreshToken(session.id);
     const nextHash = parseRefreshToken(nextToken).hash;
     await connection.query(
-      'INSERT INTO auth_used_refresh_tokens (session_id, token_hash, used_at) VALUES (?, ?, UTC_TIMESTAMP(3))',
+      'INSERT IGNORE INTO auth_used_refresh_tokens (session_id, token_hash, used_at) VALUES (?, ?, UTC_TIMESTAMP(3))',
       [session.id, parsed.hash]
     );
     await connection.query(
-      `UPDATE auth_sessions SET refresh_hash = ?,
+      `UPDATE auth_sessions SET previous_refresh_hash = refresh_hash,
+       previous_used_at = UTC_TIMESTAMP(3),
+       refresh_hash = ?,
        last_activity_at = IF(?, UTC_TIMESTAMP(3), last_activity_at),
        expires_at = IF(?, DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY), expires_at)
        WHERE id = ?`,
       [nextHash, interacted, interacted, session.remember ? 30 : 7, session.id]
     );
     const expiresAt = await getExpiry(connection, session.id);
-    return { id: session.id, userId: session.user_id, tokenVersion: session.token_version, token: nextToken, expiresAt };
+    return { id: session.id, userId: session.user_id, tokenVersion: session.token_version, token: nextToken, expiresAt, grace };
   });
   if (result.error) throw new SessionError(result.error, result.diagnostic);
   return result;
@@ -135,42 +155,62 @@ function parseSessionCredential(token, id, userId, tokenVersion) {
   return parsed;
 }
 
-async function lockValidSession(connection, parsed, id, userId, tokenVersion) {
+async function lockValidSession(connection, parsed, id, userId, tokenVersion, { allowGrace = false } = {}) {
   const [users] = await connection.query(
     'SELECT status, token_version FROM users WHERE id = ? FOR UPDATE', [userId]
   );
   const [rows] = await connection.query(
-    `SELECT *, expires_at > UTC_TIMESTAMP(3) AS is_unexpired
+    `SELECT *, expires_at > UTC_TIMESTAMP(3) AS is_unexpired,
+            (previous_used_at IS NOT NULL AND previous_used_at > DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? SECOND)) AS previous_in_grace
      FROM auth_sessions WHERE id = ? AND user_id = ? FOR UPDATE`,
-    [id, userId]
+    [refreshGraceSeconds(), id, userId]
   );
   const session = rows[0];
-  if (!session || session.revoked_at || !session.is_unexpired ||
+  if (!session) return null;
+  const matches = sameHash(parsed.hash, session.refresh_hash);
+  const grace = !matches && allowGrace && isPreviousRefreshToken(session, parsed.hash);
+  if (session.revoked_at || !session.is_unexpired ||
       (require('../credentials/emailOtpConfig').isEmailOtpEnabled() && !session.otp_verified_at) ||
       !users.length || users[0].status !== 'ACTIVE' ||
       users[0].token_version !== tokenVersion || session.token_version !== tokenVersion ||
-      !sameHash(parsed.hash, session.refresh_hash)) {
+      (!matches && !grace)) {
     return null;
   }
-  return session;
+  return { session, grace };
 }
 
 async function recordActivity(token, id, userId, tokenVersion, enforcePasswordPolicy = false) {
   const parsed = parseSessionCredential(token, id, userId, tokenVersion);
   const result = await transaction(async connection => {
-    const session = await lockValidSession(connection, parsed, id, userId, tokenVersion);
-    if (!session) return null;
+    const locked = await lockValidSession(connection, parsed, id, userId, tokenVersion, { allowGrace: true });
+    if (!locked) return null;
+    const { session, grace } = locked;
     const abuse = require('../security/authAbuseService');
     await abuse.consume([abuse.rate('activity_session', session.id, 6, abuse.MINUTE)], connection);
     if (enforcePasswordPolicy && (await getPasswordStatus(userId, connection, true)).expired) {
       throw new SessionError('PASSWORD_CHANGE_REQUIRED');
+    }
+    if (grace) {
+      // Cookie trong browser bị mất bản mới (Set-Cookie của refresh trước không tới).
+      // Rotate tại đây để trả cookie mới và tự chữa phiên ngay lần tương tác kế tiếp.
+      const nextToken = createRefreshToken(id);
+      const nextHash = parseRefreshToken(nextToken).hash;
+      await connection.query(
+        `UPDATE auth_sessions SET previous_refresh_hash = refresh_hash,
+         previous_used_at = UTC_TIMESTAMP(3),
+         refresh_hash = ?,
+         last_activity_at = UTC_TIMESTAMP(3),
+         expires_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY) WHERE id = ?`,
+        [nextHash, session.remember ? 30 : 7, id]
+      );
+      return { id, token: nextToken, expiresAt: await getExpiry(connection, id), grace: true };
     }
     await connection.query(
       `UPDATE auth_sessions SET last_activity_at = UTC_TIMESTAMP(3),
        expires_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY) WHERE id = ?`,
       [session.remember ? 30 : 7, id]
     );
-    return { id, expiresAt: await getExpiry(connection, id) };
+    return { id, token: null, expiresAt: await getExpiry(connection, id), grace: false };
   });
   if (!result) throw new SessionError('SESSION_INVALID');
   return result;
@@ -196,8 +236,8 @@ async function revokeSession(id, userId) {
 async function revokeSessionWithToken(token, id, userId, tokenVersion) {
   const parsed = parseSessionCredential(token, id, userId, tokenVersion);
   const revoked = await transaction(async connection => {
-    const session = await lockValidSession(connection, parsed, id, userId, tokenVersion);
-    if (!session) return false;
+    const locked = await lockValidSession(connection, parsed, id, userId, tokenVersion);
+    if (!locked) return false;
     await connection.query(
       "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ?",
       [id]
@@ -262,4 +302,4 @@ async function assertActiveSession(id, userId, tokenVersion) {
   if (!rows.length) throw new SessionError('SESSION_INVALID');
 }
 
-module.exports = { SessionError, createSession, createSessionInTransaction, rotateRefreshToken, recordActivity, deleteExpiredSessions, revokeSession, revokeSessionWithToken, revokeSessionWithCookie, assertActiveSession };
+module.exports = { SessionError, refreshGraceSeconds, createSession, createSessionInTransaction, rotateRefreshToken, recordActivity, deleteExpiredSessions, revokeSession, revokeSessionWithToken, revokeSessionWithCookie, assertActiveSession };

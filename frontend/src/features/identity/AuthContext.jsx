@@ -19,6 +19,11 @@ const REMEMBER_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const EXPIRY_CHECK_INTERVAL_MS = 30 * 1000;
 const TOKEN_REFRESH_INTERVAL_MS = 2 * 60 * 1000;
 const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000;
+const ME_REQUEST_TIMEOUT_MS = 30 * 1000;
+const ME_RETRY_DELAYS_MS = [1000, 2000];
+const RESTORE_RETRY_DELAYS_MS = [10000, 30000];
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function legacyAuthenticate(action, body) {
   const response = await window.fetch(`${API_URL}/auth/${action}`, {
@@ -210,16 +215,39 @@ export const SessionAuthProvider = ({ children }) => {
     const promise = (async () => {
       const currentToken = await coordinator.refresh(expected);
       if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+      const requestMe = async () => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), ME_REQUEST_TIMEOUT_MS);
+        try {
+          return await fetch("/api/auth/me", {
+            headers: { Authorization: `Bearer ${currentToken}` },
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+        } finally {
+          window.clearTimeout(timer);
+        }
+      };
       let response;
-      try {
-        response = await fetch("/api/auth/me", {
-          headers: { Authorization: `Bearer ${currentToken}` },
-          credentials: "same-origin",
-          cache: "no-store",
-        });
-      } catch {
-        if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
-        throw new Error("Không kết nối được server để tải thông tin tài khoản.");
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          response = await requestMe();
+        } catch {
+          if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+          if (attempt < ME_RETRY_DELAYS_MS.length) {
+            await delay(ME_RETRY_DELAYS_MS[attempt]);
+            if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+            continue;
+          }
+          throw new Error("Không kết nối được server để tải thông tin tài khoản.");
+        }
+        if (response.status >= 500 && attempt < ME_RETRY_DELAYS_MS.length) {
+          await delay(ME_RETRY_DELAYS_MS[attempt]);
+          if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
+          continue;
+        }
+        break;
       }
       let data;
       try {
@@ -267,11 +295,64 @@ export const SessionAuthProvider = ({ children }) => {
         return false;
       }
     };
+    let restoreAttempts = 0;
+    let restoreTimer = null;
+    const clearRestore = () => {
+      if (restoreTimer) {
+        window.clearTimeout(restoreTimer);
+        restoreTimer = null;
+      }
+    };
+    const restoreSession = (state) => {
+      setLoading(true);
+      loadSession().catch((error) => {
+        if (!active || !matchesGeneration(state.generation)) return;
+        if (error?.code === "SESSION_CHANGED") return;
+        if (restoreAttempts < RESTORE_RETRY_DELAYS_MS.length) {
+          const waitMs = RESTORE_RETRY_DELAYS_MS[restoreAttempts];
+          restoreAttempts += 1;
+          setSessionMessage("Đang khôi phục phiên...");
+          restoreTimer = window.setTimeout(() => {
+            if (!active || !matchesGeneration(state.generation)) return;
+            restoreSession(state);
+          }, waitMs);
+          return;
+        }
+        setSessionMessage(error.message || "Không thể khôi phục phiên.");
+      }).finally(() => {
+        if (active && matchesGeneration(state.generation)) setLoading(false);
+      });
+    };
     const sync = (state) => {
       if (!active) return;
       setSessionState(state);
+      // Trạng thái uncertain + sessionId do bản cũ lưu lại: khôi phục thành active
+      // thay vì xoá phiên. Nếu phiên thật sự hết hạn, refresh sẽ trả 401 và chuyển signed_out.
+      if (state?.status === "uncertain" && state.sessionId) {
+        setSessionMessage("Đang khôi phục phiên...");
+        setSessionChecking(true);
+        coordinator.resumeSession(state).catch((error) => {
+          if (!active) return;
+          if (error?.code === "SESSION_CHANGED") {
+            try {
+              coordinator.storageChanged();
+            } catch (storageError) {
+              setSessionChecking(false);
+              setLoading(false);
+              setSessionMessage(storageError.message || "Không thể đọc trạng thái phiên.");
+            }
+            return;
+          }
+          setSessionChecking(false);
+          setLoading(false);
+          setSessionMessage(error.message || "Không thể khôi phục phiên.");
+        });
+        return;
+      }
       if (state?.status !== "active") {
         activeGeneration.current = null;
+        clearRestore();
+        restoreAttempts = 0;
         setActivityMessage("");
         setAccount(null);
         setToken(null);
@@ -315,6 +396,7 @@ export const SessionAuthProvider = ({ children }) => {
       }
       cancelStateWait();
       settledUncertainGeneration = null;
+      clearRestore();
       setSessionChecking(false);
       if (activeGeneration.current === state.generation) {
         setToken((previous) => coordinator.getToken() || previous);
@@ -328,18 +410,12 @@ export const SessionAuthProvider = ({ children }) => {
         return;
       }
       activeGeneration.current = state.generation;
+      restoreAttempts = 0;
       setActivityMessage("");
       setAccount(null);
       setToken(null);
       setSessionMessage("");
-      setLoading(true);
-      loadSession().catch((error) => {
-        if (active && matchesGeneration(state.generation)) {
-          setSessionMessage(error.message || "Không thể khôi phục phiên.");
-        }
-      }).finally(() => {
-        if (active && matchesGeneration(state.generation)) setLoading(false);
-      });
+      restoreSession(state);
     };
     const unsubscribe = coordinator.subscribe(sync);
     const onStorage = (event) => {
@@ -349,6 +425,7 @@ export const SessionAuthProvider = ({ children }) => {
         } catch (error) {
           cancelStateWait();
           settledUncertainGeneration = null;
+          clearRestore();
           setSessionChecking(false);
           activeGeneration.current = null;
           setSessionState(null);
@@ -389,6 +466,7 @@ export const SessionAuthProvider = ({ children }) => {
     return () => {
       active = false;
       cancelStateWait();
+      clearRestore();
       mounted.current = false;
       activeGeneration.current = null;
       unsubscribe();

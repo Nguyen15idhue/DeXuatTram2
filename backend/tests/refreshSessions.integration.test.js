@@ -801,6 +801,9 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const migration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '268-auth-sessions.sql'), 'utf8');
     await setup.query(migration);
     await setup.query(migration);
+    const graceMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '276-auth-refresh-grace.sql'), 'utf8');
+    await setup.query(graceMigration);
+    await setup.query(graceMigration);
 
     const initial = await sessions.createSession(1, 0, false);
     assert.ok(Math.abs(initial.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
@@ -815,10 +818,9 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     assert.ok(Math.abs(renewed.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
     const [remaining] = await setup.query('SELECT TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(3), expires_at) AS hours FROM auth_sessions WHERE id = ?', [initial.id]);
     assert.ok(remaining[0].hours >= 167 && remaining[0].hours <= 168);
-    await assert.rejects(
-      sessions.rotateRefreshToken(first.token, true),
-      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
-    );
+    const graceRotated = await sessions.rotateRefreshToken(first.token, true);
+    assert.equal(graceRotated.grace, true);
+    assert.notEqual(graceRotated.token, renewed.token);
     const third = await sessions.rotateRefreshToken(renewed.token, true);
     assert.ok(Math.abs(third.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
     await sessions.assertActiveSession(initial.id, 1, 0);
@@ -826,6 +828,35 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       sessions.rotateRefreshToken(renewed.token, true),
       (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
     );
+
+    const graceSession = await sessions.createSession(1, 0, false);
+    const graceFirst = await sessions.rotateRefreshToken(graceSession.token, false);
+    const graceSecond = await sessions.rotateRefreshToken(graceFirst.token, true);
+    const graceRecovered = await sessions.rotateRefreshToken(graceFirst.token, true);
+    assert.equal(graceRecovered.grace, true);
+    assert.notEqual(graceRecovered.token, graceSecond.token);
+    await assert.rejects(
+      sessions.rotateRefreshToken(graceFirst.token, true),
+      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
+    );
+    await setup.query(
+      'UPDATE auth_sessions SET previous_used_at = DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 120 SECOND) WHERE id = ?',
+      [graceSession.id]
+    );
+    await assert.rejects(
+      sessions.rotateRefreshToken(graceSecond.token, true),
+      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_hash_mismatch'
+    );
+
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = '0';
+    const noGraceSession = await sessions.createSession(1, 0, false);
+    const noGraceFirst = await sessions.rotateRefreshToken(noGraceSession.token, false);
+    await sessions.rotateRefreshToken(noGraceFirst.token, true);
+    await assert.rejects(
+      sessions.rotateRefreshToken(noGraceFirst.token, true),
+      (error) => error.code === 'SESSION_INVALID' && error.diagnostic === 'refresh_token_reused'
+    );
+    delete process.env.REFRESH_ROTATION_GRACE_SECONDS;
 
     const concurrent = await sessions.createSession(1, 0, true);
     assert.ok(Math.abs(concurrent.expiresAt.getTime() - Date.now() - 30 * 86400000) < 10000);
@@ -835,9 +866,9 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       sessions.rotateRefreshToken(concurrent.token, true),
       sessions.rotateRefreshToken(concurrent.token, true),
     ]);
-    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
-    assert.equal(results.filter(result => result.status === 'rejected' && result.reason.code === 'SESSION_INVALID' &&
-      result.reason.diagnostic === 'refresh_token_reused').length, 1);
+    // Cả hai tab dùng cùng cookie đều được chấp nhận: tab thứ hai đi qua grace
+    // của token liền trước để tránh đăng xuất khi response đầu mất Set-Cookie.
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 2);
     const winner = results.find(result => result.status === 'fulfilled').value;
     const winnerNext = await sessions.rotateRefreshToken(winner.token, true);
     assert.notEqual(winnerNext.token, winner.token);
@@ -857,12 +888,18 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const active = await sessions.createSession(1, 0, true);
     const rotated = await sessions.rotateRefreshToken(active.token, false);
     await setup.query('UPDATE auth_sessions SET expires_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 DAY) WHERE id = ?', [active.id]);
-    await assert.rejects(sessions.recordActivity(active.token, active.id, 1, 0), { code: 'SESSION_INVALID' });
     await assert.rejects(sessions.recordActivity(rotated.token, active.id, 2, 0), { code: 'SESSION_INVALID' });
     await assert.rejects(sessions.recordActivity(rotated.token, active.id, 1, 1), { code: 'SESSION_INVALID' });
     await assert.rejects(sessions.recordActivity(rotated.token, expired.id, 1, 0), { code: 'SESSION_INVALID' });
-    const activity = await sessions.recordActivity(rotated.token, active.id, 1, 0);
+    const activityGrace = await sessions.recordActivity(active.token, active.id, 1, 0);
+    assert.equal(activityGrace.grace, true);
+    assert.ok(activityGrace.token);
+    assert.ok(Math.abs(activityGrace.expiresAt.getTime() - Date.now() - 30 * 86400000) < 10000);
+    const activity = await sessions.recordActivity(activityGrace.token, active.id, 1, 0);
+    assert.equal(activity.grace, false);
+    assert.equal(activity.token, null);
     assert.ok(Math.abs(activity.expiresAt.getTime() - Date.now() - 30 * 86400000) < 10000);
+    await assert.rejects(sessions.recordActivity(active.token, active.id, 1, 0), { code: 'SESSION_INVALID' });
     await sessions.assertActiveSession(active.id, 1, 0);
 
     const normal = await sessions.createSession(1, 0, false);
@@ -1027,6 +1064,10 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       const replayNext = replayRotation.headers.get('set-cookie').split(';')[0];
       assert.equal((await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: portalSession.id } })).status, 401);
       assert.equal((await request('/api/admin/reports', (await replayRotation.json()).data.accessToken)).status, 200);
+      const replayGrace = await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: replayId } });
+      assert.equal(replayGrace.status, 200);
+      const replayGraceCookie = replayGrace.headers.get('set-cookie').split(';')[0];
+      assert.notEqual(replayGraceCookie, replayCookie);
       assert.equal((await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: replayId } })).status, 401);
       const replayAgain = await post('/api/auth/session/refresh', { cookie: replayNext, body: { sessionId: replayId } });
       assert.equal(replayAgain.status, 200);

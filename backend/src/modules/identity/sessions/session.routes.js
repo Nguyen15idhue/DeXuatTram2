@@ -451,7 +451,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *   post:
    *     tags: [Auth]
    *     summary: Làm mới access token và rotation refresh token
-   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và ID phiên dự kiến. Mỗi lần refresh được tính là hoạt động nên phiên được gia hạn thêm 7 ngày (không ghi nhớ) hoặc 30 ngày (ghi nhớ).
+   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và ID phiên dự kiến. Mỗi lần refresh được tính là hoạt động nên phiên được gia hạn thêm 7 ngày (không ghi nhớ) hoặc 30 ngày (ghi nhớ). Token refresh liền trước còn trong grace (mặc định 60 giây) được chấp nhận để phục hồi khi response trước mất Set-Cookie.
    *     requestBody:
    *       required: true
    *       content:
@@ -483,6 +483,11 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       const session = await sessions.rotateRefreshToken(cookie, true, enforcePasswordPolicy);
       const token = accessToken(session);
       setCookie(res, session.token, session.expiresAt);
+      if (session.grace) {
+        console.warn('[AuthSession] Grace refresh accepted:', {
+          operation: '/refresh', sessionId: session.id, graceSeconds: sessions.refreshGraceSeconds()
+        });
+      }
       return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
     } catch (error) {
       return fail(res, error, req);
@@ -495,7 +500,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
    *   post:
    *     tags: [Auth]
    *     summary: Gia hạn phiên sau tương tác của người dùng
-   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và access token Bearer.
+   *     description: Cần Origin, header X-TMT-Session là 1, cookie refresh và access token Bearer. Nếu cookie refresh đang là token liền trước trong grace (Set-Cookie của lần refresh trước bị mất), server rotate và trả cookie mới để tự phục hồi.
    *     responses:
    *       200:
    *         description: Đã ghi nhận hoạt động
@@ -506,7 +511,12 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     try {
       const token = readSessionCookie(req, req.user.sessionId);
       const result = await sessions.recordActivity(token, req.user.sessionId, req.user.id, req.user.tokenVersion, enforcePasswordPolicy);
-      setCookie(res, token, result.expiresAt);
+      setCookie(res, result.token || token, result.expiresAt);
+      if (result.grace) {
+        console.warn('[AuthSession] Grace refresh accepted:', {
+          operation: '/activity', sessionId: req.user.sessionId, graceSeconds: sessions.refreshGraceSeconds()
+        });
+      }
       return res.json({ success: true });
     } catch (error) {
       return fail(res, error, req);

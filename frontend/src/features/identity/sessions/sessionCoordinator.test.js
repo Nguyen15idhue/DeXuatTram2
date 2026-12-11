@@ -480,19 +480,128 @@ test('refuses stale password challenges and clears a completed challenge', async
   assert.equal(first.getState().status, 'signed_out');
 });
 
-test('does not silently retry an uncertain refresh', async () => {
+test('transient refresh failure keeps the session active and a later refresh recovers', async () => {
   const f = fixture();
   const first = f.make();
   await first.login('user@example.test', 'password', false);
   f.advance(901000);
   f.setOffline(true);
-  await assert.rejects(first.refresh(), { code: 'NETWORK_ERROR' });
-  assert.equal(first.getState().status, 'uncertain');
+  await assert.rejects(first.refresh(), error => error.code === 'NETWORK_ERROR' && error.retryable === true);
+  assert.equal(first.getState().status, 'active');
   f.setOffline(false);
-  await assert.rejects(first.refresh(), { code: 'SESSION_INVALID' });
-  assert.equal(f.calls.filter(call => call.url.endsWith('/refresh')).length, 1);
-  assert.equal((await first.login('user@example.test', 'password', false)).success, true);
-  assert.equal(f.calls.filter(call => call.url.endsWith('/logout')).length, 1);
+  assert.match(await first.refresh(), /^rotated-/);
+  assert.equal(first.getState().status, 'active');
+  assert.equal(f.calls.filter(call => call.url.endsWith('/refresh')).length, 3);
+  assert.equal(f.calls.filter(call => call.url.endsWith('/logout')).length, 0);
+});
+
+test('resumes a persisted uncertain session instead of signing out', async () => {
+  const f = fixture();
+  f.storage.setItem(STORAGE_KEY, JSON.stringify({
+    status: 'uncertain', generation: 'legacy', sessionId: f.sessionId,
+  }));
+  f.setCookie(f.sessionId);
+  const coordinator = f.make();
+  const resumed = await coordinator.resumeSession(coordinator.getState());
+  assert.equal(resumed.status, 'active');
+  assert.equal(resumed.sessionId, f.sessionId);
+  assert.match(await coordinator.refresh(), /^rotated-/);
+});
+
+test('login from a legacy uncertain state resumes the session instead of revoking it', async () => {
+  const f = fixture();
+  f.storage.setItem(STORAGE_KEY, JSON.stringify({
+    status: 'uncertain', generation: 'legacy', sessionId: f.sessionId,
+  }));
+  const coordinator = f.make();
+  await assert.rejects(coordinator.login('user@example.test', 'password', false), { code: 'SESSION_ACTIVE' });
+  assert.equal(coordinator.getState().status, 'active');
+  assert.equal(f.calls.filter(call => call.url.endsWith('/logout')).length, 0);
+});
+
+test('retries a refresh once on 5xx and keeps the session active on persistent failure', async () => {
+  let clock = 0;
+  let refreshCalls = 0;
+  let statuses = [];
+  const values = new Map();
+  const coordinator = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, callback) => callback() },
+    newGeneration: () => 'state',
+    now: () => clock,
+    fetch: async url => {
+      if (url.endsWith('/login')) {
+        return new Response(JSON.stringify({
+          success: true, data: { sessionId: 'a'.repeat(32), accessToken: 'access-secret', expiresIn: 900 },
+        }));
+      }
+      refreshCalls += 1;
+      const status = statuses.shift() ?? 200;
+      if (status !== 200) {
+        return new Response(JSON.stringify({ success: false, code: 'AUTH_RESPONSE_UNAVAILABLE' }), { status });
+      }
+      return new Response(JSON.stringify({
+        success: true, data: { sessionId: 'a'.repeat(32), accessToken: `rotated-${refreshCalls}`, expiresIn: 900 },
+      }));
+    },
+  });
+  await coordinator.login('user@example.test', 'password', false);
+  clock = 901000;
+  statuses = [502, 200];
+  assert.match(await coordinator.refresh(), /^rotated-/);
+  assert.equal(refreshCalls, 2);
+  clock += 901000;
+  statuses = [500, 500];
+  await assert.rejects(coordinator.refresh(), error => error.code === 'UNCERTAIN' && error.retryable === true);
+  assert.equal(refreshCalls, 4);
+  assert.equal(coordinator.getState().status, 'active');
+});
+
+test('converts transient refresh failures into a retryable session error', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  await coordinator.login('user@example.test', 'password', false);
+  f.advance(901000);
+  f.setOffline(true);
+  let sends = 0;
+  const transport = createSessionRequest({
+    enabled: true, getCoordinator: () => coordinator,
+    request: async () => { sends += 1; }, origin: 'http://localhost',
+  });
+  await assert.rejects(
+    transport.fetchWithSession('/api/data', { headers: { Authorization: 'Bearer access-secret' } }),
+    error => error.code === 'SESSION_TEMPORARILY_UNAVAILABLE' && error.retryable === true
+  );
+  assert.equal(sends, 0);
+  assert.equal(coordinator.getState().status, 'active');
+});
+
+test('does not retry a refresh rejected with 429', async () => {
+  let clock = 0;
+  let refreshCalls = 0;
+  const values = new Map();
+  const coordinator = createSessionCoordinator({
+    storage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    locks: { request: (_name, _opts, callback) => callback() },
+    newGeneration: () => 'state',
+    now: () => clock,
+    fetch: async url => {
+      if (url.endsWith('/login')) {
+        return new Response(JSON.stringify({
+          success: true, data: { sessionId: 'a'.repeat(32), accessToken: 'access-secret', expiresIn: 900 },
+        }));
+      }
+      refreshCalls += 1;
+      return new Response(JSON.stringify({ success: false, code: 'AUTH_RATE_LIMITED', message: 'Chờ' }), {
+        status: 429, headers: { 'Retry-After': '30' },
+      });
+    },
+  });
+  await coordinator.login('user@example.test', 'password', false);
+  clock = 901000;
+  await assert.rejects(coordinator.refresh(), error => error.status === 429);
+  assert.equal(refreshCalls, 1);
+  assert.equal(coordinator.getState().status, 'active');
 });
 
 test('rejects activity and logout from a previously displayed account before and after the lock', async () => {

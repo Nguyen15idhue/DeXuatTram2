@@ -12,6 +12,15 @@ async function mount(page) {
   await expect(page.getByTestId('session-user')).toHaveText('signed out');
 }
 
+async function mountWithState(page) {
+  await page.goto('/login');
+  await expect(page.getByRole('alert')).toContainText('chưa hoàn tất kết nối frontend');
+  await page.evaluate(async () => {
+    const harness = await import('/test/sessionAuthHarness.jsx');
+    harness.mountSessionAuthHarness();
+  });
+}
+
 test('stale logout state is finalized automatically and does not block login', async ({ page }) => {
   let logouts = 0;
   let logins = 0;
@@ -592,4 +601,74 @@ test('authenticated API requests refresh invalid access and retry the rejected r
   await expect(page.getByTestId('session-request')).toHaveText('Dữ liệu mới');
   expect(protectedTokens).toEqual(['Bearer old-access', 'Bearer new-access']);
   expect(refreshCount).toBe(1);
+});
+
+test('legacy uncertain state resumes the session without revoking it', async ({ page }) => {
+  const sessionId = 'a'.repeat(32);
+  let refreshes = 0;
+  let logouts = 0;
+  await page.addInitScript(sid => {
+    localStorage.setItem('tmt.local-session.state', JSON.stringify({
+      status: 'uncertain', generation: 'legacy', sessionId: sid,
+    }));
+  }, sessionId);
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/session/refresh') {
+      refreshes++;
+      return route.fulfill({ json: { success: true, data: { sessionId, accessToken: 'resumed-access', expiresIn: 900 } } });
+    }
+    if (path === '/api/auth/me') {
+      return route.fulfill({ json: { success: true, data: { user: { id: 1, full_name: 'Resumed User', role: 'CTV' } } } });
+    }
+    if (path === '/api/auth/session/logout') {
+      logouts++;
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ status: 404, json: { success: false } });
+  });
+  await mountWithState(page);
+  await expect(page.getByTestId('session-user')).toHaveText('Resumed User');
+  expect(refreshes).toBe(1);
+  expect(logouts).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmt.local-session.state')).status)).toBe('active');
+});
+
+test('transient refresh failure keeps the session active and a manual retry recovers', async ({ page }) => {
+  const sessionId = 'a'.repeat(32);
+  let refreshOnline = false;
+  let refreshCalls = 0;
+  let logouts = 0;
+  await page.addInitScript(sid => {
+    localStorage.setItem('tmt.local-session.state', JSON.stringify({
+      status: 'active', generation: 'persisted', sessionId: sid, lastActivity: 0,
+    }));
+  }, sessionId);
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/session/refresh') {
+      refreshCalls++;
+      if (!refreshOnline) {
+        return route.fulfill({ status: 500, json: { success: false, code: 'SESSION_SERVER_ERROR' } });
+      }
+      return route.fulfill({ json: { success: true, data: { sessionId, accessToken: 'access-refreshed', expiresIn: 900 } } });
+    }
+    if (path === '/api/auth/me') {
+      return route.fulfill({ json: { success: true, data: { user: { id: 1, full_name: 'Recovered User', role: 'CTV' } } } });
+    }
+    if (path === '/api/auth/session/logout') {
+      logouts++;
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ status: 404, json: { success: false } });
+  });
+  await mountWithState(page);
+  await expect(page.getByRole('button', { name: 'Thử tải lại phiên' })).toBeVisible({ timeout: 10000 });
+  expect(logouts).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmt.local-session.state')).status)).toBe('active');
+  refreshOnline = true;
+  await page.getByRole('button', { name: 'Thử tải lại phiên' }).click();
+  await expect(page.getByTestId('session-user')).toHaveText('Recovered User');
+  expect(refreshCalls).toBe(3);
+  expect(logouts).toBe(0);
 });
