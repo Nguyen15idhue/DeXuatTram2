@@ -648,6 +648,15 @@ export const proposalLayoutService = {
     const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
     return api.getWithAuth(`/admin/proposal-layouts${qs}`, token);
   },
+  exportExcel(queryString, token) {
+    const qs = queryString ? (queryString.startsWith('?') ? queryString : `?${queryString}`) : '';
+    return downloadAuthenticatedFile(
+      `/admin/proposal-layouts/export${qs}`,
+      token,
+      'danh-gia-layout.xlsx',
+      ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+    );
+  },
   getFilterOptions(token) {
     return api.getWithAuth('/admin/proposal-layouts/filter-options', token);
   },
