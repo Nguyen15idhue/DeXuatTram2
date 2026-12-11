@@ -234,6 +234,57 @@ exports.downloadLayoutFiles = async ({
   const fileName = `ban_ve_layout_${tab || 'all'}.zip`;
   return { buffer, fileName };
 };
+
+exports.exportProposals = async ({
+  user,
+  tab = 'all',
+  search = '',
+  filters = {}
+} = {}) => {
+  const scope = await resolveScope(user);
+  if (!scope.isAdmin && scope.roleKey !== LAYOUT_ROLE) {
+    throw err('Không có quyền xem hoặc quản lý đánh giá layout', 403);
+  }
+
+  const proposals = [];
+  let page = 1;
+  const pageSize = 200;
+  let total = 0;
+  do {
+    const result = await exports.listProposals({
+      user,
+      tab,
+      search,
+      page,
+      limit: pageSize,
+      filters
+    });
+    const pageProposals = Array.isArray(result?.proposals) ? result.proposals : [];
+    proposals.push(...pageProposals);
+    total = Number(result?.pagination?.total || 0);
+    page += 1;
+    if (pageProposals.length < pageSize) break;
+  } while ((page - 1) * pageSize < total);
+
+  if (proposals.length === 0) {
+    throw err('Không có đề xuất phù hợp để xuất Excel', 404);
+  }
+
+  const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
+  const { buildWorkbook } = require('./proposalDesignExcelService');
+  const workbook = buildWorkbook(proposals, fieldDefs);
+  const stamp = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    dateStyle: 'short',
+    timeStyle: 'medium'
+  }).format(new Date()).replace(/[-:]/g, '').replace(' ', '_');
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  return {
+    buffer,
+    filename: `danh-gia-layout_${tab}_${stamp}.xlsx`
+  };
+};
+
 exports.getFilterOptions = async ({ user } = {}) => {
   const scope = await resolveScope(user);
   if (!scope.isAdmin) assertCanManage(scope);

@@ -5,6 +5,7 @@ const PizZip = require('pizzip');
 const mammoth = require('mammoth');
 const documentFormula = require('./documentFormula');
 const documentXmlService = require('./documentXmlService');
+const fileService = require('../../../services/fileService');
 const { SYSTEM_DATE_TOKENS, SYSTEM_OPTIONAL_TOKENS } = require('./documentSystemTokens');
 const { getInputFields, compileDocx } = require('./documentRendering');
 
@@ -161,12 +162,14 @@ exports.listDatalists = async () => {
 const textOf = (frag) => [...frag.matchAll(/<w:t(\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
   .map((m) => m[2]).join('').replace(/\s+/g, ' ').trim();
 
+const TOKEN_STORY_RE = /^word\/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml$/;
+
 async function readDocxXml(fileId) {
   const [rows] = await pool.query('SELECT storage_key, mime_type, original_name, status FROM files WHERE id = ?', [fileId]);
   if (rows.length === 0) throw Object.assign(new Error('Không tìm thấy file'), { statusCode: 400 });
   if (rows[0].status !== 'active') throw Object.assign(new Error('File đã bị xóa'), { statusCode: 400 });
-  const filePath = path.join(__dirname, '../../storage/uploads', rows[0].storage_key);
-  if (!fs.existsSync(filePath)) throw Object.assign(new Error('File vật lý không tồn tại'), { statusCode: 400 });
+  const filePath = fileService.getExistingStoragePath(rows[0].storage_key);
+  if (!filePath) throw Object.assign(new Error('File vật lý không tồn tại'), { statusCode: 400 });
   const zip = new PizZip(fs.readFileSync(filePath));
   const entry = zip.file('word/document.xml');
   if (!entry) throw Object.assign(new Error('File docx không hợp lệ'), { statusCode: 400 });
@@ -199,15 +202,18 @@ const extractTokens = (xml) => {
   });
   return out;
 };
-exports.hasDocumentToken = (zip, name) => zip.file(/^word\/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml$/)
+exports.hasDocumentToken = (zip, name) => zip.file(TOKEN_STORY_RE)
   .some(entry => extractTokens(entry.asText()).some(item => item.token === `{${name}}`));
 
 exports.listTokens = async (templateId) => {
   const tpl = await exports.getTemplate(templateId);
   if (!tpl) throw Object.assign(new Error('Không tìm thấy template'), { statusCode: 404 });
   if (!tpl.file_id) throw Object.assign(new Error('Template chưa gắn file .docx'), { statusCode: 400 });
-  const { xml } = await readDocxXml(tpl.file_id);
-  return extractTokens(xml).map((item) => {
+  const { zip } = await readDocxXml(tpl.file_id);
+  const found = zip.file(TOKEN_STORY_RE).flatMap((entry) => (
+    extractTokens(entry.asText()).map((item) => ({ ...item, part: entry.name }))
+  ));
+  return found.map((item) => {
     const name = item.token.slice(1, -1);
     return item.kind === 'scalar' && Object.hasOwn(SYSTEM_DATE_TOKENS, name)
       ? { ...item, system_label: SYSTEM_DATE_TOKENS[name] }
@@ -224,7 +230,8 @@ exports.previewBlank = async (templateId) => {
   if (!tpl.file_id) throw Object.assign(new Error('Template chưa gắn file .docx'), { statusCode: 400 });
   const [rows] = await pool.query('SELECT storage_key, status FROM files WHERE id = ?', [tpl.file_id]);
   if (rows.length === 0 || rows[0].status !== 'active') throw Object.assign(new Error('File không khả dụng'), { statusCode: 400 });
-  const filePath = path.join(__dirname, '../../storage/uploads', rows[0].storage_key);
+  const filePath = fileService.getExistingStoragePath(rows[0].storage_key);
+  if (!filePath) throw Object.assign(new Error('File vật lý không tồn tại'), { statusCode: 400 });
   const result = await mammoth.convertToHtml({ path: filePath });
   return { html: result.value, messages: result.messages || [] };
 };
@@ -314,10 +321,18 @@ exports.validateMapping = async (templateId, mapping) => {
       const { zip } = await exports.readDocxXml(tpl.file_id);
       compileDocx(zip);
       const found = await exports.listTokens(templateId);
-      const opens = found.filter((t) => t.kind === 'loop_open').map((t) => t.token.replace(/[{}#/]/g, ''));
-      const closes = found.filter((t) => t.kind === 'loop_close').map((t) => t.token.replace(/[{}#/]/g, ''));
-      opens.forEach((o) => { if (!closes.includes(o)) errors.push(`Loop "{#${o}}" thiếu "{/${o}}"`); });
-      closes.forEach((c) => { if (!opens.includes(c)) errors.push(`Loop "{/${c}}" thiếu "{#${c}}"`); });
+      const stories = new Map();
+      found.forEach((item) => {
+        const story = stories.get(item.part) || [];
+        story.push(item);
+        stories.set(item.part, story);
+      });
+      for (const story of stories.values()) {
+        const opens = story.filter((t) => t.kind === 'loop_open').map((t) => t.token.replace(/[{}#/]/g, ''));
+        const closes = story.filter((t) => t.kind === 'loop_close').map((t) => t.token.replace(/[{}#/]/g, ''));
+        opens.forEach((o) => { if (!closes.includes(o)) errors.push(`Loop "{#${o}}" thiếu "{/${o}}"`); });
+        closes.forEach((c) => { if (!opens.includes(c)) errors.push(`Loop "{/${c}}" thiếu "{#${c}}"`); });
+      }
       found.filter((t) => t.split).forEach((t) => errors.push(`Token "${t.token}" bị split-run (nằm trên nhiều run)`));
       const boundNames = new Set([...Object.keys(tokens), ...Object.keys(SYSTEM_DATE_TOKENS), ...Object.keys(SYSTEM_OPTIONAL_TOKENS)]);
       for (const [loopKey, cfg] of Object.entries(loops)) {
@@ -349,7 +364,7 @@ const saveBufferAsFile = async (buf, name) => {
   const p = (n) => String(n).padStart(2, '0');
   const rand = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   const relativePath = `general/${p(now.getDate())}-${p(now.getMonth() + 1)}-${now.getFullYear()}/${Date.now()}-${rand}.docx`;
-  const dest = path.join(__dirname, '../../storage/uploads', relativePath);
+  const dest = fileService.getStoragePath(relativePath);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, buf);
   const [result] = await pool.query(

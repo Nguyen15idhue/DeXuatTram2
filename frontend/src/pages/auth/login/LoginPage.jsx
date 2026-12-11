@@ -203,9 +203,7 @@ const LoginPage = () => {
   const resendSeconds = otp
     ? Math.max(0, Math.ceil((Date.parse(sessionState.resendAt) - clock) / 1000))
     : 0;
-  const needsLogout =
-    !!sessionState?.pendingLogout ||
-    (sessionState?.status === "uncertain" && !!sessionState.sessionId);
+  const needsLogout = !!sessionState?.pendingLogout;
   const loginWait = retry.seconds("login");
   const verifyWait = retry.seconds("otp-verify");
   const resendWait = Math.max(resendSeconds, retry.seconds("otp-resend"));

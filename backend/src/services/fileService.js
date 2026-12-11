@@ -2,6 +2,31 @@ const pool = require('../utils/db');
 const fs = require('fs');
 const path = require('path');
 
+const STORAGE_ROOT = path.resolve(__dirname, '../../storage/uploads');
+const LEGACY_STORAGE_ROOT = path.resolve(__dirname, '../modules/storage/uploads');
+
+const resolveStoragePath = (root, storageKey) => {
+  const key = String(storageKey || '').replace(/[\\/]+/g, path.sep);
+  if (!key || path.isAbsolute(key)) {
+    throw Object.assign(new Error('Đường dẫn file không hợp lệ'), { statusCode: 400 });
+  }
+  const resolved = path.resolve(root, key);
+  const relative = path.relative(root, resolved);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw Object.assign(new Error('Đường dẫn file không hợp lệ'), { statusCode: 400 });
+  }
+  return resolved;
+};
+
+exports.getStoragePath = (storageKey) => resolveStoragePath(STORAGE_ROOT, storageKey);
+
+exports.getExistingStoragePath = (storageKey) => {
+  const currentPath = exports.getStoragePath(storageKey);
+  if (fs.existsSync(currentPath)) return currentPath;
+  const legacyPath = resolveStoragePath(LEGACY_STORAGE_ROOT, storageKey);
+  return fs.existsSync(legacyPath) ? legacyPath : null;
+};
+
 const MIME_TO_EXT = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
@@ -66,8 +91,8 @@ exports.getFilePath = async (id) => {
   const file = await exports.getFileById(id);
   if (!file || file.status === 'deleted') return null;
 
-  const filePath = path.join(__dirname, '../../storage/uploads', file.storage_key);
-  if (!fs.existsSync(filePath)) return null;
+  const filePath = exports.getExistingStoragePath(file.storage_key);
+  if (!filePath) return null;
 
   return { file, filePath };
 };
@@ -93,8 +118,8 @@ exports.deleteFile = async (id) => {
     throw error;
   } finally { connection.release(); }
 
-  const filePath = path.join(__dirname, '../../storage/uploads', file.storage_key);
-  if (fs.existsSync(filePath)) {
+  const filePath = exports.getExistingStoragePath(file.storage_key);
+  if (filePath) {
     try {
       fs.unlinkSync(filePath);
     } catch (err) {

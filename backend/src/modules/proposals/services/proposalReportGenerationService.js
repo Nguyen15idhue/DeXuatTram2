@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs/promises');
 const path = require('path');
 const jwt = require('jsonwebtoken');
+const fileService = require('../../../services/fileService');
 const dynamicUtils = require('../../dynamic-data/services/dynamicUtils');
 const documentService = require('../../documents/services/documentService');
 const documentTemplateService = require('../../documents/services/documentTemplateService');
@@ -590,7 +591,7 @@ exports.generate = async ({
   }
   const reports = require('./proposalReportService');
   const storageKey = `report-generated/${crypto.randomUUID()}.pdf`;
-  const filePath = path.join(__dirname, '../../storage/uploads', storageKey);
+  const filePath = fileService.getStoragePath(storageKey);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, pdfBuffer, { flag: 'wx' });
   let fileId;
@@ -694,7 +695,7 @@ exports.generatePair = async ({ proposalId, user, entries, confirmRetained, ip }
       }
       const item = verified.find(value => value.entry === entry);
       const storageKey = `report-generated/${crypto.randomUUID()}.pdf`;
-      const filePath = path.join(__dirname, '../../storage/uploads', storageKey);
+      const filePath = fileService.getStoragePath(storageKey);
       const file = { filePath, written: false };
       created.push(file);
       await fs.mkdir(path.dirname(filePath), { recursive: true });

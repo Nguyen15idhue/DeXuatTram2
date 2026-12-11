@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, requireUserManager } = require('../../../middlewares/auth');
+const { excelLimiter } = require('../../../middlewares/rateLimits');
 const proposalDesignController = require('../controllers/proposalDesignController');
 
 /**
@@ -97,6 +98,96 @@ router.get('/', requireAuth, requireUserManager, proposalDesignController.list);
  *         description: Không có quyền xem hoặc quản lý đánh giá layout
  */
 router.get('/filter-options', requireAuth, requireUserManager, proposalDesignController.filterOptions);
+
+/**
+ * @swagger
+ * /api/admin/proposal-layouts/export:
+ *   get:
+ *     tags: [Proposal Layouts]
+ *     summary: Xuất danh sách đánh giá layout ra Excel
+ *     description: Xuất toàn bộ đề xuất khớp tab, tìm kiếm và bộ lọc; không áp dụng phân trang.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: tab
+ *         schema:
+ *           type: string
+ *           enum: [all, pending, waiting, layout]
+ *           default: all
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: proposal_status
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: string
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: model
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: string
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: province
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: string
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: region
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: string
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: owner_user_id
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: integer
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: manager_user_id
+ *         schema:
+ *           type: array
+ *           items:
+ *             type: integer
+ *         style: form
+ *         explode: true
+ *       - in: query
+ *         name: date_from
+ *         schema:
+ *           type: string
+ *           format: date
+ *       - in: query
+ *         name: date_to
+ *         schema:
+ *           type: string
+ *           format: date
+ *     responses:
+ *       200:
+ *         description: File Excel chứa toàn bộ kết quả phù hợp
+ *       401:
+ *         description: Chưa xác thực
+ *       403:
+ *         description: Không có quyền
+ *       404:
+ *         description: Không có dữ liệu phù hợp
+ */
+router.get('/export', requireAuth, requireUserManager, excelLimiter, proposalDesignController.exportExcel);
 
 router.get('/download-layout-files', requireAuth, requireUserManager, proposalDesignController.downloadLayoutFiles);
 

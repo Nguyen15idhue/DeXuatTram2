@@ -85,6 +85,7 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success');
   const [downloading, setDownloading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const [layoutModal, setLayoutModal] = useState({ open: false, record: null });
   const [actionDialog, setActionDialog] = useState({ open: false, type: null, row: null });
@@ -306,6 +307,18 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
     }
   };
 
+  const exportFilteredLayouts = async () => {
+    setExporting(true);
+    try {
+      await proposalLayoutService.exportExcel(downloadQuery, token);
+    } catch (error) {
+      setToastType('error');
+      setToastMessage(error?.message || 'Không thể xuất Excel đánh giá layout');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -324,8 +337,18 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
         <button
           type="button"
           className="btn btn-outline btn-primary btn-sm gap-1 shrink-0"
+          onClick={exportFilteredLayouts}
+          disabled={downloading || exporting || !token}
+          title="Xuất toàn bộ đề xuất theo tab, tìm kiếm và bộ lọc hiện tại"
+        >
+          <Download size={14} />
+          <span className="hidden sm:inline">{exporting ? 'Đang xuất Excel…' : 'Xuất Excel'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline btn-primary btn-sm gap-1 shrink-0"
           onClick={downloadLayouts}
-          disabled={downloading}
+          disabled={downloading || exporting || !token}
           title="Tải toàn bộ file bản vẽ layout theo bộ lọc hiện tại (ZIP)"
         >
           <Download size={14} /> <span className="hidden sm:inline">Tải bản vẽ layout (ZIP)</span>

@@ -13,6 +13,29 @@ const wordBuffer = (text) => {
 
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5187' });
 
+test('quản lý tài liệu hiển thị lỗi đọc token thay vì báo mẫu không có token', async ({ page }) => {
+  const errors = [];
+  const template = { id: 10, name: 'Mẫu lỗi token', file_id: 7, status: 'active', mapping: {} };
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    let response = { success: true, data: [] };
+    if (path.endsWith('/auth/me')) response.data = { user: { id: 1, role: 'SUPER_ADMIN', full_name: 'UI Test' } };
+    else if (path.endsWith('/documents/templates/10/tokens')) {
+      response = { success: false, message: 'File vật lý không tồn tại' };
+    } else if (path.endsWith('/documents/templates/10')) response.data = template;
+    else if (path.endsWith('/documents/templates')) response.data = [template];
+    else if (path.endsWith('/assistant/status')) response.data = {};
+    await route.fulfill({ json: response });
+  });
+  await page.addInitScript(() => localStorage.setItem('token', 'ui-test-token'));
+  await page.goto('/admin/documents');
+  await page.getByRole('button', { name: 'Gán trường', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('File vật lý không tồn tại');
+  await expect(page.getByText('Không phát hiện token nào trong file', { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('upload BCĐX nhận file 20MB và từ chối file lớn hơn', async ({ page }) => {
   test.setTimeout(120000);
   let uploads = 0;
@@ -135,13 +158,16 @@ test('cấu hình trường nhập BCĐX và xem Word thật kèm cảnh báo m�
         template.mapping = saves.at(-1).mapping;
       }
       data = template;
-    } else if (path.endsWith('/documents/templates/10/tokens')) data = [{ token: '{report_note}', kind: 'scalar' }];
+    } else if (path.endsWith('/documents/templates/10/tokens')) data = [{
+      token: '{report_note}', kind: 'scalar', part: 'word/header1.xml', context: '{report_note}'
+    }];
     else if (path.endsWith('/assistant/status')) data = {};
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data }) });
   });
   await page.addInitScript(() => localStorage.setItem('token', 'ui-test-token'));
   await page.goto('/admin/documents');
   await page.getByRole('button', { name: 'Gán trường', exact: true }).click();
+  await expect(page.getByText('header1: {report_note}', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Người dùng nhập', exact: true }).click();
   await page.getByLabel('Nhãn report_note', { exact: true }).fill('Nội dung BCĐX');
   await page.getByLabel('Kiểu report_note', { exact: true }).selectOption('textarea');

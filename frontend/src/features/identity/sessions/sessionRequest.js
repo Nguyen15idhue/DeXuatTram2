@@ -23,7 +23,23 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
     if (!enabled) return { token, assertCurrent: () => {} };
     const current = currentCoordinator();
     const expected = current.sessionForToken(token);
-    const freshToken = await current.refresh(expected);
+    let freshToken;
+    try {
+      freshToken = await current.refresh(expected);
+    } catch (error) {
+      // Lỗi tạm thời (timeout/network/5xx): phiên vẫn còn hiệu lực, không đăng xuất.
+      // Trả lỗi rõ ràng để UI cho phép thử lại thay vì coi là phiên hết hạn.
+      if (error?.retryable) {
+        const wrapped = new SessionCoordinatorError(
+          'SESSION_TEMPORARILY_UNAVAILABLE',
+          'Không thể làm mới phiên do kết nối tạm thời. Vui lòng thử lại.',
+          { retryable: true }
+        );
+        wrapped.cause = error;
+        throw wrapped;
+      }
+      throw error;
+    }
     const assertCurrent = () => current.assertCurrent(expected);
     assertCurrent();
     return { token: freshToken, assertCurrent, coordinator: current, expected };

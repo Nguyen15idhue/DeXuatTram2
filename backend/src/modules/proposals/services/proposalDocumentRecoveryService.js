@@ -126,7 +126,7 @@ const audit = (connection, proposalId, user, action, detail, ip) =>
 const savePdf = async (bytes, name, userId) => {
   if (!Buffer.isBuffer(bytes) || bytes.length > 20 * 1024 * 1024) throw err('PDF phục hồi vượt quá 20MB');
   const key = `report-recovery/${crypto.randomUUID()}.pdf`;
-  const filename = path.join(__dirname, '../../storage/uploads', key);
+  const filename = fileService.getStoragePath(key);
   await fs.mkdir(path.dirname(filename), { recursive: true });
   await fs.writeFile(filename, bytes);
   try {
