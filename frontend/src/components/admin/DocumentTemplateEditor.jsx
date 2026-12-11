@@ -51,6 +51,12 @@ const parseSourceConfig = (sc) => {
 
 const stripToken = (tok) => tok.replace(/[{}#/]/g, '');
 const tokenNameOf = (value) => String(value || '').trim().replace(/^\{|\}$/g, '');
+const tokenContext = (item) => {
+  const part = item.part && item.part !== 'word/document.xml'
+    ? `${item.part.replace(/^word\/|\.xml$/g, '')}: `
+    : '';
+  return `${part}${item.context || ''}`;
+};
 
 const anchorDefaults = (name) => {
   const key = String(name || '').toLowerCase();
@@ -88,6 +94,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
   const [toast, setToast] = useState({ message: '', type: 'success' });
   const [tpl, setTpl] = useState(null);
   const [tokens, setTokens] = useState([]);
+  const [tokensError, setTokensError] = useState('');
   const [fields, setFields] = useState([]);
   const [datalists, setDatalists] = useState([]);
   const [constants, setConstants] = useState([]);
@@ -140,6 +147,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
+      setTokensError('');
       const [tRes, tkRes, fRes, dlRes, cRes, uRes] = await Promise.all([
         documentService.getTemplate(templateId, token),
         documentService.listTokens(templateId, token),
@@ -151,7 +159,12 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
       if (!tRes.success) throw new Error(tRes.message || 'Lỗi tải template');
       setTpl(tRes.data);
       setMapping(normalizeMapping(tRes.data.mapping));
-      if (tkRes.success) setTokens(tkRes.data || []);
+      if (tkRes.success) {
+        setTokens(tkRes.data || []);
+      } else {
+        setTokens([]);
+        setTokensError(tkRes.message || 'Không thể đọc danh sách token trong file Word');
+      }
       if (fRes.success) setFields(fRes.data || []);
       if (dlRes.success) setDatalists(dlRes.data || []);
       if (cRes.success) setConstants(cRes.data || []);
@@ -944,6 +957,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
           <>
           <div className="text-sm font-semibold mb-2">Token trong tài liệu ({tokens.length}) — thả field vào từng dòng</div>
           <div className="max-h-[65vh] overflow-y-auto space-y-1">
+            {tokensError && <div role="alert" className="alert alert-error text-xs py-2">{tokensError}</div>}
             {rows.map((r) => {
               if (r.type === 'loop') {
                 const label = loopBindingLabel(r.key);
@@ -957,7 +971,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
                       <span className="font-mono">{r.item.token}</span>
                       <span className="opacity-70 font-normal truncate">{label || '— chưa gán bảng —'}</span>
                     </div>
-                    <div className="text-[11px] opacity-70 truncate mt-0.5">{r.item.context}</div>
+                    <div className="text-[11px] opacity-70 truncate mt-0.5">{tokenContext(r.item)}</div>
                     {label && (
                         <LoopColumns loopKey={r.key} groups={loopGroups(r.key)} scalars={loopScalars(r.key)} freeTokens={freeLoopTokens(r.key)} footers={(mapping.loops[r.key] || {}).footers || []} onSetColumn={(i, token, column) => setLoopColumn(r.key, i, token, column)} onRemoveColumn={(i, token) => removeLoopColumn(r.key, i, token)} onRemoveGroup={(i) => removeLoopGroup(r.key, i)} onRemoveScalar={(token) => removeLoopScalar(r.key, token)} onAddFooter={() => addFooter(r.key)} onUpdateFooter={(i, p) => updateFooter(r.key, i, p)} onRemoveFooter={(i) => removeFooter(r.key, i)} />
                     )}
@@ -1011,7 +1025,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] opacity-60 truncate">{r.item.context}</div>
+                  <div className="text-[11px] opacity-60 truncate">{tokenContext(r.item)}</div>
                   {b?.source === 'formula' && (
                     <div className="space-y-2 mt-2 text-xs">
                       <label className="block">Biểu thức (tên token không có ngoặc nhọn)
@@ -1059,7 +1073,7 @@ const DocumentTemplateEditor = ({ templateId, onClose, onSaved }) => {
                 </div>
               );
             })}
-            {rows.length === 0 && <div className="opacity-60 text-sm py-4 text-center">Không phát hiện token nào trong file</div>}
+            {rows.length === 0 && !tokensError && <div className="opacity-60 text-sm py-4 text-center">Không phát hiện token nào trong file</div>}
           </div>
           </>
           )}

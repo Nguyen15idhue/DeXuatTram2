@@ -247,7 +247,7 @@ const convertDocumentOnce = async ({ proposalId, documentId, user, ip, backgroun
       if (!source) throw error('File Word gốc không tồn tại', 404);
       const { pdfBuffer } = await libreOfficeService.convertToPdf(await fs.readFile(source.filePath), path.extname(source.file.original_name));
       const storageKey = `report-pdf/${crypto.randomUUID()}.pdf`;
-      const outputPath = path.join(__dirname, '../../storage/uploads', storageKey);
+      const outputPath = fileService.getStoragePath(storageKey);
       await fs.mkdir(path.dirname(outputPath), { recursive: true });
       await fs.writeFile(outputPath, pdfBuffer);
       try {
