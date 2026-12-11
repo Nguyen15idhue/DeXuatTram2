@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../../features/identity/AuthContext";
 import PageHeader from "../../../../components/ui/PageHeader";
-import ProposalGradingTab from "../../../../components/admin/ProposalGradingTab";
+import ProposalGradingTab from "./components/ProposalGradingTab";
 import { resolveGradingRole } from "../../../../utils/proposalGrading";
 
 const TABS = [

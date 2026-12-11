@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../../features/identity/AuthContext";
 import PageHeader from "../../../../components/ui/PageHeader";
-import ProposalLayoutTab from "../../../../components/admin/ProposalLayoutTab";
+import ProposalLayoutTab from "./components/ProposalLayoutTab";
 import { canManageLayout } from "../../../../utils/proposalDesign";
 import { ShieldAlert } from "lucide-react";
 

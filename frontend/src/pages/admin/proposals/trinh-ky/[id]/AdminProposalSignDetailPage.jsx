@@ -15,10 +15,10 @@ import {
 } from "../../../../../utils/proposalDocuments";
 import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalSigningDocument from "../../../../../components/admin/ProposalSigningDocument";
-import SignatureRepairAction from "../../../../../components/admin/SignatureRepairAction";
+import SignatureRepairAction from "../components/SignatureRepairAction";
 import ProposalSignedFileModal from "../../../../../components/admin/ProposalSignedFileModal";
-import ProposalChairmanFilesEditor from "../../../../../components/admin/ProposalChairmanFilesEditor";
-import ProposalDocumentRecoveryModal from "../../../../../components/admin/ProposalDocumentRecoveryModal";
+import ProposalChairmanFilesEditor from "../components/ProposalChairmanFilesEditor";
+import ProposalDocumentRecoveryModal from "../components/ProposalDocumentRecoveryModal";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";

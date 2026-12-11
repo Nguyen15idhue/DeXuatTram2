@@ -4,7 +4,7 @@ import { ArrowLeft, FileText, Save } from "lucide-react";
 import { useAuth } from "../../../../../features/identity/AuthContext";
 import { proposalGradingService } from "../../../../../services/api";
 import PageHeader from "../../../../../components/ui/PageHeader";
-import ProposalGradingModal from "../../../../../components/admin/ProposalGradingModal";
+import ProposalGradingModal from "../components/ProposalGradingModal";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
 import ProposalActivityButton from "../../components/ProposalActivityButton";

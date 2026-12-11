@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import PageHeader from "../../../../components/ui/PageHeader";
-import ProposalReportTab from "../../../../components/admin/ProposalReportTab";
+import ProposalReportTab from "./components/ProposalReportTab";
 
 const TABS = [
   { key: "pending", label: "Các đề xuất cần thực hiện" },

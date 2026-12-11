@@ -23,14 +23,14 @@ import DuplicateCheckPanel from "../../../components/DuplicateCheckPanel";
 import DeadlineCountdown from "../../../components/DeadlineCountdown";
 import RecordDetailPopup from "../../../components/admin/RecordDetailPopup";
 import ProposalActivityPopup from "./components/ProposalActivityPopup";
-import ProposalRequestsTab from "../../../components/admin/ProposalRequestsTab";
-import ProposalCompletedTab from "../../../components/admin/ProposalCompletedTab";
+import ProposalRequestsTab from "./components/ProposalRequestsTab";
+import ProposalCompletedTab from "./components/ProposalCompletedTab";
 import {
   ProposalCodeLink,
   ProposalProposerCell,
 } from "../../../components/admin/ProposalLinkCells";
 import ProposalFlowInfo from "./components/ProposalFlowInfo";
-import HistoricalOnImportModal from "../../../components/admin/HistoricalOnImportModal";
+import HistoricalOnImportModal from "./components/HistoricalOnImportModal";
 import {
   PROPOSAL_CONTEXT_COLUMNS,
   PROPOSAL_LEGAL_NAME_COLUMN_STYLES,

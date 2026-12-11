@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import PageHeader from "../../../../components/ui/PageHeader";
-import ProposalSignatureTab from "../../../../components/admin/ProposalSignatureTab";
+import ProposalSignatureTab from "./components/ProposalSignatureTab";
 
 const TABS = [
   { key: "pending", label: "Các đề xuất cần thực hiện" },

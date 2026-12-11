@@ -18,7 +18,7 @@ import useDefaultViewId from '../../../hooks/useDefaultViewId';
 import useMediaQuery from '../../../hooks/useMediaQuery';
 import { FilterToggle, FilterBody } from '../../../components/ui/FilterPanel';
 import { Users, Plus, Search, Download, Upload, FileSpreadsheet, RotateCcw, X, Trash2, List, Network } from 'lucide-react';
-import UserTreeView from '../../../components/admin/UserTreeView';
+import UserTreeView from './components/UserTreeView';
 import { isGdkv, isGdtt } from '../../../utils/salesRanks';
 
 const USERS_VIEW_ID = 7;
