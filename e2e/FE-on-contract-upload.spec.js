@@ -38,6 +38,7 @@ test(`contract modal calculates expiry from the term and uploads multiple files$
   await page.addInitScript(() => localStorage.setItem('token', 'contract-test'));
   await page.goto('/admin/on-tram/khoi-tao-hop-dong');
   await page.getByRole('button', { name: 'Hợp đồng: Đang ký', exact: true }).click();
+  expect(await page.locator('.modal-box').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1100);
   await expect(page.getByRole('cell', { name: 'Back Office lịch sử', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Đã gửi hợp đồng', exact: true })).toBeVisible();
   await expect(page.locator('#contract-files')).toHaveCount(0);

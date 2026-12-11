@@ -54,6 +54,7 @@ for (const [role, department, allowed] of [
       ['site', 'Hạ tầng mặt bằng', 'Trạng thái mặt bằng', 'DONE', 'NOT']
     ]) {
       await page.getByRole('button', { name: new RegExp(`^${title}:`) }).click();
+      expect(await page.locator('.modal-box').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(850);
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Lịch sử thay đổi trạng thái' })).toBeVisible();
       await expect(page.getByRole('cell', { name: 'Quản lý hạ tầng', exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 test.use({ baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173' });
 
-async function setup(page, role, { rejectSave = false } = {}) {
+async function setup(page, role, { rejectSave = false, canCancel = false } = {}) {
   const writes = [];
   const errors = [];
   let needsReview = true;
@@ -13,7 +13,9 @@ async function setup(page, role, { rejectSave = false } = {}) {
     let data = [];
     if (url.pathname.endsWith('/auth/me')) data = { user: { id: 1, role, custom_data: {} } };
     else if (url.pathname.endsWith('/charging-stations/task-counts')) data = { counts: {}, total: 0 };
-    else if (url.pathname.endsWith('/charging-stations')) data = [{ id: 501, ma_tram: 'ON-501', status: 'DELIVERING' }];
+    else if (url.pathname.endsWith('/charging-stations')) data = [{
+      id: 501, ma_tram: 'ON-501', status: 'DELIVERING', can_cancel_on_station: canCancel
+    }];
     else if (url.pathname.endsWith('/501/commitments')) {
       if (method === 'PUT') {
         writes.push(route.request().postDataJSON());
@@ -68,6 +70,25 @@ test('conflicting evidence keeps the reconciliation notice and editor open', asy
   await expect(page.getByText('Cập nhật trụ chốt hợp lệ để hoàn tất đối soát giao trụ.')).toBeVisible();
   await expect(page.getByText('Đã cập nhật trụ chốt', { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('commitment and cancellation dialogs stay open when their backdrop is clicked', async ({ page }) => {
+  await setup(page, 'SUPER_ADMIN', { canCancel: true });
+  await page.goto('/admin/on-tram/thong-tin-chung');
+  await page.getByRole('button', { name: 'Thao tác khác ON-501' }).click();
+  await page.getByRole('menuitem', { name: 'Cập nhật trụ chốt' }).click();
+  await page.getByLabel('Lý do cập nhật').fill('Đối soát');
+  await page.locator('.modal-backdrop').last().click({ position: { x: 8, y: 8 } });
+  await expect(page.getByRole('heading', { name: /Cập nhật trụ chốt/ })).toBeVisible();
+  await expect(page.getByLabel('Lý do cập nhật')).toHaveValue('Đối soát');
+  await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Thao tác khác ON-501' }).click();
+  await page.getByRole('menuitem', { name: 'Hủy ON trạm' }).click();
+  await page.locator('.modal-backdrop').last().click({ position: { x: 8, y: 8 } });
+  await expect(page.getByRole('heading', { name: 'Hủy ON trạm' })).toBeVisible();
+  await page.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByRole('heading', { name: 'Hủy ON trạm' })).toHaveCount(0);
 });
 
 test('ADMIN cannot access the commitment editor', async ({ page }) => {

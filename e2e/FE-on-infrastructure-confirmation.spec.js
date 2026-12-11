@@ -10,8 +10,8 @@ test.beforeAll(async () => {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { BrowserRouter } from 'react-router-dom';
-        import { AuthProvider } from '../frontend/src/features/identity/AuthContext';
-        import Tabs from '../frontend/src/components/admin/ChargingStationInfrastructureTabs';
+        import { AuthProvider } from './features/identity/AuthContext';
+        import Tabs from './components/admin/ChargingStationInfrastructureTabs';
         createRoot(document.getElementById('root')).render(
           <BrowserRouter><AuthProvider><Tabs /></AuthProvider></BrowserRouter>
         );`,
@@ -105,6 +105,7 @@ test('confirmation saves and detects stale status without overwriting', async ({
   const { updates, setConflict } = await setupPage(page, 'SALES', true);
   const button = () => page.getByRole('button', { name: /^Xác nhận điều kiện đi trụ:/ });
   await button().click();
+  expect(await page.locator('.modal-box').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(850);
   await page.getByLabel('Trạng thái xác nhận').selectOption('CONFIRMED');
   await page.getByLabel('Ghi chú (không bắt buộc)').fill('  Đã kiểm tra  ');
   await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();

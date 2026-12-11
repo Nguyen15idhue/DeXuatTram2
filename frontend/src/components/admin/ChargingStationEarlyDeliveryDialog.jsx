@@ -30,7 +30,7 @@ export default function ChargingStationEarlyDeliveryDialog({ station, onClose, o
   };
   if (!station) return null;
   return (
-    <Dialog isOpen title="Đề xuất đi trụ sớm" portal onClose={() => !busy && onClose()}>
+    <Dialog isOpen title="Đề xuất đi trụ sớm" portal closeOnBackdrop={false} onClose={() => !busy && onClose()}>
       <form className="space-y-4" onSubmit={save}>
         <p>Trạm: <strong>{station.ma_tram || `#${station.id}`}</strong></p>
         <Input label="Ngày giao mong muốn" aria-label="Ngày giao mong muốn" type="date" required disabled={busy}

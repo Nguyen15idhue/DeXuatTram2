@@ -17,7 +17,7 @@ const expectHistoryBelowActions = async modal => {
     return buttons.length === 2 && !section.closest('form') && section === section.parentElement.lastElementChild
       && buttons.every(button => button.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING);
   })).toBe(true);
-  expect(await modal.evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1000);
+  expect(await modal.evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1100);
 };
 const fixture = async (page, { stage, department = 'Phòng Setup và Vận hành', portions = [], shipments = [], committedQuantity = 3 }) => {
   const updates = [];
@@ -117,11 +117,12 @@ test('one acceptance group opens directly and saves one shared report for eligib
   await expect(page.getByRole('columnheader', { name: 'Trạng thái quy trình', exact: true })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Trụ đã ON / chốt', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cập nhật trạng thái', exact: true }).click();
-  await expect(page.getByLabel('Trạng thái nghiệm thu')).toBeVisible();
-  await expectHistoryBelowActions(page.locator('.modal-box').filter({ has: page.getByLabel('Trạng thái nghiệm thu') }));
+  const statusSelect = page.locator('.modal-box select[aria-label="Trạng thái nghiệm thu"]');
+  await expect(statusSelect).toBeVisible();
+  await expectHistoryBelowActions(page.locator('.modal-box').filter({ has: statusSelect }));
   await expect(page.getByRole('cell', { name: 'Người cập nhật lịch sử', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Triển khai nghiệm thu/ })).toHaveCount(0);
-  await page.getByLabel('Trạng thái nghiệm thu').selectOption('PASSED');
+  await statusSelect.selectOption('PASSED');
   await expect(page.getByRole('heading', { name: 'Nghiệm thu lắp đặt', exact: true })).toBeVisible();
   await expect(page.getByText('Sẽ cập nhật: 2 trụ.')).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Không cập nhật');
@@ -142,7 +143,8 @@ test('mixed acceptance states show grouped rows and require a reason for resetti
   await expect(page.getByRole('heading', { name: /Triển khai nghiệm thu/ })).toBeVisible();
   await expect(page.locator('.modal-box').getByRole('row')).toHaveCount(4);
   await page.getByRole('button', { name: /Nghiệm thu không đạt/ }).click();
-  await page.getByLabel('Trạng thái nghiệm thu').selectOption('NOT');
+  expect(await page.locator('.modal-box').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(1100);
+  await page.locator('.modal-box select[aria-label="Trạng thái nghiệm thu"]').selectOption('NOT');
   await expect(page.getByLabel('Lý do / Ghi chú')).toHaveAttribute('required', '');
   await page.getByLabel('Lý do / Ghi chú').fill('Schedule reinspection');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();

@@ -38,7 +38,7 @@ const ChargingStationCommitmentDialog = ({ station, onClose, onSaved }) => {
     } catch (cause) { setError(cause.message || 'Không lưu được trụ chốt'); }
     finally { setSaving(false); }
   };
-  return <Dialog isOpen title={`Cập nhật trụ chốt — ${station.ma_tram || `#${station.id}`}`} size="lg"
+  return <Dialog isOpen title={`Cập nhật trụ chốt — ${station.ma_tram || `#${station.id}`}`} size="lg" closeOnBackdrop={false}
     onClose={() => { if (!saving) onClose(); }}>
     <div className="space-y-4">
       {error && <div role="alert" className="alert alert-error">{error}</div>}

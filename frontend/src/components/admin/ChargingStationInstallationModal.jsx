@@ -50,7 +50,8 @@ const ChargingStationInstallationModal = ({ station, onClose, onChanged }) => {
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); saving.current = false; }
   };
-  return <Dialog isOpen onClose={() => !busy && onClose()} title={`Lắp trụ · ${station.ma_tram || station.id}`} size="2xl" portal>
+  return <Dialog isOpen onClose={() => !busy && onClose()} title={`Lắp trụ · ${station.ma_tram || station.id}`}
+    size="full" portal closeOnBackdrop={false}>
     <div className="space-y-4">
       {loading && <span className="loading loading-spinner" />}
       {error && <div role="alert" className="alert alert-error">{error}</div>}

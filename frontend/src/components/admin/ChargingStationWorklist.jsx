@@ -113,7 +113,7 @@ const BulkAcceptanceAction = ({ token, onChanged }) => {
   return (
     <>
       <Button onClick={loadPreview}>Nghiệm thu hàng loạt</Button>
-      <Dialog isOpen={open} onClose={close} title="Nghiệm thu hàng loạt" size="lg" portal>
+      <Dialog isOpen={open} onClose={close} title="Nghiệm thu hàng loạt" size="lg" portal closeOnBackdrop={false}>
         <form onSubmit={submit} className="space-y-4">
           <p>Áp dụng cho mọi trang và không phụ thuộc tab hay bộ lọc đang chọn.</p>
           <p className="text-sm">Chỉ đánh dấu nghiệm thu đạt; giữ nguyên hồ sơ, lắp đặt và kết quả ON. Không tạo biên bản hay ảnh.</p>
@@ -497,7 +497,7 @@ const ChargingStationWorklist = ({ stage }) => {
           load(next);
         }}
       />
-      <Dialog isOpen={!!deliveryStation} title="Đổi trạng thái Giao trụ" portal
+      <Dialog isOpen={!!deliveryStation} title="Đổi trạng thái Giao trụ" portal closeOnBackdrop={false}
         onClose={() => !deliveryBusy && setDeliveryStation(null)}>
         <div className="space-y-4">
           {deliveryError && <div role="alert" className="alert alert-error">{deliveryError}</div>}
@@ -554,6 +554,7 @@ const ChargingStationWorklist = ({ stage }) => {
         <Dialog
           isOpen={!!selected}
           onClose={() => setSelected(null)}
+          closeOnBackdrop={false}
           title={`Triển khai · ${selected?.ma_tram || ""}`}
           size="full"
         >

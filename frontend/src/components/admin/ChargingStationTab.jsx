@@ -407,7 +407,7 @@ const ChargingStationTab = ({ stage }) => {
         onClose={() => setEarlyStation(null)} onSaved={() => {
           setEarlyStation(null); setToast({ message: 'Đã đề xuất đi trụ sớm', type: 'success' }); load(page);
         }} />}
-      <Dialog isOpen={!!changeStation} title="Đổi trạng thái ON trạm" size="md"
+      <Dialog isOpen={!!changeStation} title="Đổi trạng thái ON trạm" size="md" closeOnBackdrop={false}
         onClose={() => { if (!mutationBusy) setChangeStation(null); }}>
         {changeStation && <div className="space-y-3">
           <p className="text-sm">Trạng thái hiện tại: {CS_STATUS_LABELS[changeStation.row.status]}</p>
@@ -449,6 +449,7 @@ const ChargingStationTab = ({ stage }) => {
         confirmText={statusSaving ? 'Đang xử lý...' : statusDialog.action === 'cancel' ? 'Hủy ON trạm' : 'Khôi phục'}
         cancelText="Quay lại"
         type={statusDialog.action === 'cancel' ? 'danger' : 'warning'}
+        closeOnBackdrop={false}
         onConfirm={confirmStatusChange}
         onCancel={() => {
           if (!statusSavingRef.current) setStatusDialog({ open: false, action: '', row: null });
@@ -459,6 +460,7 @@ const ChargingStationTab = ({ stage }) => {
         isOpen={!!deleteTarget}
         onClose={() => { if (!deleteSaving) setDeleteTarget(null); }}
         title={`Xóa ON trạm · ${deleteTarget?.ma_tram || `#${deleteTarget?.id || ''}`}`}
+        closeOnBackdrop={false}
       >
         <div className="space-y-4">
           <div className="alert alert-warning items-start">

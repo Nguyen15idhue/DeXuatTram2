@@ -436,8 +436,9 @@ const ChargingStationContractTabs = () => {
       <Dialog
         isOpen={!!uploadStation}
         onClose={() => { if (!uploading) setUploadStation(null); }}
+        closeOnBackdrop={false}
         title={uploadStation ? `Cập nhật hợp đồng — ${uploadStation.ma_tram || `#${uploadStation.id}`}` : 'Cập nhật hợp đồng'}
-        size="md"
+        size="full"
         portal
       >
         <div className="space-y-4">
@@ -534,7 +535,8 @@ const ChargingStationContractTabs = () => {
         </div>
       </Dialog>
 
-      <Dialog isOpen={!!extendStation} onClose={() => { if (busyId === null) { setExtendStation(null); setExtendReason(''); } }} title={extendStation ? `Gia hạn hạn ký - ${extendStation.ma_tram || `#${extendStation.id}`}` : 'Gia hạn'} size="sm">
+      <Dialog isOpen={!!extendStation} onClose={() => { if (busyId === null) { setExtendStation(null); setExtendReason(''); } }}
+        closeOnBackdrop={false} title={extendStation ? `Gia hạn hạn ký - ${extendStation.ma_tram || `#${extendStation.id}`}` : 'Gia hạn'} size="sm">
         <div className="space-y-3">
           <p className="text-sm text-base-content/70">Gia hạn thêm 3 ngày (tối đa 3 lần).</p>
           <div className="form-control w-full">

@@ -18,6 +18,7 @@ const Dialog = ({
   size = 'md',
   className = '',
   portal = false,
+  closeOnBackdrop = true,
 }) => {
   if (!isOpen) return null;
 
@@ -29,7 +30,7 @@ const Dialog = ({
       style={portal ? { zIndex: 1000 } : undefined}
       onClick={(event) => {
         event.stopPropagation();
-        onClose?.();
+        if (closeOnBackdrop) onClose?.();
       }}
     >
       <div

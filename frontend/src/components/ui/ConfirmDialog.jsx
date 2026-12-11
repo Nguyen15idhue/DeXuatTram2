@@ -15,13 +15,14 @@ const ConfirmDialog = ({
   confirmText = 'Xác nhận',
   cancelText = 'Hủy',
   type = 'danger',
+  closeOnBackdrop = true,
 }) => {
   if (!isOpen) return null;
 
   const { icon: Icon, color } = iconMap[type] || iconMap.danger;
 
   return (
-    <div className="modal modal-open" onClick={onCancel}>
+    <div className="modal modal-open" onClick={closeOnBackdrop ? onCancel : undefined}>
       <div className="modal-box max-w-md" onClick={(e) => e.stopPropagation()}>
         <button className="btn btn-ghost btn-sm btn-circle absolute right-2 top-2" onClick={onCancel}>
           <X size={18} />

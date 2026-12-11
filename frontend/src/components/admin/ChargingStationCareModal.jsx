@@ -58,7 +58,7 @@ const ChargingStationCareModal = ({ open, stationId, stationCode, token, onClose
     } catch (cause) { setError(cause.message || 'Không tải được hồ sơ người cập nhật'); }
   };
   return <>
-    <Dialog isOpen={open} onClose={() => { if (!busy) onClose(); }}
+    <Dialog isOpen={open} onClose={() => { if (!busy) onClose(); }} closeOnBackdrop={false}
       title={`Cập nhật tiến độ — ${stationCode || `#${stationId}`}`} size="full">
       <div className="space-y-4">
         {error && <div role="alert" className="alert alert-error">{error}</div>}
@@ -90,7 +90,8 @@ const ChargingStationCareModal = ({ open, stationId, stationCode, token, onClose
       </div>
     </Dialog>
     <ConfirmDialog isOpen={!!deleteId} title="Xóa dòng tiến độ" message="Bạn có chắc muốn xóa dòng tiến độ này?"
-      type="danger" confirmText="Xóa" onConfirm={() => { if (!busy) remove(); }} onCancel={() => { if (!busy) setDeleteId(null); }} />
+      type="danger" confirmText="Xóa" closeOnBackdrop={false}
+      onConfirm={() => { if (!busy) remove(); }} onCancel={() => { if (!busy) setDeleteId(null); }} />
     <Dialog isOpen={!!profile} title="Thông tin người cập nhật" onClose={() => setProfile(null)} size="sm">
       {profile && <dl className="space-y-2 text-sm">
         <div><dt className="font-medium">Họ tên</dt><dd>{profile.full_name}</dd></div>

@@ -329,7 +329,7 @@ const ChargingStationInfrastructureTabs = () => {
         }}
       />
       <Dialog isOpen={!!editing} title={editing?.item.columnLabel || 'Hạ tầng'}
-        onClose={() => { if (!busyAction) setEditing(null); }} size="md">
+        onClose={() => { if (!busyAction) setEditing(null); }} size="xl" closeOnBackdrop={false}>
         <div className="space-y-4">
           <label className="block text-sm font-medium">
             {editing?.item.type === 'power' ? 'Trạng thái điện' : 'Trạng thái mặt bằng'}
@@ -358,7 +358,7 @@ const ChargingStationInfrastructureTabs = () => {
         </div>
       </Dialog>
       <Dialog isOpen={!!confirmationEditing} title="Xác nhận điều kiện đi trụ"
-        onClose={() => { if (!busyAction) setConfirmationEditing(null); }} size="md">
+        onClose={() => { if (!busyAction) setConfirmationEditing(null); }} size="xl" closeOnBackdrop={false}>
         <div className="space-y-4">
           <label className="block text-sm font-medium">Trạng thái xác nhận
             <select className="select select-bordered mt-2 w-full" value={confirmationStatus}
