@@ -15,10 +15,10 @@ import {
 } from "../../../../../utils/proposalDocuments";
 import PageHeader from "../../../../../components/ui/PageHeader";
 import ProposalSigningDocument from "../../../../../components/admin/ProposalSigningDocument";
-import SignatureRepairAction from "../../../../../components/admin/SignatureRepairAction";
+import SignatureRepairAction from "../components/SignatureRepairAction";
 import ProposalSignedFileModal from "../../../../../components/admin/ProposalSignedFileModal";
-import ProposalChairmanFilesEditor from "../../../../../components/admin/ProposalChairmanFilesEditor";
-import ProposalDocumentRecoveryModal from "../../../../../components/admin/ProposalDocumentRecoveryModal";
+import ProposalChairmanFilesEditor from "../components/ProposalChairmanFilesEditor";
+import ProposalDocumentRecoveryModal from "../components/ProposalDocumentRecoveryModal";
 import ProposalStaticInfo from "../../components/ProposalStaticInfo";
 import ProposalProgressiveDetails from "../../components/ProposalProgressiveDetails";
 import ProposalLocationMapButton from "../../../../../components/admin/ProposalLocationMapButton";
@@ -274,18 +274,17 @@ const AdminProposalSignDetailPage = () => {
     }
   };
 
-  const handleExport = async (all = false, chairman = false, fileId) => {
+  const handleExport = async ({ all = false, chairman = false, fileId, auto = false } = {}) => {
     setExporting(true);
     try {
       const { blob, filename } =
         await proposalSignatureService.downloadSignedDocument(
           id,
           token,
-          chairman
-            ? { chairman: true, fileId }
-            : all === true
-              ? { all: true }
-              : { documentId: activeDocument?.id },
+          chairman ? { chairman: true, fileId }
+            : auto ? { auto: true }
+              : all ? { all: true }
+                : { documentId: activeDocument?.id },
         );
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -468,7 +467,7 @@ const AdminProposalSignDetailPage = () => {
             <button
               type="button"
               className="btn btn-outline btn-sm gap-1"
-              onClick={handleExport}
+              onClick={() => handleExport({ auto: true })}
               disabled={exporting}
             >
               <Download size={16} />
@@ -738,7 +737,7 @@ const AdminProposalSignDetailPage = () => {
               <button
                 type="button"
                 className="btn btn-outline btn-sm ml-2"
-                onClick={() => handleExport(true)}
+                onClick={() => handleExport({ all: true })}
                 disabled={exporting}
               >
                 Tải tất cả (ZIP)
@@ -964,7 +963,7 @@ const AdminProposalSignDetailPage = () => {
             <button
               type="button"
               className="btn btn-success btn-sm gap-1 rounded-full"
-              onClick={handleExport}
+              onClick={() => handleExport({ auto: true })}
               disabled={exporting}
             >
               <Download size={14} />
@@ -993,7 +992,7 @@ const AdminProposalSignDetailPage = () => {
               type="button"
               className="btn btn-outline btn-sm"
               disabled={exporting}
-              onClick={() => handleExport(false, true)}
+              onClick={() => handleExport({ chairman: true })}
             >
               Tải tất cả file chủ tịch (ZIP)
             </button>
@@ -1022,7 +1021,7 @@ const AdminProposalSignDetailPage = () => {
                 type="button"
                 className="btn btn-ghost btn-sm"
                 disabled={exporting}
-                onClick={() => handleExport(false, true, file.id)}
+                onClick={() => handleExport({ chairman: true, fileId: file.id })}
               >
                 Tải nguyên bản
               </button>

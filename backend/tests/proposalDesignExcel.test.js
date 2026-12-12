@@ -4,7 +4,7 @@ const ExcelJS = require('exceljs');
 const pool = require('../src/utils/db');
 const dynamicUtils = require('../src/modules/dynamic-data/services/dynamicUtils');
 const proposalDesignService = require('../src/modules/proposals/services/proposalDesignService');
-const { buildWorkbook, mapProposalRow } = require('../src/modules/proposals/services/proposalDesignExcelService');
+const { buildWorkbook, mapProposalRow } = require('../src/modules/proposals/danh-gia-layout/services/proposalDesignExcelService');
 
 const fieldDefs = [
   {

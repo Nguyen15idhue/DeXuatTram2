@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const audit = require('../src/modules/proposals/services/proposalDetailEditAudit');
+const audit = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditAudit');
 
 const actor = { id: 8, role: 'SUPER_ADMIN' };
 

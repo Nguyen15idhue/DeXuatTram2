@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth, requireProposalInfoManager } = require('../../../middlewares/auth');
 const { validateUpdateProposal } = require('../../../middlewares/validators');
-const proposalRequestController = require('../controllers/proposalRequestController');
+const proposalRequestController = require('../admin-proposals/yeu-cau/controllers/proposalRequestController');
 
 /**
  * @swagger

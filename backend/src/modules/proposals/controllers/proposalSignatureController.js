@@ -220,6 +220,13 @@ exports.exportFile = async (req, res) => {
 
 exports.downloadSignedDocument = async (req, res) => {
   try {
+    const auto = req.query.auto === '1';
+    if (req.query.auto !== undefined && !auto) {
+      throw Object.assign(new Error('Tham số tải BCĐX không hợp lệ'), { statusCode: 400 });
+    }
+    if (auto && (req.query.all !== undefined || req.query.document_id !== undefined || req.query.format !== undefined)) {
+      throw Object.assign(new Error('Không thể kết hợp chế độ tự chọn với tùy chọn tải khác'), { statusCode: 400 });
+    }
     if (req.query.format !== undefined && (req.query.format !== 'pdf' || req.query.all === '1')) {
       throw Object.assign(new Error('Chỉ hỗ trợ in một tài liệu PDF mỗi lần'), { statusCode: 400 });
     }
@@ -228,6 +235,7 @@ exports.downloadSignedDocument = async (req, res) => {
       id: req.params.id,
       documentId: req.query.document_id,
       all: req.query.all === '1',
+      auto,
       ip: req.ip
     });
     if (req.query.format === 'pdf' && result.mime_type !== 'application/pdf') {
@@ -259,7 +267,7 @@ exports.downloadSignedDocument = async (req, res) => {
 
 exports.downloadChairmanFiles = async (req, res) => {
   try {
-    const result = await require('../services/proposalChairmanFileService').download({
+    const result = await require('../trinh-ky/services/proposalChairmanFileService').download({
       user: req.user, id: req.params.id, fileId: req.query.file_id, ip: req.ip
     });
     const filename = result.original_name.replace(/[\\/\r\n"]/g, '_');

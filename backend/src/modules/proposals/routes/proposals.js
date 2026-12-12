@@ -3,7 +3,7 @@ const router = express.Router();
 const { requireAuth } = require('../../../middlewares/auth');
 const { guestSubmitLimiter, guestTrackLimiter } = require('../../../middlewares/rateLimits');
 const { validateCreateProposal } = require('../../../middlewares/validators');
-const proposalController = require('../controllers/proposalController');
+const proposalController = require('../de-xuat/controllers/proposalController');
 
 const optionalVerifiedAuth = (req, res, next) => {
   if (req.headers.authorization || req.query.token) return requireAuth(req, res, next);

@@ -82,7 +82,8 @@ const ChargingStationOnModal = ({ station, onClose, onChanged }) => {
     } catch (failure) { setError(failure.message); }
     finally { saving.current = false; setBusy(false); }
   };
-  return <Dialog isOpen title="Cập nhật ON trạm" size="2xl" portal onClose={() => !busy && onClose()}>
+  return <Dialog isOpen title="Cập nhật ON trạm" size="full" portal closeOnBackdrop={false}
+    onClose={() => !busy && onClose()}>
     <form onSubmit={save} className="space-y-4">
       {loading && <span className="loading loading-spinner" />}
       {error && <div role="alert" className="alert alert-error">{error}</div>}

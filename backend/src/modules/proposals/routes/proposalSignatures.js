@@ -536,6 +536,12 @@ router.get('/:id/export', requireAuth, proposalSignatureController.exportFile);
  *         schema:
  *           type: string
  *           enum: ['1']
+ *       - in: query
+ *         name: auto
+ *         description: Tải một file nếu chỉ có một tài liệu hiện hành, hoặc ZIP nếu có nhiều tài liệu
+ *         schema:
+ *           type: string
+ *           enum: ['1']
  *     responses:
  *       200:
  *         description: File PDF hoặc DOCX có chữ ký đã đóng lên tài liệu
@@ -545,7 +551,7 @@ router.get('/:id/export', requireAuth, proposalSignatureController.exportFile);
  *         description: Không có quyền xem tài liệu
  */
 router.get('/:id/signed-document', requireAuth, proposalSignatureController.downloadSignedDocument);
-const recoveryController = require('../controllers/proposalDocumentRecoveryController');
+const recoveryController = require('../trinh-ky/controllers/proposalDocumentRecoveryController');
 /**
  * @swagger
  * /api/admin/proposal-signatures/{id}/documents/{documentId}/recovery:

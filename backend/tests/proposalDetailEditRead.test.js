@@ -8,9 +8,9 @@ process.env.AUTH_SESSION_ENABLED = 'false';
 process.env.AUTH_EMAIL_OTP_ENABLED = 'false';
 
 const pool = require('../src/utils/db');
-const service = require('../src/modules/proposals/services/proposalDetailEditReadService');
-const writer = require('../src/modules/proposals/services/proposalDetailEditWriteService');
-const inventory = require('../src/modules/proposals/services/proposalDetailEditInventory');
+const service = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditReadService');
+const writer = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditWriteService');
+const inventory = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditInventory');
 
 test.after(() => pool.end());
 

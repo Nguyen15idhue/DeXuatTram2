@@ -12,7 +12,7 @@ import {
   Toast,
 } from "../../../../components/ui";
 import useDebouncedValue from "../../../../hooks/useDebouncedValue";
-import WarehouseFilterBar from "../../../../components/admin/WarehouseFilterBar";
+import WarehouseFilterBar from "../components/WarehouseFilterBar";
 import AuthenticatedImage from "../../../../components/common/AuthenticatedImage";
 import { comparePolesByPower, loadStockSuppliers } from "../../../../utils/warehouse";
 

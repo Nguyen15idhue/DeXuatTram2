@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const service = require('../src/modules/proposals/services/proposalDetailEditWriteService');
+const service = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditWriteService');
 
 test.after(() => pool.end());
 

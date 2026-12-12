@@ -99,7 +99,8 @@ const ChargingStationShipmentHistory = ({ station, shipments, canEdit, onChanged
               onClick={() => begin(row)}>{label} <span aria-hidden>▾</span></button>;
           } }
         ]} />
-      {selected && <Dialog isOpen portal title="Cập nhật trạng thái" size="2xl" onClose={() => !busy && setSelected(null)}>
+      {selected && <Dialog isOpen portal title="Cập nhật trạng thái" size="full" closeOnBackdrop={false}
+        onClose={() => !busy && setSelected(null)}>
         {editor}
       </Dialog>}
     </>}

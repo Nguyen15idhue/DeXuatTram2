@@ -271,7 +271,7 @@ exports.exportProposals = async ({
   }
 
   const fieldDefs = await dynamicUtils.getFieldDefinitionsByEntity('station_proposals');
-  const { buildWorkbook } = require('./proposalDesignExcelService');
+  const { buildWorkbook } = require('../danh-gia-layout/services/proposalDesignExcelService');
   const workbook = buildWorkbook(proposals, fieldDefs);
   const stamp = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Ho_Chi_Minh',

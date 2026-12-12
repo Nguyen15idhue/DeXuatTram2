@@ -8,7 +8,7 @@ import {
   warehouseService,
   shippingCarrierService,
 } from "../../../services/api";
-import ShippingCarriersTab from "../../../components/admin/ShippingCarriersTab";
+import ShippingCarriersTab from "./components/ShippingCarriersTab";
 import {
   Badge,
   Button,
@@ -25,7 +25,7 @@ import {
 import FileUpload from "../../../components/dynamic/FileUpload";
 import AuthenticatedImage from "../../../components/common/AuthenticatedImage";
 import AuthenticatedFileLink from "../../../components/common/AuthenticatedFileLink";
-import WarehouseFilterBar from "../../../components/admin/WarehouseFilterBar";
+import WarehouseFilterBar from "./components/WarehouseFilterBar";
 import PageHeader from "../../../components/ui/PageHeader";
 import useDebouncedValue from "../../../hooks/useDebouncedValue";
 import {

@@ -10,7 +10,7 @@ import { CLUSTER_DEFAULTS, CLUSTER_LIMITS, normalizeClusterOptions } from '../..
 import { useAuth } from '../../../features/identity/AuthContext';
 import { sessionFetch as fetch } from '../../../features/identity/sessions/sessionRequest';
 import Toast from '../../../components/Toast';
-import GeocodeConfigPanel from '../../../components/admin/GeocodeConfigPanel';
+import GeocodeConfigPanel from './components/GeocodeConfigPanel';
 import { API_URL } from '../../../services/api';
 import { Settings, Save, Wifi, WifiOff } from 'lucide-react';
 

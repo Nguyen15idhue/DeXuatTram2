@@ -33,7 +33,7 @@ import {
   ensureDocumentResponse,
 } from "../../../../../utils/proposalDocuments";
 import ProposalDocumentConversionList from "../../../../../components/admin/ProposalDocumentConversionList";
-import ProposalInitialSignatureLayoutEditor from "../../../../../components/admin/ProposalInitialSignatureLayoutEditor";
+import ProposalInitialSignatureLayoutEditor from "../components/ProposalInitialSignatureLayoutEditor";
 import useFieldOptions from "../../../../../hooks/useFieldOptions";
 import {
   formatProposalCost,

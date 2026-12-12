@@ -425,7 +425,7 @@ exports.listProposals = async ({
   };
 
   exports.assertDetailReadAccess = async (id, user) => {
-    await loadDetailProposal(id, await require('./proposalGradingScope')(user));
+    await loadDetailProposal(id, await require('../danh-gia-quy-hoach/services/proposalGradingScope')(user));
   };
 
   exports.getProposalDetail = async (id, scope = {}) => {

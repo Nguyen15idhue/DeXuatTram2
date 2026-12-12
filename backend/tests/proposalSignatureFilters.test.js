@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pool = require('../src/utils/db');
-const filters = require('../src/modules/proposals/services/proposalSignatureFilterService');
+const filters = require('../src/modules/proposals/trinh-ky/services/proposalSignatureFilterService');
 const signatures = require('../src/modules/proposals/services/proposalSignatureService');
 const reports = require('../src/modules/proposals/services/proposalReportService');
 const dynamic = require('../src/modules/dynamic-data/services/dynamicUtils');
@@ -25,6 +25,26 @@ test('validates independent dates, selected IDs and quantity ranges instead of s
   assert.equal(valid.signing_missing, true);
   assert.deepEqual(filters.validate({ committed_pole_type: [' DC120Kw ', 'AC, DC'] }).committed_pole_type,
     ['DC120Kw', 'AC, DC']);
+});
+
+test('only the all-signing tab adds the configured management-tree relationships to viewer scope', () => {
+  const sql = {
+    MY_CONFIG_SQL: 'my_configs',
+    MY_PENDING_CONFIG_SQL: 'my_pending_configs',
+    MY_COMPLETED_SQL: 'my_completed',
+    CHAIRMAN_VISIBLE_SQL: 'chairman_visible',
+    CHAIRMAN_PENDING_SQL: 'chairman_pending',
+    CHAIRMAN_COMPLETED_SQL: 'chairman_completed'
+  };
+  const scope = { isManager: false, isFinance: false, userId: 7, signingAncestorIds: [20, 30] };
+  const all = filters.tabScope(scope, 'all', sql);
+  assert.match(all.where, /nguoi_phu_trach/);
+  assert.match(all.where, /sales_quan_ly/);
+  assert.match(all.where, /nguoi_de_xuat/);
+  assert.deepEqual(all.params, [7, 7, 20, 30, 20, 30, 20, 30]);
+
+  const pending = filters.tabScope(scope, 'pending', sql);
+  assert.doesNotMatch(pending.where, /nguoi_phu_trach|sales_quan_ly|nguoi_de_xuat/);
 });
 
 test('records only completed rounds and never overwrites the first completion or chairman upload', async () => {

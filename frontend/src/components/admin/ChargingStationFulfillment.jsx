@@ -464,8 +464,9 @@ const ChargingStationFulfillment = ({ station, stage, onChanged, readOnly = fals
         isOpen={!!intent}
         title={title || ""}
         onClose={() => !busy && setIntent(null)}
-        size="2xl"
+        size="full"
         portal
+        closeOnBackdrop={false}
       >
         {intent && (
           <form onSubmit={submit} className="space-y-3">

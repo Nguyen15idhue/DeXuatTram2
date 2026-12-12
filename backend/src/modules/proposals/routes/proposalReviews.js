@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, requireUserManager } = require('../../../middlewares/auth');
-const proposalReviewController = require('../controllers/proposalReviewController');
+const proposalReviewController = require('../yeu-cau-cham-diem-lai/controllers/proposalReviewController');
 
 /**
  * @swagger

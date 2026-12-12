@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mysql = require('mysql2/promise');
 const pool = require('../src/utils/db');
-const service = require('../src/modules/proposals/services/proposalDetailEditReadService');
-const writeService = require('../src/modules/proposals/services/proposalDetailEditWriteService');
+const service = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditReadService');
+const writeService = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditWriteService');
 const detailEditConcurrency = require('../src/modules/proposals/services/proposalDetailEditConcurrency');
 const requests = require('../src/modules/proposals/services/proposalRequestService');
 

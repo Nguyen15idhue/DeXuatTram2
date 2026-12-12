@@ -22,7 +22,7 @@ test('signature detail returns the proposal creator name without replacing owner
   t.mock.method(service, 'canReadChairmanProposal', async () => false);
   t.mock.method(require('../src/modules/proposals/services/proposalReportDocumentService'), 'getSigningDocuments', async () => []);
   t.mock.method(require('../src/modules/proposals/services/proposalProgressService'), 'getProgress', async () => ({ requests: [], activity: [] }));
-  t.mock.method(require('../src/modules/proposals/services/proposalChairmanFileService'), 'list', async () => []);
+  t.mock.method(require('../src/modules/proposals/trinh-ky/services/proposalChairmanFileService'), 'list', async () => []);
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async () => []);
   t.mock.method(dynamic, 'mergeData', row => row);
   t.mock.method(dynamic, 'enrichUserFields', async row => row);

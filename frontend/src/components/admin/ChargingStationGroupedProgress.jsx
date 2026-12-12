@@ -36,7 +36,8 @@ const ChargingStationGroupedProgress = ({ station, stage, onClose, onChanged }) 
     const props = { station, portionIds: selected.rows.map(row => row.id), onClose: closeGroup, onChanged };
     return acceptance ? <ChargingStationAcceptanceModal {...props} /> : <ChargingStationOnModal {...props} />;
   }
-  return <Dialog isOpen portal size="xl" title={`${acceptance ? 'Triển khai nghiệm thu' : 'Triển khai ON trạm'} · ${station.ma_tram || ''}`} onClose={onClose}>
+  return <Dialog isOpen portal size="xl" closeOnBackdrop={false}
+    title={`${acceptance ? 'Triển khai nghiệm thu' : 'Triển khai ON trạm'} · ${station.ma_tram || ''}`} onClose={onClose}>
     <div className="space-y-4">
       {error && <div role="alert" className="alert alert-error">{error}<Button onClick={() => load(true)}>Tải lại</Button></div>}
       {station.fulfillment?.needs_review && <div role="alert" className="alert alert-warning">

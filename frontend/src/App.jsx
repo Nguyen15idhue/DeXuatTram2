@@ -174,6 +174,24 @@ const AdminChargingStationsPage = lazy(
   () =>
     import("./pages/admin/on-tram/thong-tin-chung/AdminChargingStationsPage"),
 );
+const AdminContractSetupPage = lazy(
+  () => import("./pages/admin/on-tram/khoi-tao-hop-dong/AdminContractSetupPage"),
+);
+const AdminInfrastructurePage = lazy(
+  () => import("./pages/admin/on-tram/xay-dung-ha-tang/AdminInfrastructurePage"),
+);
+const AdminPoleDeliveryPage = lazy(
+  () => import("./pages/admin/on-tram/giao-tru/AdminPoleDeliveryPage"),
+);
+const AdminPoleInstallationPage = lazy(
+  () => import("./pages/admin/on-tram/lap-tru/AdminPoleInstallationPage"),
+);
+const AdminAcceptancePage = lazy(
+  () => import("./pages/admin/on-tram/nghiem-thu/AdminAcceptancePage"),
+);
+const AdminOnStationPage = lazy(
+  () => import("./pages/admin/on-tram/on-tram/AdminOnStationPage"),
+);
 const AdminChargingStationDetailPage = lazy(
   () =>
     import("./pages/admin/on-tram/thong-tin-chung/[id]/AdminChargingStationDetailPage"),
@@ -547,7 +565,7 @@ function AppRoutes() {
             path="/admin/on-tram/thong-tin-chung"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="thong-tin-chung" />
+                <AdminChargingStationsPage />
               </RoleRoute>
             }
           />
@@ -619,7 +637,7 @@ function AppRoutes() {
             path="/admin/on-tram/khoi-tao-hop-dong"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="khoi-tao-hop-dong" />
+                <AdminContractSetupPage />
               </RoleRoute>
             }
           />
@@ -627,7 +645,7 @@ function AppRoutes() {
             path="/admin/on-tram/xay-dung-ha-tang"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="xay-dung-ha-tang" />
+                <AdminInfrastructurePage />
               </RoleRoute>
             }
           />
@@ -635,7 +653,7 @@ function AppRoutes() {
             path="/admin/on-tram/giao-tru"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="giao-tru" />
+                <AdminPoleDeliveryPage />
               </RoleRoute>
             }
           />
@@ -643,7 +661,7 @@ function AppRoutes() {
             path="/admin/on-tram/lap-tru"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="lap-tru" />
+                <AdminPoleInstallationPage />
               </RoleRoute>
             }
           />
@@ -651,7 +669,7 @@ function AppRoutes() {
             path="/admin/on-tram/nghiem-thu"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="nghiem-thu" />
+                <AdminAcceptancePage />
               </RoleRoute>
             }
           />
@@ -659,7 +677,7 @@ function AppRoutes() {
             path="/admin/on-tram/on-tram"
             element={
               <RoleRoute allowed={CHARGING_ROLES}>
-                <AdminChargingStationsPage stage="on-tram" />
+                <AdminOnStationPage />
               </RoleRoute>
             }
           />

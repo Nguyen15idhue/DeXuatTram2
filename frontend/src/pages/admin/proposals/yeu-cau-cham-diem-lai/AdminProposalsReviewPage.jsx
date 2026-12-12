@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../../features/identity/AuthContext";
 import PageHeader from "../../../../components/ui/PageHeader";
-import ProposalReviewTab from "../../../../components/admin/ProposalReviewTab";
+import ProposalReviewTab from "./components/ProposalReviewTab";
 import { resolveReviewRole } from "../../../../utils/proposalReview";
 
 const TABS = [

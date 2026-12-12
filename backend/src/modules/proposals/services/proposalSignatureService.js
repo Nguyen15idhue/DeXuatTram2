@@ -121,6 +121,47 @@ const err = (message, statusCode) => Object.assign(new Error(message), { statusC
 
 const notificationService = require('../../notifications/services/notificationService');
 
+const isSigningVisibleProposal = (proposal) => proposal?.status === SIGNATURE_PENDING
+  || (proposal?.status === APPROVED && !!proposal.signed_file_id);
+const userFieldId = (value) => {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value.id : value;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+const isMissingUserField = (value) => value === null || value === undefined || value === ''
+  || (Array.isArray(value) && value.length === 0)
+  || (value && typeof value === 'object' && !Array.isArray(value)
+    && (value.id === null || value.id === undefined || value.id === ''));
+const getSigningDescendantIds = async (userId) => {
+  if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) return [];
+  const branchIds = await require('../../identity/accounts/adminUser.service').getBranchIds(Number(userId));
+  return [...new Set((branchIds || []).map(Number).filter(id => id > 0 && id !== Number(userId)))];
+};
+const isSigningAncestorOfProposal = ({ user, proposal, ancestorIds = [] } = {}) => {
+  if (!user?.id || !proposal || !isSigningVisibleProposal(proposal)) return false;
+  const custom = parseCustomData(proposal.custom_data);
+  const proposerId = isMissingUserField(custom.nguoi_de_xuat)
+    ? userFieldId(proposal.user_id)
+    : userFieldId(custom.nguoi_de_xuat);
+  const roots = [
+    userFieldId(custom.nguoi_phu_trach),
+    userFieldId(custom.sales_quan_ly),
+    proposerId
+  ].filter(Boolean);
+  const allowedAncestors = ancestorIds instanceof Set ? ancestorIds : new Set(ancestorIds.map(Number));
+  return roots.some(id => allowedAncestors.has(id));
+};
+exports._internals.isSigningVisibleProposal = isSigningVisibleProposal;
+exports._internals.isSigningAncestorOfProposal = isSigningAncestorOfProposal;
+exports.getSigningDescendantIds = getSigningDescendantIds;
+exports.isSigningAncestorOfProposal = isSigningAncestorOfProposal;
+exports.canReadAsSigningAncestor = async ({ user, id, proposal: proposalRecord } = {}) => {
+  if (!user?.id) return false;
+  const proposal = proposalRecord || await loadProposal(id);
+  const ancestorIds = await getSigningDescendantIds(user.id);
+  return isSigningAncestorOfProposal({ user, proposal, ancestorIds });
+};
+
 const PRIMARY_SIGNER_TOTAL_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status <> 'CANCELLED')";
 const PRIMARY_SIGNER_SIGNED_SQL = "(SELECT COUNT(*) FROM proposal_signature_configs s WHERE s.proposal_id = p.id AND s.status = 'SIGNED')";
 const INITIAL_SIGNER_TOTAL_SQL = "(SELECT COUNT(*) FROM proposal_initial_signature_configs i WHERE i.proposal_id = p.id AND i.status <> 'CANCELLED')";
@@ -213,7 +254,10 @@ exports.listProposals = async ({
   const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 10));
   const scope = await resolveScope(user);
   const canHandleChairman = scope.canHandleChairman;
-  const filterService = require('./proposalSignatureFilterService');
+  const filterService = require('../trinh-ky/services/proposalSignatureFilterService');
+  if (safeTab === 'all' && !scope.isManager) {
+    scope.signingAncestorIds = await getSigningDescendantIds(scope.userId);
+  }
   const validated = filterService.validate({
     ...filters,
     sign_status: filters.sign_status ?? signStatus,
@@ -253,7 +297,7 @@ const signatureSql = {
 
 exports.canReadHistory = async ({ user, id }) => {
   const scope = await resolveScope(user);
-  const filterService = require('./proposalSignatureFilterService');
+  const filterService = require('../trinh-ky/services/proposalSignatureFilterService');
   const access = filterService.tabScope(scope, 'history', signatureSql);
   const [rows] = await pool.query(
     `SELECT p.id FROM station_proposals p WHERE p.id=? AND ${access.where}`, [id, ...access.params]);
@@ -262,7 +306,7 @@ exports.canReadHistory = async ({ user, id }) => {
 
 exports.getFilterOptions = async ({ user, tab = 'all' }) => {
   if (!Object.prototype.hasOwnProperty.call(TAB_STATUSES, tab)) throw err('Tab trình ký không hợp lệ', 400);
-  return require('./proposalSignatureFilterService').options({ scope: await resolveScope(user), tab, sql: signatureSql });
+  return require('../trinh-ky/services/proposalSignatureFilterService').options({ scope: await resolveScope(user), tab, sql: signatureSql });
 };
 
 const loadProposal = async (id) => {
@@ -559,11 +603,14 @@ const loadDetailAccess = async ({ user, id, readOnly = false } = {}) => {
   const detail = await buildDetail(proposal, scope, { readOnly });
   const financeCanView = scope.canHandleChairman && (historyAccess && !!proposal.signed_file_id
     || await exports.canReadChairmanProposal({ user, id: proposal.id }));
-  const canView = scope.isManager || !!detail.can_sign || !!detail.is_my_signed || !!detail.is_my_initial
+  const directAccess = scope.isManager || !!detail.can_sign || !!detail.is_my_signed || !!detail.is_my_initial
     || Number(proposal.user_id) === Number(scope.userId) || financeCanView || historyAccess;
+  const ancestorAccess = !directAccess && isSigningVisibleProposal(proposal)
+    && await exports.canReadAsSigningAncestor({ user, id: proposal.id });
+  const canView = directAccess || ancestorAccess;
   if (!canView) throw err('Bạn không có quyền xem hồ sơ trình ký này', 403);
   let visibleDetail = detail;
-  if (!scope.isManager && !financeCanView && Number(proposal.user_id) !== Number(scope.userId)) {
+  if (!scope.isManager && !financeCanView && !ancestorAccess && Number(proposal.user_id) !== Number(scope.userId)) {
     const visibleDocuments = detail.documents.filter((document) => (
       document.signers.some((config) => Number(config.user_id) === Number(scope.userId))
       || document.initial_signatures.some((config) => Number(config.user_id) === Number(scope.userId))
@@ -595,7 +642,7 @@ const loadDetailAccess = async ({ user, id, readOnly = false } = {}) => {
       my_config: visibleSigners.find((config) => Number(config.user_id) === Number(scope.userId)) || null
     };
   }
-  return { scope, proposal, detail, visibleDetail, canView };
+  return { scope, proposal, detail, visibleDetail, canView, ancestorAccess };
 };
 
 exports.assertDetailReadAccess = async ({ user, id } = {}) => {
@@ -617,7 +664,7 @@ exports.getDetail = async ({ user, id } = {}) => {
   }
   return {
     ...visibleDetail,
-    chairman_files: await require('./proposalChairmanFileService').list(proposal.id),
+    chairman_files: await require('../trinh-ky/services/proposalChairmanFileService').list(proposal.id),
     progress,
     fieldDefinitions,
     initial_proposal_data: initialProposalData,
@@ -640,7 +687,7 @@ exports.updateChairmanFiles = async ({ user, id, files, expectedFiles, replaceme
     const scope = await resolveScope(user);
     if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) throw err('Chỉ Back Office hoặc SUPER_ADMIN được quản lý file chủ tịch', 403);
     if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw err('Đề xuất không hợp lệ', 400);
-    const chairman = require('./proposalChairmanFileService');
+    const chairman = require('../trinh-ky/services/proposalChairmanFileService');
     const ids = chairman.normalizeFiles(files);
     if (!Array.isArray(expectedFiles)) throw err('Thiếu phiên bản danh sách file', 400);
     const expected = chairman.normalizeFiles(expectedFiles);
@@ -1117,7 +1164,7 @@ const uploadSignedFile = async ({ user, id, files, documents: uploadedDocuments,
     throw err('Chưa đủ chữ ký trên toàn bộ tài liệu BCĐX', 400);
   }
 
-  const chairmanFiles = require('./proposalChairmanFileService');
+  const chairmanFiles = require('../trinh-ky/services/proposalChairmanFileService');
   const fileIds = chairmanFiles.normalizeFiles(files, uploadedDocuments);
   await chairmanFiles.validate(fileIds, user, ip);
   const signedFileId = fileIds[0];
@@ -1266,9 +1313,7 @@ exports.uploadSignedFile = async (args = {}) => {
 
 exports.getExportFile = async ({ user, id, documentId, all = false, ip } = {}) => {
   if (all) return exports.getSignedDocument({ user, id, all: true, ip });
-  const scope = await resolveScope(user);
-  const proposal = await loadProposal(id);
-  const detail = await buildDetail(proposal, scope);
+  const { scope, proposal, visibleDetail: detail, canView } = await loadDetailAccess({ user, id, readOnly: true });
   const document = documentId
     ? detail.documents.find((item) => documentIdOf(item) === Number(documentId))
     : detail.documents[0];
@@ -1292,7 +1337,7 @@ exports.getExportFile = async ({ user, id, documentId, all = false, ip } = {}) =
   const fileData = await require('../../../services/fileService').getFilePath(fileId);
   const canAccessFile = fileData
     && await require('../../../controllers/fileController').canAccessFile(fileData.file, { user, ip });
-  if (!canAccessFile && !(scope.isManager || Number(proposal.user_id) === Number(scope.userId))) {
+  if (!canAccessFile && !canView) {
     throw err('Bạn không có quyền xem file BCĐX này', 403);
   }
   return {
@@ -1303,20 +1348,23 @@ exports.getExportFile = async ({ user, id, documentId, all = false, ip } = {}) =
   };
 };
 
-exports.getSignedDocument = async ({ user, id, documentId, all = false, ip } = {}) => {
+exports.getSignedDocument = async ({ user, id, documentId, all = false, auto = false, ip } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
   const detail = await buildDetail(proposal, scope);
   let documents = detail.documents;
+  const autoArchive = auto && !documentId && documents.length > 1;
+  const legacySignedFileOnly = auto && !documents.length && proposal.signed_file_id && !detail.report_files.length;
   if (documentId) {
     documents = documents.filter((document) => documentIdOf(document) === Number(documentId));
     if (!documents.length) throw err('Không tìm thấy tài liệu BCĐX', 404);
-  } else if (!all) {
+  } else if (!all && !autoArchive && !legacySignedFileOnly) {
     if (documents.length !== 1) throw err('Vui lòng chọn tài liệu BCĐX cần tải', 400);
   }
   if (!documents.length) {
     if (proposal.signed_file_id && detail.report_files.length === 0) {
-      if (!scope.isManager && Number(proposal.user_id) !== Number(scope.userId)) {
+      if (!scope.isManager && Number(proposal.user_id) !== Number(scope.userId)
+        && !await exports.canReadAsSigningAncestor({ user, proposal })) {
         throw err('Bạn không có quyền xem file BCĐX này', 403);
       }
       return signedDocumentService.build({ signedFileId: proposal.signed_file_id, signers: [] });
@@ -1368,7 +1416,7 @@ exports.getSignedDocument = async ({ user, id, documentId, all = false, ip } = {
     });
   };
 
-  if (all) {
+  if (all || autoArchive) {
     const archive = new JSZip();
     for (const document of documents) {
       const file = await buildDocument(document);
@@ -1389,13 +1437,14 @@ exports.getSignatureImage = async ({ user, id, configId } = {}) => {
   const scope = await resolveScope(user);
   const proposal = await loadProposal(id);
   const detail = await buildDetail(proposal, scope);
+  const ancestorAccess = await exports.canReadAsSigningAncestor({ user, proposal });
   const config = detail.signers.find((item) => Number(item.id) === Number(configId));
   if (!config || !config.signature_id) {
     throw err('Không tìm thấy chữ ký', 404);
   }
   const canView = scope.isManager || Number(proposal.user_id) === Number(scope.userId)
     || detail.signers.some((item) => Number(item.user_id) === Number(scope.userId)
-      && Number(item.document_id) === Number(config.document_id));
+      && Number(item.document_id) === Number(config.document_id)) || ancestorAccess;
   if (!canView) throw err('Bạn không có quyền xem chữ ký này', 403);
   return signedDocumentService.readSignature(config);
 };

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, requireUserManager } = require('../../../middlewares/auth');
-const proposalApprovalController = require('../controllers/proposalApprovalController');
+const proposalApprovalController = require('../duyet-bcdx/controllers/proposalApprovalController');
 
 /**
  * @swagger

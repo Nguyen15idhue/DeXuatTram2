@@ -3,7 +3,7 @@ import { useAuth } from "../../../features/identity/AuthContext";
 import { sessionFetch as fetch, sessionMode } from "../../../features/identity/sessions/sessionRequest";
 import { downloadAuthenticatedFile } from "../../../services/api";
 import PageHeader from "../../../components/ui/PageHeader";
-import CrmFullSyncPanel from "../../../components/admin/CrmFullSyncPanel";
+import CrmFullSyncPanel from "../crm/components/CrmFullSyncPanel";
 
 const EVENT_TYPE_LABELS = {
   poll: "Tự động đồng bộ",
