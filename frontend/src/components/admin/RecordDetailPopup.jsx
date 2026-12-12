@@ -5,6 +5,7 @@ import {
   stationService,
   adminUserService,
   adminProposalService,
+  proposalRequestService,
 } from "../../services/api";
 import { useAuth } from "../../features/identity/AuthContext";
 import { sessionFetch as fetch } from "../../features/identity/sessions/sessionRequest";
@@ -60,6 +61,18 @@ const DEFAULT_VIEW_IDS = {
   leads: 0,
 };
 
+const OWNER_UPDATE_REQUEST_LABELS = {
+  SUPPLEMENT: "Yêu cầu bổ sung thông tin",
+  UPDATE_INFO: "Yêu cầu cập nhật thông tin",
+};
+
+const getOwnerUpdateRequestLabel = (request) => {
+  const label =
+    OWNER_UPDATE_REQUEST_LABELS[request.request_type] ||
+    "Yêu cầu bổ sung thông tin";
+  return request.round_no ? `${label} (lần ${request.round_no})` : label;
+};
+
 const RecordDetailPopup = ({
   entity,
   recordId,
@@ -80,6 +93,11 @@ const RecordDetailPopup = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [openUpdateRequests, setOpenUpdateRequests] = useState([]);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState("");
+  const [pendingRequestCompletion, setPendingRequestCompletion] =
+    useState(null);
   const [toast, setToast] = useState({ message: "", type: "success" });
   const [viewFields, setViewFields] = useState([]);
   const [allFields, setAllFields] = useState([]);
@@ -174,18 +192,23 @@ const RecordDetailPopup = ({
 
   useEffect(() => {
     let cancelled = false;
-    const report = (error) => console.error('[RecordDetailPopup] Không tải được countdown:', error);
-    loadCountdownConfig(false, token).then((cfg) => {
-      if (cancelled || !cfg) return;
-      setConfirmStatuses(getSupplementStatuses(cfg));
-      setCountdownFlags(getCountdownFlags(cfg));
-    }).catch(report);
-    const refresh = () => {
-      loadCountdownConfig(true, token).then((cfg) => {
+    const report = (error) =>
+      console.error("[RecordDetailPopup] Không tải được countdown:", error);
+    loadCountdownConfig(false, token)
+      .then((cfg) => {
         if (cancelled || !cfg) return;
         setConfirmStatuses(getSupplementStatuses(cfg));
         setCountdownFlags(getCountdownFlags(cfg));
-      }).catch(report);
+      })
+      .catch(report);
+    const refresh = () => {
+      loadCountdownConfig(true, token)
+        .then((cfg) => {
+          if (cancelled || !cfg) return;
+          setConfirmStatuses(getSupplementStatuses(cfg));
+          setCountdownFlags(getCountdownFlags(cfg));
+        })
+        .catch(report);
     };
     window.addEventListener(COUNTDOWN_CONFIG_EVENT, refresh);
     return () => {
@@ -203,6 +226,66 @@ const RecordDetailPopup = ({
       loadViewConfig(recordProp).finally(() => setLoading(false));
     }
   }, [entity, recordId, recordProp]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (entity !== "station_proposals" || mode !== "edit" || !record?.id) {
+      setOpenUpdateRequests([]);
+      setRequestsError("");
+      setRequestsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadOpenUpdateRequests = async () => {
+      setRequestsLoading(true);
+      setRequestsError("");
+      const params = new URLSearchParams({
+        status: "OPEN",
+        type: "SUPPLEMENT,UPDATE_INFO",
+        proposal_id: String(record.id),
+        page: "1",
+        limit: "200",
+      });
+      try {
+        const response = await proposalRequestService.getAll(
+          params.toString(),
+          token,
+        );
+        if (!response?.success) {
+          throw new Error(
+            response?.message || "Không tải được yêu cầu bổ sung thông tin",
+          );
+        }
+        if (cancelled) return;
+        const requests = Array.isArray(response.data) ? response.data : [];
+        setOpenUpdateRequests(
+          requests.filter(
+            (request) =>
+              request.status === "OPEN" &&
+              Number(request.target_user_id) === Number(request.owner_id) &&
+              request.can_update === true &&
+              request.can_complete === true,
+          ),
+        );
+      } catch (requestError) {
+        if (!cancelled) {
+          setOpenUpdateRequests([]);
+          setRequestsError(
+            requestError?.message || "Không tải được yêu cầu bổ sung thông tin",
+          );
+        }
+      } finally {
+        if (!cancelled) setRequestsLoading(false);
+      }
+    };
+
+    loadOpenUpdateRequests();
+    return () => {
+      cancelled = true;
+    };
+  }, [entity, mode, record?.id, token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -443,6 +526,7 @@ const RecordDetailPopup = ({
 
   const handleFieldChange = (key, value) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
+    if (pendingRequestCompletion) setPendingRequestCompletion(null);
     setFormErrors((prev) => {
       if (!prev[key]) return prev;
       const next = { ...prev };
@@ -535,7 +619,7 @@ const RecordDetailPopup = ({
     return [...opts, { value: current, label: current }];
   };
 
-  const handleSave = async () => {
+  const handleSave = async (requestToComplete = null) => {
     try {
       setError("");
       setSubmitAttempted(true);
@@ -553,7 +637,7 @@ const RecordDetailPopup = ({
       }
       setSaving(true);
       const service = updateService || ENTITY_SERVICES[entity];
-      if (!service) {
+      if (!requestToComplete && !service) {
         setError("Entity không hỗ trợ cập nhật");
         setSaving(false);
         return;
@@ -574,9 +658,57 @@ const RecordDetailPopup = ({
       fixedKeys.forEach((k) => {
         delete payload[k];
       });
-      const res = await service.update(record.id, payload, token);
+      const retryingCompletion =
+        requestToComplete &&
+        pendingRequestCompletion?.requestId === Number(requestToComplete.id);
+      const res =
+        requestToComplete && !retryingCompletion
+          ? await proposalRequestService.updateProposal(
+              requestToComplete.id,
+              payload,
+              token,
+            )
+          : retryingCompletion
+            ? { success: true, data: record }
+            : await service.update(record.id, payload, token);
       if (res.success) {
         let saved = res.data;
+        let completion = null;
+        if (requestToComplete) {
+          if (!retryingCompletion) {
+            setPendingRequestCompletion({
+              requestId: Number(requestToComplete.id),
+            });
+          }
+          try {
+            completion = await proposalRequestService.complete(
+              requestToComplete.id,
+              {
+                resolution_note: "Đã cập nhật thông tin theo yêu cầu.",
+                expected_version:
+                  requestToComplete.grading_supplement_parts != null
+                    ? requestToComplete.grading_supplement_version
+                    : undefined,
+              },
+              token,
+            );
+            if (!completion?.success) {
+              throw new Error(
+                completion?.message || "Không xác nhận được yêu cầu",
+              );
+            }
+            setPendingRequestCompletion(null);
+          } catch (completionError) {
+            setRecord({ ...record, ...formData, ...saved });
+            setError(
+              `Đã lưu thông tin nhưng chưa xác nhận hoàn thành: ${completionError?.message || "Không xác nhận được yêu cầu"}. Vui lòng thử lại.`,
+            );
+            if (onSaved) onSaved();
+            return;
+          }
+        } else {
+          setPendingRequestCompletion(null);
+        }
         let msg =
           entity === "station_proposals" && record?.status === "REJECTED"
             ? "Đã gửi lại đề xuất"
@@ -584,6 +716,7 @@ const RecordDetailPopup = ({
         if (
           entity === "station_proposals" &&
           record?.status === "REJECTED" &&
+          !requestToComplete &&
           !updateService
         ) {
           try {
@@ -599,17 +732,47 @@ const RecordDetailPopup = ({
           }
         }
         let toastMsg = msg;
-        if (res.infoCompleted?.error) {
+        if (requestToComplete) {
+          toastMsg = "Đã lưu thông tin và xác nhận yêu cầu hoàn thành";
+          setOpenUpdateRequests((current) =>
+            current.filter(
+              (request) => Number(request.id) !== Number(requestToComplete.id),
+            ),
+          );
+          if (completion?.data?.infoCompleted?.error) {
+            toastMsg += ` · Yêu cầu đã hoàn thành; xác nhận đủ thông tin tiếp theo gặp lỗi: ${completion.data.infoCompleted.error}`;
+          } else if (completion?.data?.infoCompleted?.movedTo === "GRADING") {
+            toastMsg += " · Đề xuất đã chuyển sang chấm điểm";
+          } else if (completion?.data?.infoCompleted?.waitingManagerApproval) {
+            toastMsg += " · Đủ thông tin, chờ quản lý duyệt";
+          }
+        }
+        if (!requestToComplete && res.infoCompleted?.error) {
           toastMsg += ` · Đã lưu; xử lý tiếp theo: ${res.infoCompleted.error}`;
-        } else if (res.infoCompleted?.movedTo === "GRADING") {
+        } else if (
+          !requestToComplete &&
+          res.infoCompleted?.movedTo === "GRADING"
+        ) {
           toastMsg += " · Đã chuyển sang chấm điểm";
-        } else if (res.infoCompleted?.waitingManagerApproval) {
+        } else if (
+          !requestToComplete &&
+          res.infoCompleted?.waitingManagerApproval
+        ) {
           toastMsg += " · Đủ thông tin, chờ quản lý duyệt";
-        } else if (res.infoCompleted?.confirmed) {
+        } else if (!requestToComplete && res.infoCompleted?.confirmed) {
           toastMsg += " · Đã tự xác nhận đủ thông tin";
         }
         if (res.audit_warning) toastMsg += ` · ${res.audit_warning}`;
-        setToast({ message: toastMsg, type: res.infoCompleted?.error ? "error" : res.audit_warning ? "warning" : "success" });
+        setToast({
+          message: toastMsg,
+          type:
+            completion?.data?.infoCompleted?.error ||
+            (!requestToComplete && res.infoCompleted?.error)
+              ? "warning"
+              : res.audit_warning
+                ? "warning"
+                : "success",
+        });
         setRecord({ ...record, ...formData, ...saved });
         setMode("view");
         notifyBellRefresh();
@@ -617,8 +780,8 @@ const RecordDetailPopup = ({
       } else {
         setError(res.message || "Lỗi cập nhật");
       }
-    } catch {
-      setError("Lỗi kết nối server");
+    } catch (saveError) {
+      setError(saveError?.message || "Lỗi kết nối server");
     } finally {
       setSaving(false);
     }
@@ -1294,6 +1457,38 @@ const RecordDetailPopup = ({
             completedAt={record.info_completed_at}
           />
 
+          {entity === "station_proposals" && mode === "edit" && (
+            <>
+              {requestsLoading && (
+                <div className="alert py-2 px-3 text-sm alert-info mb-3">
+                  Đang tải yêu cầu bổ sung thông tin...
+                </div>
+              )}
+              {requestsError && (
+                <div className="alert py-2 px-3 text-sm alert-error mb-3">
+                  {requestsError}
+                </div>
+              )}
+              {openUpdateRequests.length > 0 && (
+                <div className="space-y-3 mb-4">
+                  {openUpdateRequests.map((request) => (
+                    <section
+                      key={request.id}
+                      className="alert alert-warning py-3 px-4 items-start"
+                    >
+                      <div className="w-full">
+                        <strong>{getOwnerUpdateRequestLabel(request)}</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words">
+                          {request.description || "Không có mô tả chi tiết."}
+                        </p>
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
           {entity === "station_proposals" && record?.pending_station_code && (
             <div
               className="alert py-2 px-3 text-sm alert-info"
@@ -1487,6 +1682,21 @@ const RecordDetailPopup = ({
                     ? "Gửi lại"
                     : "Lưu"}
               </button>
+              {openUpdateRequests.map((request) => (
+                <button
+                  key={request.id}
+                  className="btn btn-success"
+                  onClick={() => handleSave(request)}
+                  disabled={saving || requestsLoading}
+                  title={getOwnerUpdateRequestLabel(request)}
+                >
+                  {saving
+                    ? "Đang lưu và xác nhận..."
+                    : pendingRequestCompletion?.requestId === Number(request.id)
+                      ? `Thử xác nhận lại: ${getOwnerUpdateRequestLabel(request)}`
+                      : `Lưu và xác nhận đã bổ sung thông tin`}
+                </button>
+              ))}
               <button className="btn btn-secondary" onClick={handleClose}>
                 Đóng
               </button>

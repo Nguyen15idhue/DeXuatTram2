@@ -69,6 +69,11 @@ const proposalRequestController = require('../admin-proposals/yeu-cau/controller
  *         schema:
  *           type: integer
  *       - in: query
+ *         name: proposal_id
+ *         schema:
+ *           type: integer
+ *         description: Lọc yêu cầu theo chính xác mã đề xuất.
+ *       - in: query
  *         name: date_from
  *         schema:
  *           type: string
