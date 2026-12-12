@@ -32,7 +32,7 @@ exports.list = async (req, res) => {
     const {
       status = 'OPEN', type = '', search = '', page = 1, limit = 10, my = '',
       work_scope = 'all', proposal_status = '', model = '', province = '', region = '',
-      owner_user_id = '', manager_user_id = '', date_from = '', date_to = ''
+      owner_user_id = '', manager_user_id = '', proposal_id = '', date_from = '', date_to = ''
     } = req.query;
     const scope = await scopeFor(req.user);
     const result = await proposalRequestService.listRequests({
@@ -50,6 +50,7 @@ exports.list = async (req, res) => {
       region,
       ownerUserId: owner_user_id,
       managerUserId: manager_user_id,
+      proposalId: proposal_id,
       dateFrom: date_from,
       dateTo: date_to
     });

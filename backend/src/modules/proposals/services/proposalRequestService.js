@@ -226,13 +226,27 @@ const addDateFilters = (where, params, filters, dateField) => {
 exports.listRequests = async ({
   status = 'OPEN', type = '', search = '', page = 1, limit = 10, scope = {},
   workScope = '', my = false, proposalStatus = '', model = '', province = '',
-  region = '', ownerUserId = '', managerUserId = '', dateFrom = '', dateTo = ''
+  region = '', ownerUserId = '', managerUserId = '', proposalId = '', dateFrom = '', dateTo = ''
 } = {}) => {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 10));
   const offset = (safePage - 1) * safeLimit;
   const where = [];
   const params = [];
+  if (proposalId !== '' && proposalId !== null && proposalId !== undefined) {
+    const id = String(proposalId);
+    const numericId = Number(id);
+    if (
+      !/^\d+$/.test(id) ||
+      !Number.isSafeInteger(numericId) ||
+      numericId < 1 ||
+      numericId > 2147483647
+    ) {
+      throw err('Mã đề xuất không hợp lệ', 400);
+    }
+    where.push('r.proposal_id = ?');
+    params.push(numericId);
+  }
   const normalizedWorkScope = workScope || (my ? 'mine' : 'all');
   const managerUser = scope.userId ? await loadUserById(scope.userId) : null;
   const reviewProfile = managerUser ? getReviewProfile(managerUser) : {};
