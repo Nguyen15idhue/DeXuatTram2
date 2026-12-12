@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, requireProposalInfoManager, requireProposalManager, requireSuperAdmin } = require('../../../middlewares/auth');
-const proposalGradingController = require('../controllers/proposalGradingController');
+const proposalGradingController = require('../danh-gia-quy-hoach/controllers/proposalGradingController');
 
 /**
  * @swagger

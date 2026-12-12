@@ -1,9 +1,9 @@
-const pool = require('../../../utils/db');
+const pool = require('../../../../../utils/db');
 const audit = require('./proposalDetailEditAudit');
 const snapshot = require('./proposalDetailEditSnapshot');
-const dynamicUtils = require('../../dynamic-data/services/dynamicUtils');
-const commitmentAmounts = require('./proposalCommitmentAmounts');
-const { parseCodeToSeq } = require('../../dynamic-data/services/formulaService');
+const dynamicUtils = require('../../../../dynamic-data/services/dynamicUtils');
+const commitmentAmounts = require('../../../services/proposalCommitmentAmounts');
+const { parseCodeToSeq } = require('../../../../dynamic-data/services/formulaService');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const USER_FIELDS = new Set(['nguoi_de_xuat', 'nguoi_phu_trach', 'sales_quan_ly', 'nguoi_giao_phu_trach']);

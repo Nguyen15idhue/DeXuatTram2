@@ -1,4 +1,4 @@
-const proposalApprovalService = require('../services/proposalApprovalService');
+const proposalApprovalService = require('../../services/proposalApprovalService');
 
 const sendError = (res, error) => {
   console.error('Proposal approval error:', error);
@@ -30,7 +30,7 @@ exports.list = async (req, res) => {
     });
     res.json({
       success: true,
-      data: await require('../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
+      data: await require('../../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
       pagination: result.pagination,
       meta: result.meta
     });

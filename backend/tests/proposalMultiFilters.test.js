@@ -34,8 +34,8 @@ test('proposal APIs accept repeated values and retain existing single-value para
   const express = require('express');
   const app = express();
   app.use((req, res, next) => { req.user = { id: 99, role: 'SUPER_ADMIN' }; next(); });
-  app.get('/proposals', require('../src/modules/proposals/controllers/adminProposalController').getAll);
-  app.get('/requests', require('../src/modules/proposals/controllers/proposalRequestController').list);
+  app.get('/proposals', require('../src/modules/proposals/admin-proposals/controllers/adminProposalController').getAll);
+  app.get('/requests', require('../src/modules/proposals/admin-proposals/yeu-cau/controllers/proposalRequestController').list);
   let proposalArgs;
   let requestArgs;
   t.mock.method(proposals, 'getAllProposals', async (...args) => {

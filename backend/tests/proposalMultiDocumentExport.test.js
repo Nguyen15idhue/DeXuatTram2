@@ -160,7 +160,7 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     './proposalReportDocumentService': { getSigningDocuments: async () => documents, listDocuments: async () => documents },
     '../../notifications/services/notificationService': notifications,
     './proposalLifecycle': lifecycle,
-    './proposalChairmanFileService': {
+    '../trinh-ky/services/proposalChairmanFileService': {
       normalizeFiles: (files, documents) => (files || documents).map(file => file.id ?? file.file_id),
       validate: async () => {},
       list: async () => chairmanFiles

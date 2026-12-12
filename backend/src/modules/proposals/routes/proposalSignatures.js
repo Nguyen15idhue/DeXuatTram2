@@ -545,7 +545,7 @@ router.get('/:id/export', requireAuth, proposalSignatureController.exportFile);
  *         description: Không có quyền xem tài liệu
  */
 router.get('/:id/signed-document', requireAuth, proposalSignatureController.downloadSignedDocument);
-const recoveryController = require('../controllers/proposalDocumentRecoveryController');
+const recoveryController = require('../trinh-ky/controllers/proposalDocumentRecoveryController');
 /**
  * @swagger
  * /api/admin/proposal-signatures/{id}/documents/{documentId}/recovery:

@@ -1,4 +1,4 @@
-const proposalSheetSyncService = require('../services/proposalSheetSyncService');
+const proposalSheetSyncService = require('../../../services/proposalSheetSyncService');
 
 const sendError = (res, error) => {
   res.status(error.statusCode || 500).json({

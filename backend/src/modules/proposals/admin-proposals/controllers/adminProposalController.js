@@ -1,10 +1,10 @@
-const adminProposalService = require('../services/adminProposalService');
-const proximityService = require('../../maps/services/proximityService');
-const documentService = require('../../documents/services/documentService');
-const proposalLifecycle = require('../services/proposalLifecycle');
-const proposalAccessService = require('../services/proposalAccessService');
-const proposalReviewService = require('../services/proposalReviewService');
-const proposalProgressService = require('../services/proposalProgressService');
+const adminProposalService = require('../../services/adminProposalService');
+const proximityService = require('../../../maps/services/proximityService');
+const documentService = require('../../../documents/services/documentService');
+const proposalLifecycle = require('../../services/proposalLifecycle');
+const proposalAccessService = require('../../services/proposalAccessService');
+const proposalReviewService = require('../../services/proposalReviewService');
+const proposalProgressService = require('../../services/proposalProgressService');
 
 const SPECIALIST_STATUSES = new Set([
   'GRADING', 'GDTTKD_EVALUATING', 'RE_GRADING', 'RE_GDTTKD_EVALUATING', 'TGD_REVIEW',
@@ -42,7 +42,7 @@ const denyOwnerAction = async (proposal, user) => !await proposalAccessService.c
 const permissionsFor = async (proposal, user, approvalUsers = null) => {
   const canManageOwner = !await denyOwnerAction(proposal, user);
   const isSuperAdmin = user.role === 'SUPER_ADMIN';
-  const approval = require('../services/proposalEntryApproval');
+  const approval = require('../../services/proposalEntryApproval');
   const canApproveEntry = proposal.status === 'PENDING'
     && ['CTV', 'NPP'].includes(proposal.owner_role)
     && approval.canApprove(proposal.user_id, user, approvalUsers || await approval.loadUsers());
@@ -51,7 +51,7 @@ const permissionsFor = async (proposal, user, approvalUsers = null) => {
     canApproveEntry,
     canEdit: canManageOwner && (isSuperAdmin
       || ['PENDING', 'REJECTED', 'REVIEWING', 'PRINCIPLE_APPROVED', 'GRADING', 'GDTTKD_EVALUATING', 'INFOR_WAITING', 'PROPOSAL_REPORT_UPDATING', 'PROPOSAL_REPORT_RE_CREATING'].includes(proposal.status)
-      || await require('../services/proposalRequestService').hasOpenOwnerUpdateRequest(proposal.id)),
+      || await require('../../services/proposalRequestService').hasOpenOwnerUpdateRequest(proposal.id)),
     canDelete: canManageOwner && (isSuperAdmin || ['PENDING', 'REJECTED'].includes(proposal.status))
   };
 };
@@ -78,12 +78,12 @@ exports.getAll = async (req, res) => {
     const { status, search, uuTien, columnFilters, extra } = adminProposalService.parseListQuery(req.query);
     const result = await adminProposalService.getAllProposals(status, search, parseInt(page), parseInt(limit), scope, uuTien, columnFilters, extra);
     const approvalUsers = result.proposals.some((proposal) => proposal.status === 'PENDING' && ['CTV', 'NPP'].includes(proposal.owner_role))
-      ? await require('../services/proposalEntryApproval').loadUsers()
+      ? await require('../../services/proposalEntryApproval').loadUsers()
       : [];
     const proposals = await Promise.all(result.proposals.map(async (proposal) => ({
       ...proposal, permissions: await permissionsFor(proposal, req.user, approvalUsers)
     })));
-    const data = await require('../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(proposals);
+    const data = await require('../../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(proposals);
     res.json({ success: true, data, pagination: result.pagination });
   } catch (error) {
     console.error('Admin get proposals error:', error);
@@ -117,11 +117,11 @@ exports.getChargingStation = async (req, res) => {
     if (!await proposalAccessService.canViewProposal(req.user, proposal)) {
       return res.status(403).json({ success: false, message: 'Không có quyền xem đề xuất này' });
     }
-    const [rows] = await require('../../../utils/db').query(
+    const [rows] = await require('../../../../utils/db').query(
       'SELECT id FROM charging_stations WHERE proposal_id = ?', [req.params.id]
     );
     if (!rows.length) return res.json({ success: true, data: null });
-    const data = await require('../../charging-stations/services/chargingStationService').getChargingStationDetail(rows[0].id, req.user);
+    const data = await require('../../../charging-stations/services/chargingStationService').getChargingStationDetail(rows[0].id, req.user);
     res.json({ success: true, data });
   } catch (error) {
     console.error('Get proposal ON station error:', error);
@@ -139,7 +139,7 @@ exports.completeness = async (req, res) => {
     if (denyOutsideBranch(light, scope)) {
       return res.status(403).json({ success: false, message: 'Không có quyền xem đề xuất này' });
     }
-    const { checkCompleteness } = require('../services/proposalCompleteness');
+    const { checkCompleteness } = require('../../services/proposalCompleteness');
     const result = await checkCompleteness(req.params.id);
     res.json({ success: true, data: result });
   } catch (error) {
@@ -200,7 +200,7 @@ exports.updateStatus = async (req, res) => {
     if (existing.status === 'PAUSED' && status !== 'CANCELLED') {
       return res.status(400).json({ success: false, message: 'Đề xuất đang tạm dừng; chỉ có thể tiếp tục hoặc hủy đề xuất' });
     }
-    const approval = require('../services/proposalEntryApproval');
+    const approval = require('../../services/proposalEntryApproval');
     const isEligibleApprover = existing.status === 'PENDING' && status === 'GRADING'
       && approval.canApprove(existing.user_id, req.user, await approval.loadUsers());
     if (await denyOwnerAction(existing, req.user) && !isEligibleApprover) {
@@ -244,7 +244,7 @@ const runPauseAction = async (req, res, action) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
     }
     const region = proposalReviewService.resolveRegion(
-      require('../services/proposalGradingService').parseCustomData(existing.custom_data).vung_mien
+      require('../../services/proposalGradingService').parseCustomData(existing.custom_data).vung_mien
     );
     if (!isSuperAdmin && reviewer.roleKey !== 'TGD' && (!reviewer.region || region !== reviewer.region)) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập tài nguyên này' });
@@ -328,7 +328,7 @@ const setInfoCompleted = async (req, res, completed) => {
     if (await denyOwnerAction(existing, req.user)) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập tài nguyên này' });
     }
-    const proposalLifecycle = require('../services/proposalLifecycle');
+    const proposalLifecycle = require('../../services/proposalLifecycle');
     const result = await proposalLifecycle.setInfoCompleted(req.params.id, completed, {
       actorId: req.user.id,
       actorRole: req.user.role || null,
@@ -369,7 +369,7 @@ exports.extendDeadline = async (req, res) => {
     if (await denyOwnerAction(existing, req.user)) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập tài nguyên này' });
     }
-    const proposalLifecycle = require('../services/proposalLifecycle');
+    const proposalLifecycle = require('../../services/proposalLifecycle');
     const result = await proposalLifecycle.extendDeadline(req.params.id, req.body || {}, {
       actorId: req.user.id,
       actorRole: req.user.role || null,
@@ -396,7 +396,7 @@ exports.extendInfo = async (req, res) => {
     if (denyOutsideBranch(existing, await scopeFor(req))) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập tài nguyên này' });
     }
-    const proposalLifecycle = require('../services/proposalLifecycle');
+    const proposalLifecycle = require('../../services/proposalLifecycle');
     const info = await proposalLifecycle.getExtendInfo(req.params.id);
     res.json({ success: true, data: info });
   } catch (error) {
@@ -407,7 +407,7 @@ exports.extendInfo = async (req, res) => {
 
 exports.convertToStation = async (req, res) => {
   try {
-    const stationService = require('../../stations/services/stationService');
+    const stationService = require('../../../stations/services/stationService');
     const existing = await adminProposalService.getProposalById(req.params.id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });

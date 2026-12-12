@@ -259,7 +259,7 @@ exports.downloadSignedDocument = async (req, res) => {
 
 exports.downloadChairmanFiles = async (req, res) => {
   try {
-    const result = await require('../services/proposalChairmanFileService').download({
+    const result = await require('../trinh-ky/services/proposalChairmanFileService').download({
       user: req.user, id: req.params.id, fileId: req.query.file_id, ip: req.ip
     });
     const filename = result.original_name.replace(/[\\/\r\n"]/g, '_');

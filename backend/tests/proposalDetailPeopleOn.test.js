@@ -5,7 +5,7 @@ const people = require('../src/modules/proposals/services/proposalPeopleService'
 const users = require('../src/modules/identity/accounts/adminUser.service');
 const access = require('../src/modules/proposals/services/proposalAccessService');
 const stations = require('../src/modules/charging-stations/services/chargingStationService');
-const controller = require('../src/modules/proposals/controllers/adminProposalController');
+const controller = require('../src/modules/proposals/admin-proposals/controllers/adminProposalController');
 
 test.after(() => pool.end());
 

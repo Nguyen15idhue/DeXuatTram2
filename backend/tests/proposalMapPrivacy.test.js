@@ -7,7 +7,7 @@ process.env.JWT_SECRET ||= 'proposal-map-privacy-test';
 const pool = require('../src/utils/db');
 const proposalService = require('../src/modules/proposals/services/proposalService');
 const router = require('../src/modules/proposals/routes/proposals');
-const { forMap } = require('../src/modules/proposals/services/proposalMapDisplay');
+const { forMap } = require('../src/modules/proposals/de-xuat/services/proposalMapDisplay');
 
 const proposal = {
   id: 10, latitude: 21, longitude: 105, status: 'PENDING',

@@ -1,5 +1,5 @@
-const pool = require('../../../utils/db');
-const { normalize } = require('../../leads/services/leadAccessService');
+const pool = require('../../../../utils/db');
+const { normalize } = require('../../../leads/services/leadAccessService');
 
 function parseRows(value, allowObject = false) {
   if (!value) return [];

@@ -1,4 +1,4 @@
-const pool = require('../../../utils/db');
+const pool = require('../../../../../utils/db');
 const inventory = require('./proposalDetailEditInventory');
 const snapshot = require('./proposalDetailEditReadSnapshot');
 const { basicEditableFields } = require('./proposalDetailEditWriteService');

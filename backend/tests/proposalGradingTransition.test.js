@@ -118,7 +118,7 @@ test('2+2 advances like scores of at least five, without bypassing open regradin
 });
 
 test('grading API reports the direct transition to report creation', async t => {
-  const controller = require('../src/modules/proposals/controllers/proposalGradingController');
+  const controller = require('../src/modules/proposals/danh-gia-quy-hoach/controllers/proposalGradingController');
   t.mock.method(grading, 'updateGrading', async () => ({ transition: { status: 'PROPOSAL_REPORT_CREATING' } }));
   let response;
   await controller.update(

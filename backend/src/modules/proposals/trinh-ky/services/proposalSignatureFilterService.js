@@ -1,5 +1,5 @@
-const pool = require('../../../utils/db');
-const { values, addInFilter } = require('../../../utils/multiValueFilter');
+const pool = require('../../../../utils/db');
+const { values, addInFilter } = require('../../../../utils/multiValueFilter');
 
 const MISSING = '__missing__';
 const multiKeys = ['sign_status', 'my_status', 'mo_hinh', 'signing_phase', 'proposal_status', 'printed',
@@ -47,7 +47,7 @@ const validate = (query = {}) => {
     }
     result[key] = selected;
   }
-  const statuses = require('./proposalLifecycle').ALL_STATUSES;
+  const statuses = require('../../services/proposalLifecycle').ALL_STATUSES;
   if (result.proposal_status.some(status => !statuses.includes(status))) throw badInput('Trạng thái đề xuất không hợp lệ');
   for (const key of ['created', 'signing', 'chairman']) {
     const from = query[`${key}_from`] || '';
@@ -233,7 +233,7 @@ const filterClause = (filters, scope, search) => {
         ? "TRIM(REGEXP_REPLACE(TRIM(province),'^(thành phố|tp[.]?|tỉnh)[[:space:]]*','',1,0,'i')) COLLATE utf8mb4_unicode_ci"
         : column;
       conditions.push(`${comparison} IN (${actual.map(() => '?').join(',')})`);
-      params.push(...(key === 'province' ? actual.map(require('../../dynamic-data/services/dataListService').normalizeAdminName) : actual));
+      params.push(...(key === 'province' ? actual.map(require('../../../dynamic-data/services/dataListService').normalizeAdminName) : actual));
     }
     if (selected.includes(MISSING)) conditions.push(`(${column} IS NULL OR ${column}='')`);
     if (conditions.length) where.push(`(${conditions.join(' OR ')})`);
@@ -290,14 +290,14 @@ const list = async ({ scope, tab, sql, filters, page, limit, search }) => {
 };
 
 const options = async ({ scope }) => {
-  const dynamic = require('../../dynamic-data/services/dynamicUtils');
+  const dynamic = require('../../../dynamic-data/services/dynamicUtils');
   const [[users], provinces, fields, userFields, poleList] = await Promise.all([
     pool.query(`SELECT id,full_name,JSON_UNQUOTE(JSON_EXTRACT(custom_data,'$.department')) AS department
       FROM users ${scope.role === 'SUPER_ADMIN' ? '' : "WHERE role<>'SUPER_ADMIN'"} ORDER BY full_name,id`),
-    require('../../dynamic-data/services/dataListService').getProvinceRows(),
+    require('../../../dynamic-data/services/dataListService').getProvinceRows(),
     dynamic.getFieldDefinitionsByEntity('station_proposals'),
     dynamic.getFieldDefinitionsByEntity('users'),
-    require('../../dynamic-data/services/dataListService').getById(18)
+    require('../../../dynamic-data/services/dataListService').getById(18)
   ]);
   const configured = (definitions, key) => {
     const raw = definitions.find(item => item.key === key)?.options;
@@ -329,7 +329,7 @@ const options = async ({ scope }) => {
     regions: unique([...provinces.map(row => ({ value: row.vung_mien, label: row.vung_mien })),
       ...configured(fields, 'vung_mien')]),
     models: enumValues.mo_hinh.filter(value => value !== MISSING).map(value => ({ value, label: modelLabels.get(value) || value })),
-    proposalStatuses: require('./proposalLifecycle').ALL_STATUSES.map(value => ({ value, label: statusLabels.get(value) || value }))
+    proposalStatuses: require('../../services/proposalLifecycle').ALL_STATUSES.map(value => ({ value, label: statusLabels.get(value) || value }))
   };
 };
 

@@ -2,11 +2,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { PDFDocument } = require('pdf-lib');
-const pool = require('../../../utils/db');
-const fileService = require('../../../services/fileService');
-const signedDocuments = require('../../documents/services/signedDocumentService');
-const office = require('../../documents/services/libreOfficeService');
-const { MAX_UPLOAD_BYTES } = require('../../../utils/uploadLimits');
+const pool = require('../../../../utils/db');
+const fileService = require('../../../../services/fileService');
+const signedDocuments = require('../../../documents/services/signedDocumentService');
+const office = require('../../../documents/services/libreOfficeService');
+const { MAX_UPLOAD_BYTES } = require('../../../../utils/uploadLimits');
 
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const err = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -44,7 +44,7 @@ const uploadedPdf = async (fileId, user, ip) => {
   if (!stored || stored.file.mime_type !== 'application/pdf' || path.extname(stored.file.original_name).toLowerCase() !== '.pdf') {
     throw err('Vui lòng chọn file PDF hợp lệ còn hoạt động');
   }
-  if (!await require('../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng PDF này', 403);
+  if (!await require('../../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng PDF này', 403);
   if (stored.file.size > MAX_UPLOADED_PDF_SIZE || (await fs.stat(stored.filePath)).size > MAX_UPLOADED_PDF_SIZE) throw err('PDF tải lên vượt quá 20MB');
   const bytes = await fs.readFile(stored.filePath);
   const pages = await validatePdf(bytes);
@@ -76,7 +76,7 @@ const readBase = async row => {
   return bytes;
 };
 
-const withLock = (id, action) => require('./proposalSignatureService')._internals.withSignatureMutationLock(number(id), action);
+const withLock = (id, action) => require('../../services/proposalSignatureService')._internals.withSignatureMutationLock(number(id), action);
 const context = async (proposalId, documentId, connection = pool, lock = false) => {
   const [proposals] = await connection.query(`SELECT * FROM station_proposals WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [number(proposalId)]);
   if (!proposals.length) throw err('Không tìm thấy đề xuất', 404);
@@ -119,7 +119,7 @@ const rowFor = async (proposalId, documentId, recoveryId, executor = pool, lock 
   return summary(rows[0]);
 };
 const audit = (connection, proposalId, user, action, detail, ip) =>
-  require('./proposalLifecycle').logActivity({ proposalId, action, fromStatus: 'SIGNATURE_PENDING',
+  require('../../services/proposalLifecycle').logActivity({ proposalId, action, fromStatus: 'SIGNATURE_PENDING',
     toStatus: 'SIGNATURE_PENDING', reason: detail, actorId: user.id, actorRole: user.role,
     source: 'admin_override', manualOverride: true, ip, connection });
 
@@ -274,8 +274,8 @@ const update = async ({ user, id, documentId, recoveryId, signers, replacements 
         const stored = await fileService.getFilePath(fileId);
         if (!stored || !['image/png','image/jpeg','image/webp','image/gif'].includes(stored.file.mime_type)
           || stored.file.size > MAX_UPLOAD_BYTES || (await fs.stat(stored.filePath)).size > MAX_UPLOAD_BYTES
-          || !require('../../../controllers/fileController').verifyFileSignature(stored.filePath, stored.file.mime_type)) throw err('Ảnh thay thế không hợp lệ hoặc vượt quá 20MB');
-        if (!await require('../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng ảnh thay thế', 403);
+          || !require('../../../../controllers/fileController').verifyFileSignature(stored.filePath, stored.file.mime_type)) throw err('Ảnh thay thế không hợp lệ hoặc vượt quá 20MB');
+        if (!await require('../../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) throw err('Không có quyền dùng ảnh thay thế', 403);
         const bytes = (await signedDocuments.readRecoveryImage(stored.filePath)).bytes;
         if (bytes.length > 16 * 1024 * 1024 - 1) throw err('Ảnh chữ ký sau xử lý vượt quá giới hạn lưu trữ; vui lòng giảm kích thước ảnh');
         map.set(configId, bytes);

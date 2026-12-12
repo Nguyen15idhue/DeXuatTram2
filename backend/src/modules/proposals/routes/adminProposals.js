@@ -2,7 +2,7 @@
 const router = express.Router();
 const { requireAuth, requireAdmin, requireSuperAdmin, requireUserManager, requireProposalManager, requireProposalInfoManager } = require('../../../middlewares/auth');
 const { validateUpdateProposal } = require('../../../middlewares/validators');
-const adminProposalController = require('../controllers/adminProposalController');
+const adminProposalController = require('../admin-proposals/controllers/adminProposalController');
 
 /**
  * @swagger
@@ -209,7 +209,7 @@ router.get('/:id', requireAuth, requireProposalInfoManager, adminProposalControl
  *       404: { description: Không tìm thấy đề xuất }
  *       503: { description: Chức năng chưa được bật }
  */
-router.get('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../controllers/proposalDetailEditReadController').read);
+router.get('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../admin-proposals/sua-chi-tiet/controllers/proposalDetailEditReadController').read);
 
 /**
  * @swagger
@@ -242,7 +242,7 @@ router.get('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../contr
  *       409: { description: Dữ liệu xung đột }
  *       503: { description: Chức năng chưa được bật }
  */
-router.patch('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../controllers/proposalDetailEditReadController').update);
+router.patch('/:id/detail-edit', requireAuth, requireSuperAdmin, require('../admin-proposals/sua-chi-tiet/controllers/proposalDetailEditReadController').update);
 
 /**
  * @swagger

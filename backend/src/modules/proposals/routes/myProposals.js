@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth } = require('../../../middlewares/auth');
 const { validateUpdateProposal } = require('../../../middlewares/validators');
-const myProposalController = require('../controllers/myProposalController');
+const myProposalController = require('../my-proposals/controllers/myProposalController');
 const excelService = require('../../dynamic-data/services/excelService');
 const reportDocuments = require('../controllers/proposalReportDocumentController');
 

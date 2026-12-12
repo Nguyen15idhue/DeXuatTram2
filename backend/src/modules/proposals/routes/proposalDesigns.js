@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth, requireUserManager } = require('../../../middlewares/auth');
 const { excelLimiter } = require('../../../middlewares/rateLimits');
-const proposalDesignController = require('../controllers/proposalDesignController');
+const proposalDesignController = require('../danh-gia-layout/controllers/proposalDesignController');
 
 /**
  * @swagger

@@ -1,13 +1,13 @@
-const proposalRequestService = require('../services/proposalRequestService');
-const adminProposalService = require('../services/adminProposalService');
-const myProposalService = require('../services/myProposalService');
+const proposalRequestService = require('../../../services/proposalRequestService');
+const adminProposalService = require('../../../services/adminProposalService');
+const myProposalService = require('../../../services/myProposalService');
 
 const scopeFor = async (user) => {
   if (!user) return {};
   if (['ADMIN', 'SALES', 'NPP'].includes(user.role)) {
     const branchIds = await adminProposalService.getBranchUserIds(user.id);
     const profile = await proposalRequestService.loadUserById(user.id);
-    const reviewProfile = await require('../services/proposalReviewService').resolveReviewer({
+    const reviewProfile = await require('../../../services/proposalReviewService').resolveReviewer({
       id: user.id,
       role: user.role
     });
@@ -53,7 +53,7 @@ exports.list = async (req, res) => {
       dateFrom: date_from,
       dateTo: date_to
     });
-    const data = await require('../../charging-stations/services/workflowStatusTimeService')
+    const data = await require('../../../../charging-stations/services/workflowStatusTimeService')
       .attachProposalStatusTimes(result.requests, { idKey: 'proposal_id', statusKey: 'proposal_status' });
     res.json({ success: true, data, pagination: result.pagination });
   } catch (error) {
@@ -140,7 +140,7 @@ exports.complete = async (req, res) => {
     if (request && request.grading_supplement_parts == null
       && Number(request.target_user_id) === Number(request.owner_id)
       && ['UPDATE_INFO', 'SUPPLEMENT'].includes(request.request_type)) {
-      infoCompleted = await require('../services/proposalLifecycle').maybeAutoConfirmInfo(
+      infoCompleted = await require('../../../services/proposalLifecycle').maybeAutoConfirmInfo(
         request.proposal_id,
         { actorId: req.user.id, actorRole: req.user.role, purpose: 'view', ip: req.ip, entryFlow: true }
       );

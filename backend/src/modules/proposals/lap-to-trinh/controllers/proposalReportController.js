@@ -1,5 +1,5 @@
-const proposalReportService = require('../services/proposalReportService');
-const proposalReportGenerationService = require('../services/proposalReportGenerationService');
+const proposalReportService = require('../../services/proposalReportService');
+const proposalReportGenerationService = require('../../services/proposalReportGenerationService');
 
 const sendError = (res, error) => {
   console.error('Proposal report error:', error);
@@ -35,7 +35,7 @@ exports.list = async (req, res) => {
     });
     res.json({
       success: true,
-      data: await require('../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
+      data: await require('../../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
       pagination: result.pagination,
       meta: result.meta
     });

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, requireAdmin } = require('../../../middlewares/auth');
-const controller = require('../controllers/proposalSheetSyncController');
+const controller = require('../admin-proposals/dong-bo-google-sheet/controllers/proposalSheetSyncController');
 
 /**
  * @swagger

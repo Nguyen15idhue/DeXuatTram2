@@ -1,5 +1,5 @@
-const grading = require('./proposalGradingService');
-const adminProposals = require('./adminProposalService');
+const grading = require('../../services/proposalGradingService');
+const adminProposals = require('../../services/adminProposalService');
 
 module.exports = async (user) => {
   if (!user) return { role: null };

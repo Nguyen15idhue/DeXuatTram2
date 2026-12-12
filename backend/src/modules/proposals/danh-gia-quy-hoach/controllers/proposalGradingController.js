@@ -1,4 +1,4 @@
-const proposalGradingService = require('../services/proposalGradingService');
+const proposalGradingService = require('../../services/proposalGradingService');
 const scopeFor = require('../services/proposalGradingScope');
 
 exports.list = async (req, res) => {
@@ -31,7 +31,7 @@ exports.list = async (req, res) => {
     });
     res.json({
       success: true,
-      data: await require('../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
+      data: await require('../../../charging-stations/services/workflowStatusTimeService').attachProposalStatusTimes(result.proposals),
       pagination: result.pagination,
       meta: { gradeRole: scope.gradeRole || null, department: scope.department || null }
     });
@@ -45,7 +45,7 @@ exports.detail = async (req, res) => {
   try {
     const scope = await scopeFor(req.user);
     const data = await proposalGradingService.getProposalDetail(req.params.id, scope);
-    const people = await require('../services/proposalPeopleService').enrichProposalPeople(
+    const people = await require('../../services/proposalPeopleService').enrichProposalPeople(
       data.proposal, data.fieldDefinitions, req.user
     );
     res.json({ success: true, data: { ...data, ...people } });
@@ -58,7 +58,7 @@ exports.detail = async (req, res) => {
 exports.filterOptions = async (req, res) => {
   try {
     const scope = await scopeFor(req.user);
-    const data = await require('../services/proposalRequestService').getFilterOptions(scope);
+    const data = await require('../../services/proposalRequestService').getFilterOptions(scope);
     res.json({ success: true, data });
   } catch (error) {
     console.error('Proposal grading filter options error:', error);
@@ -68,7 +68,7 @@ exports.filterOptions = async (req, res) => {
 
 exports.saveDisplayConfig = async (req, res) => {
   try {
-    const fields = await require('../../dynamic-data/services/dynamicUtils').getFieldDefinitionsByEntity('station_proposals');
+    const fields = await require('../../../dynamic-data/services/dynamicUtils').getFieldDefinitionsByEntity('station_proposals');
     const data = await proposalGradingService.saveDisplayConfig(req.body || {}, fields);
     res.json({ success: true, data, message: 'Đã lưu cấu hình hiển thị' });
   } catch (error) {

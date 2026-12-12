@@ -1,4 +1,4 @@
-const service = require('../services/proposalDocumentRecoveryService');
+const service = require('../trinh-ky/services/proposalDocumentRecoveryService');
 let timer;
 exports.start = async () => {
   if (timer) return;

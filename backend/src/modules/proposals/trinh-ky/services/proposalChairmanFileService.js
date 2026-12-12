@@ -1,11 +1,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const JSZip = require('jszip');
-const pool = require('../../../utils/db');
-const fileService = require('../../../services/fileService');
+const pool = require('../../../../utils/db');
+const fileService = require('../../../../services/fileService');
 
 const MAX_FILES = 20;
-const { MAX_UPLOAD_BYTES: MAX_SIZE } = require('../../../utils/uploadLimits');
+const { MAX_UPLOAD_BYTES: MAX_SIZE } = require('../../../../utils/uploadLimits');
 const TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf',
@@ -53,7 +53,7 @@ const validate = async (ids, user, ip) => {
     if (!TYPES[extension] || TYPES[extension] !== file.mime_type) {
       throw err(`File "${file.original_name}" không phải ảnh, Word hoặc PDF được hỗ trợ`);
     }
-    const access = require('../../../controllers/fileController');
+    const access = require('../../../../controllers/fileController');
     if (!access.verifyFileSignature(filePath, file.mime_type)) {
       throw err(`Nội dung file "${file.original_name}" không đúng định dạng`);
     }
@@ -68,7 +68,7 @@ const validate = async (ids, user, ip) => {
 };
 
 const download = async ({ user, id, fileId, ip } = {}) => {
-  const signatures = require('./proposalSignatureService');
+  const signatures = require('../../services/proposalSignatureService');
   await signatures.getDetail({ user, id });
   const files = await list(id);
   if (!files.length) throw err('Đề xuất chưa có file chủ tịch đã ký', 404);
@@ -78,7 +78,7 @@ const download = async ({ user, id, fileId, ip } = {}) => {
   const read = async file => {
     const stored = await fileService.getFilePath(file.id);
     if (!stored || stored.file.status === 'deleted') throw err(`Không tìm thấy file "${file.original_name}"`, 404);
-    if (!await require('../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) {
+    if (!await require('../../../../controllers/fileController').canAccessFile(stored.file, { user, ip })) {
       throw err('Không có quyền tải file chủ tịch đã ký', 403);
     }
     return fs.readFile(stored.filePath);

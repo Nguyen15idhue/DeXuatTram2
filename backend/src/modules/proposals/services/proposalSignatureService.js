@@ -213,7 +213,7 @@ exports.listProposals = async ({
   const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 10));
   const scope = await resolveScope(user);
   const canHandleChairman = scope.canHandleChairman;
-  const filterService = require('./proposalSignatureFilterService');
+  const filterService = require('../trinh-ky/services/proposalSignatureFilterService');
   const validated = filterService.validate({
     ...filters,
     sign_status: filters.sign_status ?? signStatus,
@@ -253,7 +253,7 @@ const signatureSql = {
 
 exports.canReadHistory = async ({ user, id }) => {
   const scope = await resolveScope(user);
-  const filterService = require('./proposalSignatureFilterService');
+  const filterService = require('../trinh-ky/services/proposalSignatureFilterService');
   const access = filterService.tabScope(scope, 'history', signatureSql);
   const [rows] = await pool.query(
     `SELECT p.id FROM station_proposals p WHERE p.id=? AND ${access.where}`, [id, ...access.params]);
@@ -262,7 +262,7 @@ exports.canReadHistory = async ({ user, id }) => {
 
 exports.getFilterOptions = async ({ user, tab = 'all' }) => {
   if (!Object.prototype.hasOwnProperty.call(TAB_STATUSES, tab)) throw err('Tab trình ký không hợp lệ', 400);
-  return require('./proposalSignatureFilterService').options({ scope: await resolveScope(user), tab, sql: signatureSql });
+  return require('../trinh-ky/services/proposalSignatureFilterService').options({ scope: await resolveScope(user), tab, sql: signatureSql });
 };
 
 const loadProposal = async (id) => {
@@ -617,7 +617,7 @@ exports.getDetail = async ({ user, id } = {}) => {
   }
   return {
     ...visibleDetail,
-    chairman_files: await require('./proposalChairmanFileService').list(proposal.id),
+    chairman_files: await require('../trinh-ky/services/proposalChairmanFileService').list(proposal.id),
     progress,
     fieldDefinitions,
     initial_proposal_data: initialProposalData,
@@ -640,7 +640,7 @@ exports.updateChairmanFiles = async ({ user, id, files, expectedFiles, replaceme
     const scope = await resolveScope(user);
     if (scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) throw err('Chỉ Back Office hoặc SUPER_ADMIN được quản lý file chủ tịch', 403);
     if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw err('Đề xuất không hợp lệ', 400);
-    const chairman = require('./proposalChairmanFileService');
+    const chairman = require('../trinh-ky/services/proposalChairmanFileService');
     const ids = chairman.normalizeFiles(files);
     if (!Array.isArray(expectedFiles)) throw err('Thiếu phiên bản danh sách file', 400);
     const expected = chairman.normalizeFiles(expectedFiles);
@@ -1117,7 +1117,7 @@ const uploadSignedFile = async ({ user, id, files, documents: uploadedDocuments,
     throw err('Chưa đủ chữ ký trên toàn bộ tài liệu BCĐX', 400);
   }
 
-  const chairmanFiles = require('./proposalChairmanFileService');
+  const chairmanFiles = require('../trinh-ky/services/proposalChairmanFileService');
   const fileIds = chairmanFiles.normalizeFiles(files, uploadedDocuments);
   await chairmanFiles.validate(fileIds, user, ip);
   const signedFileId = fileIds[0];

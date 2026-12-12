@@ -12,7 +12,7 @@ const approvals = require('../src/modules/proposals/services/proposalApprovalSer
 const signatures = require('../src/modules/proposals/services/proposalSignatureService');
 const requests = require('../src/modules/proposals/services/proposalRequestService');
 const grading = require('../src/modules/proposals/services/proposalGradingService');
-const controller = require('../src/modules/proposals/controllers/adminProposalController');
+const controller = require('../src/modules/proposals/admin-proposals/controllers/adminProposalController');
 
 const profile = (id, role, department, chuc_vu = '') => ({
   id, role, full_name: `Fixture ${id}`, status: 'ACTIVE',

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { token } = require('../src/modules/proposals/services/proposalDetailEditSnapshot');
+const { token } = require('../src/modules/proposals/admin-proposals/sua-chi-tiet/services/proposalDetailEditSnapshot');
 
 test('snapshot token ignores object key order but preserves types and row order', () => {
   const current = {

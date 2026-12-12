@@ -1,5 +1,5 @@
-const proposalService = require('../services/proposalService');
-const proximityService = require('../../maps/services/proximityService');
+const proposalService = require('../../services/proposalService');
+const proximityService = require('../../../maps/services/proximityService');
 const { forMap, canViewMapPoleGroups } = require('../services/proposalMapDisplay');
 
 exports.getAll = async (req, res) => {

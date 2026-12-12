@@ -4,7 +4,7 @@ const pool = require('../src/utils/db');
 const reports = require('../src/modules/proposals/services/proposalReportService');
 const signatures = require('../src/modules/proposals/services/proposalSignatureService');
 const approval = require('../src/modules/proposals/services/proposalApprovalService');
-const chairman = require('../src/modules/proposals/services/proposalChairmanFileService');
+const chairman = require('../src/modules/proposals/trinh-ky/services/proposalChairmanFileService');
 const lifecycle = require('../src/modules/proposals/services/proposalLifecycle');
 const documents = require('../src/modules/proposals/services/proposalReportDocumentService');
 
