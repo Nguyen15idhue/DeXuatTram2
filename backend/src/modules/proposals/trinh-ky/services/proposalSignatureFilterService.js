@@ -82,8 +82,11 @@ const unwrap = (expression) => `IF(JSON_TYPE(${expression})='STRING',
 const field = (key) => `JSON_EXTRACT(p.custom_data,'$.${key}')`;
 const personId = (key, fallback = 'NULL') => {
   const raw = field(key);
-  const id = `COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${unwrap(raw)},'$.id')),JSON_UNQUOTE(${raw}))`;
+  const parsed = unwrap(raw);
+  const nestedId = `JSON_EXTRACT(${parsed},'$.id')`;
+  const id = `COALESCE(JSON_UNQUOTE(${nestedId}),JSON_UNQUOTE(${raw}))`;
   return `(CASE WHEN ${raw} IS NULL OR JSON_TYPE(${raw})='NULL' OR JSON_UNQUOTE(${raw})=''
+    OR (JSON_TYPE(${parsed})='OBJECT' AND (${nestedId} IS NULL OR JSON_TYPE(${nestedId})='NULL' OR JSON_UNQUOTE(${nestedId})=''))
     THEN ${fallback} WHEN ${id} REGEXP '^[1-9][0-9]{0,9}$' THEN CAST(${id} AS UNSIGNED) ELSE NULL END)`;
 };
 const asArray = (expression, allowObject = true) => {
@@ -119,8 +122,18 @@ const tabScope = (scope, tab, sql) => {
       ? "(p.status='SIGNATURE_PENDING' OR (p.status='APPROVED' AND p.signed_file_id IS NOT NULL))"
       : "p.status='SIGNATURE_PENDING'");
     if (tab === 'all' && !scope.isManager) {
-      where.push(`(${sql.MY_CONFIG_SQL}>0${scope.isFinance ? ` OR ${sql.CHAIRMAN_VISIBLE_SQL}` : ''})`);
+      const ancestorIds = [...new Set((scope.signingAncestorIds || []).map(Number)
+        .filter(id => Number.isSafeInteger(id) && id > 0))];
+      const ancestorClause = ancestorIds.length
+        ? ` OR (${[
+          personId('nguoi_phu_trach'),
+          personId('sales_quan_ly'),
+          personId('nguoi_de_xuat', 'p.user_id')
+        ].map(expression => `${expression} IN (${ancestorIds.map(() => '?').join(',')})`).join(' OR ')})`
+        : '';
+      where.push(`(${sql.MY_CONFIG_SQL}>0${scope.isFinance ? ` OR ${sql.CHAIRMAN_VISIBLE_SQL}` : ''}${ancestorClause})`);
       params.push(scope.userId, scope.userId);
+      if (ancestorClause) params.push(...ancestorIds, ...ancestorIds, ...ancestorIds);
     } else if (tab === 'pending') {
       where.push(`(${sql.MY_PENDING_CONFIG_SQL}>0${scope.canHandleChairman ? ` OR ${sql.CHAIRMAN_PENDING_SQL}` : ''})`);
       params.push(scope.userId, scope.userId);

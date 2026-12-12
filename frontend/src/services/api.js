@@ -1203,7 +1203,7 @@ export const proposalSignatureService = {
   },
   async downloadSignedDocument(id, token, options = {}) {
     let query = options.chairman ? (options.fileId ? `?file_id=${encodeURIComponent(options.fileId)}` : '')
-      : options.all ? '?all=1' : options.documentId ? `?document_id=${encodeURIComponent(options.documentId)}` : '';
+      : options.auto ? '?auto=1' : options.all ? '?all=1' : options.documentId ? `?document_id=${encodeURIComponent(options.documentId)}` : '';
     if (options.format === 'pdf') query += `${query ? '&' : '?'}format=pdf`;
     const endpoint = options.chairman ? 'chairman-files' : 'signed-document';
     const response = await fetch(`${API_URL}/admin/proposal-signatures/${id}/${endpoint}${query}`, {

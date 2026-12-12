@@ -22,7 +22,10 @@ const loadService = async (name, mocks) => {
   return module.exports;
 };
 
-const makeHarness = async ({ root, actualStamping = false, failSnapshot = false, finance = false, limitedSigner = false } = {}) => {
+const makeHarness = async ({
+  root, actualStamping = false, failSnapshot = false, finance = false, limitedSigner = false,
+  signingDescendantIds = []
+} = {}) => {
   const proposal = { id: 501, user_id: 7, status: 'SIGNATURE_PENDING', ma_de_xuat: 'TEST', custom_data: {} };
   const configs = [
     { id: 1, proposal_id: 501, document_id: 11, file_id: 101, user_id: 7, created_by: 7, full_name: 'Same Signer', status: actualStamping ? 'SIGNED' : 'PENDING', signature_id: 99, signed_at: '2026-01-02T03:04:05Z', page: 1, pos_x: 0.1, pos_y: 0.2, box_width: 0.3, box_height: 0.25 },
@@ -81,6 +84,8 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
       }
       return [{ affectedRows: 1 }];
     }
+    if (sql.includes('FROM proposal_signature_rounds')) return [[]];
+    if (sql.includes('FROM proposal_initial_signature_configs')) return [[]];
     if (sql.includes('FROM proposal_signature_configs')) return [configs.filter((config) => config.status !== 'CANCELLED').map((config) => ({ ...config }))];
     if (sql.includes('FROM proposal_requests')) return [[]];
     if (sql.includes('FROM field_definitions')) return [[{ key: 'attachment' }]];
@@ -143,10 +148,17 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     ? await loadService('signedDocumentService.js', {
       '../../../utils/db': pool, '../../../services/fileService': fileService, './signatureSnapshotService': snapshots
     })
-    : { validateSignature: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      return { bytes: Buffer.from('snapshot') };
-    } };
+    : {
+      build: async ({ reportFileId, signedFileId }) => ({
+        bytes: Buffer.from(`signed-${reportFileId || signedFileId}`),
+        original_name: `signed-${reportFileId || signedFileId}.pdf`,
+        mime_type: 'application/pdf'
+      }),
+      validateSignature: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return { bytes: Buffer.from('snapshot') };
+      }
+    };
   let approvals;
   const mocks = {
     '../../../utils/db': pool,
@@ -167,6 +179,9 @@ const makeHarness = async ({ root, actualStamping = false, failSnapshot = false,
     },
     '../../documents/services/signedDocumentService': signedDocuments,
     '../../documents/services/signatureSnapshotService': snapshots,
+    '../../identity/accounts/adminUser.service': {
+      getBranchIds: async id => [id, ...signingDescendantIds]
+    },
     '../../../services/fileService': fileService,
     '../../../controllers/fileController': { canAccessFile: async () => true }
   };
@@ -214,6 +229,71 @@ test('Finance reads all completed documents without being a signer but cannot re
   fixture.proposal.status = 'APPROVED';
   fixture.proposal.signed_file_id = 300;
   assert.equal((await fixture.signatures.getDetail({ user, id: 501 })).documents.length, 2);
+});
+
+test('automatic signed-document download returns a single file or a ZIP based on current documents', async (t) => {
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'proposal-auto-download-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const fixture = await makeHarness({ root });
+  fixture.configs.forEach(config => { config.status = 'SIGNED'; });
+  const user = { id: 7, role: 'SUPER_ADMIN' };
+
+  const archive = await fixture.signatures.getSignedDocument({ user, id: 501, auto: true });
+  assert.equal(archive.mime_type, 'application/zip');
+  const zip = await JSZip.loadAsync(archive.bytes);
+  assert.deepEqual(Object.keys(zip.files).filter(name => !zip.files[name].dir).sort(),
+    ['11_signed-101.pdf', '12_signed-102.pdf']);
+
+  fixture.documents.splice(1, 1);
+  fixture.configs.splice(1, 1);
+  const single = await fixture.signatures.getSignedDocument({ user, id: 501, auto: true });
+  assert.equal(single.mime_type, 'application/pdf');
+  assert.equal(single.original_name, 'signed-101.pdf');
+  assert.equal(single.bytes.toString(), 'signed-101');
+
+  fixture.documents.splice(0);
+  fixture.proposal.signed_file_id = 300;
+  const legacy = await fixture.signatures.getSignedDocument({ user, id: 501, auto: true });
+  assert.equal(legacy.mime_type, 'application/pdf');
+  assert.equal(legacy.bytes.toString(), 'signed-300');
+});
+
+test('signing ancestor access is limited to the configured relationships and active signing records', async () => {
+  const fixture = await makeHarness();
+  const canRead = fixture.signatures._internals.isSigningAncestorOfProposal;
+  const user = { id: 1, role: 'SALES' };
+  const ancestorIds = [20, 30];
+
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'SIGNATURE_PENDING', custom_data: { nguoi_phu_trach: { id: 20 } } }
+  }), true);
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'SIGNATURE_PENDING', custom_data: { sales_quan_ly: 30 } }
+  }), true);
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'SIGNATURE_PENDING', user_id: 20, custom_data: { nguoi_de_xuat: '' } }
+  }), true);
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'SIGNATURE_PENDING', user_id: 20, custom_data: { nguoi_de_xuat: { id: null } } }
+  }), true);
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'APPROVED', signed_file_id: 101, user_id: 1, custom_data: {} }
+  }), false);
+  assert.equal(canRead({
+    user, ancestorIds,
+    proposal: { status: 'CANCELLED', user_id: 20, custom_data: {} }
+  }), false);
+
+  const treeFixture = await makeHarness({ signingDescendantIds: [20, 30] });
+  treeFixture.proposal.custom_data = { nguoi_phu_trach: { id: 20 } };
+  assert.equal(await treeFixture.signatures.canReadAsSigningAncestor({ user, id: 501 }), true);
+  treeFixture.proposal.custom_data = { nguoi_phu_trach: { id: 40 } };
+  assert.equal(await treeFixture.signatures.canReadAsSigningAncestor({ user, id: 501 }), false);
 });
 
 test('Finance upload requires every document signed and saves a shared collection before approval', async () => {

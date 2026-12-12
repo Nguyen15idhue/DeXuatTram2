@@ -69,6 +69,13 @@ const canAccessFile = async (file, req) => {
       }
     } catch { /* silent */ }
   }
+  const canReadSigningAncestor = async (proposalId) => {
+    if (!requesterId) return false;
+    return require('../modules/proposals/services/proposalSignatureService').canReadAsSigningAncestor({
+      user: { id: requesterId, role: requesterRole },
+      id: proposalId
+    });
+  };
   const [recoveryReferences] = await pool.query(
     'SELECT proposal_id,document_id,status,preview_file_id FROM proposal_document_recoveries WHERE ? IN (base_file_id,preview_file_id,uploaded_pdf_file_id)', [file.id]);
   if (recoveryReferences.length && !(requesterId && requesterRole === 'SUPER_ADMIN')) {
@@ -87,6 +94,7 @@ const canAccessFile = async (file, req) => {
         "SELECT id FROM proposal_signature_configs WHERE proposal_id=? AND (document_id=? OR (document_id IS NULL AND file_id=?)) AND user_id=? AND status<>'CANCELLED' LIMIT 1",
         [recovery.proposal_id, recovery.document_id, recovery.signing_file_id, requesterId]);
       if (assigned.length) return true;
+      if (await canReadSigningAncestor(recovery.proposal_id)) return true;
       if (['ADMIN','SALES'].includes(requesterRole)
         && (require('../modules/proposals/services/proposalReportService').isFinanceDepartment(requesterDepartment)
           || require('../modules/proposals/services/proposalReportService').isBackOffice(requesterDepartment))
@@ -111,6 +119,7 @@ const canAccessFile = async (file, req) => {
         "SELECT id FROM proposal_signature_configs WHERE proposal_id=? AND user_id=? AND status<>'CANCELLED' LIMIT 1",
         [proposal.proposal_id, requesterId]);
       if (assigned.length) return true;
+      if (await canReadSigningAncestor(proposal.proposal_id)) return true;
       const reports = require('../modules/proposals/services/proposalReportService');
       if (requesterRole === 'SALES' && (reports.isFinanceDepartment(requesterDepartment)
         || reports.isBackOffice(requesterDepartment)) && proposal.signed_file_id) return true;
@@ -131,6 +140,7 @@ const canAccessFile = async (file, req) => {
            AND status<>'CANCELLED' AND (document_id=? OR file_id=?) LIMIT 1`,
         [document.proposal_id, requesterId, document.id, file.id]);
       if (configs.length) return true;
+      if (await canReadSigningAncestor(document.proposal_id)) return true;
       if (['ADMIN', 'SALES'].includes(requesterRole)
         && (require('../modules/proposals/services/proposalReportService').isFinanceDepartment(requesterDepartment)
           || require('../modules/proposals/services/proposalReportService').isBackOffice(requesterDepartment))
@@ -251,7 +261,19 @@ const canAccessFile = async (file, req) => {
       const fid = Number(file.id);
       const reviewService = require('../modules/proposals/services/proposalReviewService');
       const reportService = require('../modules/proposals/services/proposalReportService');
-      const [props] = await pool.query('SELECT user_id, status, review_level, custom_data FROM station_proposals');
+      const [linkedSigningProposals] = await pool.query(
+        `SELECT id AS proposal_id FROM station_proposals WHERE signed_file_id=?
+         UNION SELECT proposal_id FROM proposal_chairman_files WHERE file_id=?
+         UNION SELECT proposal_id FROM proposal_report_documents
+          WHERE is_current=1 AND ? IN (source_file_id,pdf_file_id,signing_file_id,signed_file_id)
+         UNION SELECT proposal_id FROM proposal_document_recoveries
+          WHERE preview_file_id=? AND status IN ('ACTIVE','CONFIRMED')`,
+        [fid, fid, fid, fid]
+      );
+      for (const proposal of linkedSigningProposals) {
+        if (await canReadSigningAncestor(proposal.proposal_id)) return true;
+      }
+      const [props] = await pool.query('SELECT id, user_id, status, review_level, signed_file_id, custom_data FROM station_proposals');
       let branchIds = null;
       if (requesterRole === 'SALES' || requesterRole === 'NPP') {
         const ids = await require('../modules/identity/accounts/adminUser.service').getBranchIds(requesterId);
@@ -278,7 +300,8 @@ const canAccessFile = async (file, req) => {
         isBackOfficeUser = !!reportService.isBackOffice(requesterDepartment);
       } catch { /* silent */ }
       for (const p of props) {
-        if (!containsFileId(p.custom_data, fid)) continue;
+        if (Number(p.signed_file_id) !== fid && !containsFileId(p.custom_data, fid)) continue;
+        if (await canReadSigningAncestor(p.id)) return true;
         const proposalCustom = parseUserCustomData(p.custom_data);
         if (isBackOfficeUser && ['ADMIN', 'SALES'].includes(requesterRole)
           && ['PROPOSAL_REPORT_CREATING', 'PROPOSAL_REPORT_RE_CREATING', 'PROPOSAL_REPORT_UPDATING'].includes(p.status)) return true;
