@@ -29,6 +29,10 @@ function fixture() {
   let offline = false;
   let expiredPassword = false;
   let activityError = null;
+  let deviceLimit = false;
+  const devices = ['c'.repeat(32), 'd'.repeat(32), 'e'.repeat(32)].map((id, index) => ({
+    id, label: `Device ${index + 1}`, isActive: index === 0,
+  }));
   const calls = [];
   const sessionId = 'a'.repeat(32);
   const challengeId = 'b'.repeat(32);
@@ -39,13 +43,19 @@ function fixture() {
     let status = 200;
     let payload = { success: true };
     if (url.endsWith('/login')) {
-      if (expiredPassword) {
+      if (deviceLimit) {
+        status = 409;
+        payload = { success: false, code: 'DEVICE_LIMIT_REACHED', data: { challengeId, devices, expiresIn: 600 } };
+      } else if (expiredPassword) {
         status = 403;
         payload = { success: false, code: 'PASSWORD_CHANGE_REQUIRED', data: { challengeId } };
       } else {
         cookie = sessionId;
         payload = { success: true, data: { sessionId, accessToken: 'access-secret', expiresIn: 900 } };
       }
+    } else if (url.endsWith('/device-login/complete')) {
+      cookie = sessionId;
+      payload = { success: true, data: { sessionId, accessToken: 'device-access', expiresIn: 900 } };
 
     } else if (url.endsWith('/refresh')) {
       if (cookie !== body.sessionId) {
@@ -76,8 +86,39 @@ function fixture() {
     advance: ms => { clock += ms; },
     beforeNextLock: callback => { beforeNextLock = callback; },
     setActivityError: value => { activityError = value; },
+    setDeviceLimit: value => { deviceLimit = value; },
+    devices,
   };
 }
+
+test('fourth device flow keeps the login challenge until a device is explicitly selected', async () => {
+  const f = fixture();
+  f.setDeviceLimit(true);
+  const coordinator = f.make();
+  const response = await coordinator.login('user@example.test', 'password', false);
+  assert.equal(response.code, 'DEVICE_LIMIT_REACHED');
+  const selection = coordinator.getState();
+  assert.equal(selection.status, 'device_selection');
+  assert.equal(selection.devices.length, 3);
+
+  const completed = await coordinator.completeDeviceLogin(selection, f.devices[1].id);
+  assert.equal(completed.success, true);
+  assert.equal(coordinator.getState().status, 'active');
+  assert.equal(coordinator.getState().sessionId, f.sessionId);
+  assert.ok(f.calls.some(call => call.url.endsWith('/device-login/complete') && call.body.deviceId === f.devices[1].id));
+});
+
+test('activity conflict from another device signs out the displaced session', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  await coordinator.login('user@example.test', 'password', false);
+  const active = coordinator.getState();
+  f.setActivityError({ status: 401, code: 'DEVICE_SESSION_CONFLICT' });
+
+  await assert.rejects(coordinator.activity(active), { code: 'DEVICE_SESSION_CONFLICT' });
+  assert.equal(coordinator.getState().status, 'signed_out');
+  assert.equal(coordinator.getState().reason, 'DEVICE_SESSION_CONFLICT');
+});
 
 test('pre-admission limits preserve challenges and merge retry metadata without replay', async () => {
   const values = new Map();

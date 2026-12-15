@@ -1672,7 +1672,7 @@ const RecordDetailPopup = ({
               </button>
               <button
                 className="btn btn-primary"
-                onClick={handleSave}
+                onClick={() => handleSave()}
                 disabled={saving}
               >
                 {saving

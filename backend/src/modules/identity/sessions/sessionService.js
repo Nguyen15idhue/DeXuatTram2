@@ -57,18 +57,51 @@ async function createSessionInTransaction(connection, userId, tokenVersion, reme
     throw new SessionError('SESSION_INVALID');
   }
   if (enforcePasswordPolicy && (await getPasswordStatus(userId, connection, true)).expired) throw new SessionError('PASSWORD_CHANGE_REQUIRED');
+  let device = null;
+  if (protection?.deviceToken) {
+    try {
+      device = await require('../devices/deviceService').claimDeviceForLogin(
+        connection, userId, protection.deviceToken, protection.deviceType
+      );
+    } catch (error) {
+      if (error.code === 'DEVICE_LIMIT_REACHED') {
+        error.loginContext = {
+          userId, tokenVersion, remember, deviceToken: protection.deviceToken,
+          deviceType: protection.deviceType,
+        };
+      }
+      throw error;
+    }
+  }
   await connection.query(
-    `INSERT INTO auth_sessions (id, user_id, token_version, refresh_hash, remember, created_at, last_activity_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY))`,
-    [id, userId, tokenVersion, hash, remember ? 1 : 0, remember ? 30 : 7]
+    `INSERT INTO auth_sessions (id, user_id, device_id, token_version, refresh_hash, remember, created_at, last_activity_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY))`,
+    [id, userId, device?.deviceId || null, tokenVersion, hash, remember ? 1 : 0, remember ? 30 : 7]
   );
-  if (protection) await require('../security/authAbuseService').clearPair(connection, userId, protection.ip, protection.grantId);
+  if (protection?.ip) await require('../security/authAbuseService').clearPair(connection, userId, protection.ip, protection.grantId);
   const expiresAt = await getExpiry(connection, id);
-  return { id, token, expiresAt };
+  return { id, token, expiresAt, ...(device ? { deviceToken: device.deviceToken } : {}) };
 }
 
 async function createSession(userId, tokenVersion, remember, enforcePasswordPolicy = false, protection) {
   return transaction(connection => createSessionInTransaction(connection, userId, tokenVersion, remember, enforcePasswordPolicy, protection));
+}
+
+async function releaseDeviceIfUnused(connection, userId, deviceId) {
+  if (!deviceId) return;
+  const [rows] = await connection.query(
+    `SELECT 1 FROM auth_sessions
+      WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL
+        AND expires_at > UTC_TIMESTAMP(3) LIMIT 1`,
+    [userId, deviceId]
+  );
+  if (!rows.length) {
+    await connection.query('DELETE FROM auth_device_presence WHERE user_id = ? AND device_id = ?', [userId, deviceId]);
+    await connection.query(
+      'UPDATE auth_devices SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND id = ? AND revoked_at IS NULL',
+      [userId, deviceId]
+    );
+  }
 }
 
 async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = false) {
@@ -120,6 +153,14 @@ async function rotateRefreshToken(token, interacted, enforcePasswordPolicy = fal
     }
     if (enforcePasswordPolicy && (await getPasswordStatus(session.user_id, connection, true)).expired) {
       return { error: 'PASSWORD_CHANGE_REQUIRED' };
+    }
+    if (session.device_id) {
+      try {
+        await require('../devices/deviceService').assertNoOtherActiveDevice(connection, session.user_id, session.device_id);
+      } catch (error) {
+        if (error.code === 'DEVICE_IN_USE') return { error: 'DEVICE_SESSION_CONFLICT', diagnostic: 'another_device_active' };
+        throw error;
+      }
     }
     const abuse = require('../security/authAbuseService');
     await abuse.consume([abuse.rate('refresh_session', session.id, 30, abuse.MINUTE)], connection);
@@ -190,6 +231,16 @@ async function recordActivity(token, id, userId, tokenVersion, enforcePasswordPo
     if (enforcePasswordPolicy && (await getPasswordStatus(userId, connection, true)).expired) {
       throw new SessionError('PASSWORD_CHANGE_REQUIRED');
     }
+    if (session.device_id) {
+      try {
+        await require('../devices/deviceService').claimDeviceForActivity(connection, userId, session.device_id);
+      } catch (error) {
+        if (error.code === 'DEVICE_IN_USE' || error.code === 'DEVICE_SESSION_CONFLICT') {
+          throw new SessionError('DEVICE_SESSION_CONFLICT', 'another_device_active');
+        }
+        throw error;
+      }
+    }
     if (grace) {
       // Cookie trong browser bị mất bản mới (Set-Cookie của refresh trước không tới).
       // Rotate tại đây để trả cookie mới và tự chữa phiên ngay lần tương tác kế tiếp.
@@ -227,10 +278,15 @@ async function deleteExpiredSessions(limit = 100) {
 
 async function revokeSession(id, userId) {
   if (!/^[0-9a-f]{32}$/.test(id) || !Number.isSafeInteger(userId) || userId < 1) throw new TypeError('Invalid session parameters');
-  await pool.query(
-    "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
-    [id, userId]
-  );
+  await transaction(async connection => {
+    await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+    await connection.query(
+      "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+      [id, userId]
+    );
+    const [rows] = await connection.query('SELECT device_id FROM auth_sessions WHERE id = ? AND user_id = ?', [id, userId]);
+    await releaseDeviceIfUnused(connection, userId, rows[0]?.device_id);
+  });
 }
 
 async function revokeSessionWithToken(token, id, userId, tokenVersion) {
@@ -242,6 +298,7 @@ async function revokeSessionWithToken(token, id, userId, tokenVersion) {
       "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ?",
       [id]
     );
+    await releaseDeviceIfUnused(connection, userId, locked.session.device_id);
     return true;
   });
   if (!revoked) throw new SessionError('SESSION_INVALID');
@@ -260,7 +317,7 @@ async function revokeSessionWithCookie(token, expectedId) {
     const [users] = await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [lookup[0].user_id]);
     if (!users.length) return true;
     const [rows] = await connection.query(
-      `SELECT refresh_hash, revoked_at
+      `SELECT refresh_hash, revoked_at, device_id
        FROM auth_sessions WHERE id = ? AND user_id = ? FOR UPDATE`,
       [expectedId, lookup[0].user_id]
     );
@@ -275,12 +332,14 @@ async function revokeSessionWithCookie(token, expectedId) {
         "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout_hash_mismatch' WHERE id = ? AND revoked_at IS NULL",
         [expectedId]
       );
+      await releaseDeviceIfUnused(connection, lookup[0].user_id, session.device_id);
       return true;
     }
     await connection.query(
       "UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ? AND revoked_at IS NULL",
       [expectedId]
     );
+    await releaseDeviceIfUnused(connection, lookup[0].user_id, session.device_id);
     return true;
   });
   if (!revoked) throw new SessionError('SESSION_INVALID', 'logout_session_or_credential_invalid');
@@ -292,7 +351,11 @@ async function assertActiveSession(id, userId, tokenVersion) {
     throw new SessionError('SESSION_INVALID');
   }
   const [rows] = await pool.query(
-    `SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id
+    `SELECT s.device_id,
+            p.device_id AS active_device_id,
+            (p.lease_until > UTC_TIMESTAMP(3)) AS other_device_active
+       FROM auth_sessions s JOIN users u ON u.id = s.user_id
+       LEFT JOIN auth_device_presence p ON p.user_id = s.user_id AND p.device_id <> s.device_id
      WHERE s.id = ? AND s.user_id = ? AND s.token_version = ?
        AND u.token_version = s.token_version AND u.status = 'ACTIVE'
        AND s.revoked_at IS NULL AND s.expires_at > UTC_TIMESTAMP(3)
@@ -300,6 +363,9 @@ async function assertActiveSession(id, userId, tokenVersion) {
     [id, userId, tokenVersion]
   );
   if (!rows.length) throw new SessionError('SESSION_INVALID');
+  if (rows[0].device_id && rows[0].other_device_active) {
+    throw new SessionError('DEVICE_SESSION_CONFLICT', 'another_device_active');
+  }
 }
 
 module.exports = { SessionError, refreshGraceSeconds, createSession, createSessionInTransaction, rotateRefreshToken, recordActivity, deleteExpiredSessions, revokeSession, revokeSessionWithToken, revokeSessionWithCookie, assertActiveSession };

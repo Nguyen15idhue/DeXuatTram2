@@ -804,6 +804,10 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
     const graceMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '276-auth-refresh-grace.sql'), 'utf8');
     await setup.query(graceMigration);
     await setup.query(graceMigration);
+    const deviceMigration = fs.readFileSync(path.join(__dirname, '..', '..', 'database', '277-auth-device-limits.sql'), 'utf8');
+    await runMigrationWithDelimiters(setup, deviceMigration);
+    await runMigrationWithDelimiters(setup, deviceMigration);
+    await require('./deviceLimitChecks')(setup);
 
     const initial = await sessions.createSession(1, 0, false);
     assert.ok(Math.abs(initial.expiresAt.getTime() - Date.now() - 7 * 86400000) < 10000);
@@ -984,6 +988,9 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.match(setCookie, /SameSite=Strict/i);
       assert.match(setCookie, /Path=\/api\/auth\/session/i);
       const cookie = setCookie.split(';')[0];
+      const deviceCookieMatch = /(?:^|,\s*)(tmt_device_local)=([^;]+)/.exec(setCookie);
+      assert.ok(deviceCookieMatch);
+      const deviceCookie = `${deviceCookieMatch[1]}=${deviceCookieMatch[2]}`;
       const loginData = (await login.json()).data;
       assert.equal(loginData.expiresIn, 900);
       assert.equal((await request('/api/admin/reports', loginData.accessToken)).status, 200);
@@ -1050,14 +1057,14 @@ test('refresh rotation, inactivity, replay and revocation use MySQL atomically',
       assert.equal((await post('/api/auth/session/activity', { cookie: portalCookie, access: portalAccess })).status, 200);
       assert.equal((await post('/api/auth/session/logout', { cookie: portalCookie, body: { sessionId: portalLoginData.sessionId } })).status, 200);
 
-      const lockedLogin = await post('/api/auth/session/login', { body: loginBody });
+      const lockedLogin = await post('/api/auth/session/login', { body: loginBody, cookie: deviceCookie });
       const lockedCookie = lockedLogin.headers.get('set-cookie').split(';')[0];
       const lockedLoginData = (await lockedLogin.json()).data;
       await setup.query("UPDATE users SET status = 'LOCKED', token_version = token_version + 1 WHERE id = 1");
       assert.equal((await post('/api/auth/session/logout', { cookie: lockedCookie, body: { sessionId: lockedLoginData.sessionId } })).status, 200);
       await setup.query("UPDATE users SET status = 'ACTIVE', token_version = token_version - 1 WHERE id = 1");
 
-      const replayLogin = await post('/api/auth/session/login', { body: loginBody });
+      const replayLogin = await post('/api/auth/session/login', { body: loginBody, cookie: deviceCookie });
       const replayCookie = replayLogin.headers.get('set-cookie').split(';')[0];
       const replayId = (await replayLogin.json()).data.sessionId;
       const replayRotation = await post('/api/auth/session/refresh', { cookie: replayCookie, body: { sessionId: replayId } });
