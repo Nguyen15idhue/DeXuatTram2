@@ -41,9 +41,13 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw new SessionCoordinatorError('INVALID_STATE', 'Dữ liệu phiên thử nghiệm không hợp lệ.');
     }
     if (!state || typeof state.generation !== 'string' ||
-        !['active', 'signed_out', 'uncertain', 'challenge', 'otp'].includes(state.status) ||
+        !['active', 'signed_out', 'uncertain', 'challenge', 'otp', 'device_selection'].includes(state.status) ||
         (state.status === 'active' && !/^[0-9a-f]{32}$/.test(state.sessionId)) ||
         (state.status === 'challenge' && !/^[0-9a-f]{32}$/.test(state.challengeId)) ||
+        (state.status === 'device_selection' &&
+          (!/^[0-9a-f]{32}$/.test(state.challengeId || '') || !Array.isArray(state.devices) ||
+            state.devices.length !== 3 || state.devices.some(device =>
+              !/^[0-9a-f]{32}$/i.test(device.id || '') || typeof device.label !== 'string'))) ||
         (state.status === 'otp' && (!/^[0-9a-f]{32}$/.test(state.challengeId) ||
           !Number.isSafeInteger(state.otpGeneration) || state.otpGeneration < 1 ||
           (state.trustEnabled !== undefined && typeof state.trustEnabled !== 'boolean') ||
@@ -222,6 +226,18 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       writeState(newState('challenge', { challengeId }));
       return result.payload;
     }
+    if (result.status === 409 && result.payload?.code === 'DEVICE_LIMIT_REACHED' &&
+        /^[0-9a-f]{32}$/.test(result.payload?.data?.challengeId || '') &&
+        Array.isArray(result.payload.data.devices) && result.payload.data.devices.length === 3 &&
+        result.payload.data.devices.every(device =>
+          /^[0-9a-f]{32}$/i.test(device.id || '') && typeof device.label === 'string')) {
+      writeState(newState('device_selection', {
+        challengeId: result.payload.data.challengeId,
+        devices: result.payload.data.devices,
+        expiresAt: new Date(now() + Number(result.payload.data.expiresIn || 600) * 1000).toISOString(),
+      }));
+      return result.payload;
+    }
     if (result.status >= 200 && result.status < 300 && result.payload?.success === true) {
       const sessionId = result.payload.data?.sessionId;
       if (!/^[0-9a-f]{32}$/.test(sessionId || '')) {
@@ -308,9 +324,45 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         writeState(newState('signed_out'));
         return result.payload;
       }
+
       if (action === 'verify' || action === 'resend') {
         const accepted = acceptAuthResult(result);
         if (accepted) return accepted;
+      }
+      return result.payload;
+    });
+  }
+
+  async function completeDeviceLogin(expected, deviceId) {
+    return withLock(async () => {
+      const current = readState();
+      if (!expected || current?.status !== 'device_selection' ||
+          current.generation !== expected.generation || current.challengeId !== expected.challengeId ||
+          !current.devices.some(device => device.id === deviceId)) {
+        throw new SessionCoordinatorError('CHALLENGE_CHANGED', 'Yêu cầu chọn thiết bị đã thay đổi. Vui lòng đăng nhập lại.');
+      }
+      const result = await post('device-login/complete', {
+        challengeId: current.challengeId, deviceId,
+      }, undefined, MAIL_REQUEST_TIMEOUT_MS);
+      if (result.status === 401) {
+        writeState(newState('signed_out'));
+        return result.payload;
+      }
+      const accepted = acceptAuthResult(result);
+      return accepted || result.payload;
+    });
+  }
+
+  async function cancelDeviceLogin(expected) {
+    return withLock(async () => {
+      const current = readState();
+      if (!expected || current?.status !== 'device_selection' ||
+          current.generation !== expected.generation || current.challengeId !== expected.challengeId) {
+        throw new SessionCoordinatorError('CHALLENGE_CHANGED', 'Yêu cầu chọn thiết bị đã thay đổi.');
+      }
+      const result = await post('device-login/cancel', { challengeId: current.challengeId });
+      if ((result.status === 200 && result.payload?.success === true) || result.status === 401) {
+        writeState(newState('signed_out'));
       }
       return result.payload;
     });
@@ -342,8 +394,10 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
       throw new SessionCoordinatorError('PASSWORD_CHANGE_REQUIRED', 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.');
     }
     if (result.status === 401) {
-      writeState(newState('signed_out', { reason: 'SESSION_INVALID' }));
-      throw new SessionCoordinatorError('SESSION_INVALID', 'Phiên không hợp lệ hoặc đã hết hạn.');
+      const code = result.payload?.code === 'DEVICE_SESSION_CONFLICT'
+        ? 'DEVICE_SESSION_CONFLICT' : 'SESSION_INVALID';
+      writeState(newState('signed_out', { reason: code }));
+      throw new SessionCoordinatorError(code, result.payload?.message || 'Phiên không hợp lệ hoặc đã hết hạn.');
     }
     if (result.status !== 200 || result.payload?.success !== true) {
       throw new SessionCoordinatorError(
@@ -375,7 +429,8 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
           credential = null;
           notify();
         }
-      } else if (code === 'SESSION_INVALID' || code === 'PASSWORD_CHANGE_REQUIRED') {
+      } else if (code === 'SESSION_INVALID' || code === 'PASSWORD_CHANGE_REQUIRED' ||
+          code === 'DEVICE_SESSION_CONFLICT') {
         writeState(newState('signed_out', { reason: code }));
       }
       throw new SessionCoordinatorError(code, message || 'Không thể xác thực phiên.');
@@ -410,10 +465,13 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
         throw authResponseError(result, 'Không thể ghi nhận hoạt động. Vui lòng thử lại sau.');
       }
       if (result.status === 401 || result.payload?.code === 'PASSWORD_CHANGE_REQUIRED') {
+        const code = result.payload?.code === 'DEVICE_SESSION_CONFLICT'
+          ? 'DEVICE_SESSION_CONFLICT'
+          : result.payload?.code === 'PASSWORD_CHANGE_REQUIRED' ? 'PASSWORD_CHANGE_REQUIRED' : 'SESSION_INVALID';
         writeState(newState('signed_out', {
-          reason: result.payload?.code === 'PASSWORD_CHANGE_REQUIRED' ? 'PASSWORD_CHANGE_REQUIRED' : 'SESSION_INVALID',
+          reason: code,
         }));
-        throw new SessionCoordinatorError(result.payload?.code || 'SESSION_INVALID', result.payload?.message || 'Phiên đã hết hạn.');
+        throw new SessionCoordinatorError(code, result.payload?.message || 'Phiên đã hết hạn.');
       }
       if (result.status !== 200 || result.payload?.success !== true) {
         throw new SessionCoordinatorError(
@@ -507,6 +565,8 @@ export function createSessionCoordinator({ storage, locks, fetch: request, now =
     login: (identifier, password, remember) => authenticate('login', { email: identifier, password, remember }),
     register: (full_name, email, phone, password) => authenticate('register', { full_name, email, phone, password }),
     verifyOtp: (expected, code, trustBrowser) => otpAction('verify', expected, { code, trustBrowser }),
+    completeDeviceLogin,
+    cancelDeviceLogin,
     resendOtp: expected => otpAction('resend', expected),
     cancelOtp: expected => otpAction('cancel', expected),
     abandonOtp: expected => withLock(async () => {

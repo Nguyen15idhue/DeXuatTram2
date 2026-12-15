@@ -155,6 +155,7 @@ app.use('/api/admin/security-audit', adminLimiter, require('./modules/identity/s
 if (sessionConfig) {
   const { createSessionRoutes } = require('./modules/identity/sessions/session.routes');
   app.use('/api/auth/session', createSessionRoutes({ ...sessionConfig, enforcePasswordPolicy: true }));
+  app.use('/api/auth/devices', require('./modules/identity/devices/device.routes')({ origin: sessionConfig.origin }));
   app.use('/api/admin/auth-sessions', adminLimiter, require('./modules/identity/sessions/sessionAdmin.routes'));
   if (require('./modules/identity/credentials/emailOtpConfig').isEmailOtpEnabled()) {
     app.use('/api/auth/trusted-browsers', adminLimiter, require('./modules/identity/trusted-browsers/trustedBrowser.routes'));

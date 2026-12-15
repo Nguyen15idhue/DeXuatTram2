@@ -14,6 +14,7 @@ const { isEmailOtpEnabled } = require('../credentials/emailOtpConfig');
 const otp = require('../credentials/emailOtpService');
 const abuse = require('../security/authAbuseService');
 const protection = require('../security/authAbuse.middleware');
+const devices = require('../devices/deviceService');
 
 const COOKIE_NAME = 'tmt_refresh';
 const CHALLENGE_COOKIE_NAME = 'tmt_password_change';
@@ -41,6 +42,10 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   const localCookies = parsedOrigin.protocol === 'http:';
   const otpCookieName = localCookies ? 'tmt_login_local' : '__Host-tmt_login';
   const browserCookieName = localCookies ? 'tmt_browser_local' : '__Host-tmt_browser';
+  const deviceCookieName = localCookies ? 'tmt_device_local' : '__Host-tmt_device';
+  const pendingDeviceCookieName = localCookies ? 'tmt_device_pending_local' : '__Host-tmt_device_pending';
+  const deviceLoginCookieName = localCookies ? 'tmt_device_login_local' : '__Host-tmt_device_login';
+  const deviceCookieOptions = { ...browserCookieOptions, maxAge: 365 * 86400000 };
   const router = express.Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -76,6 +81,26 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     if (!Number.isFinite(maxAge) || maxAge <= 0) throw new sessions.SessionError('SESSION_INVALID');
     res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge });
   };
+  const getDeviceContext = req => ({
+    deviceToken: readCookie(req, deviceCookieName) || devices.newToken(),
+    deviceType: devices.detectDeviceType(req.get('User-Agent')),
+  });
+  const clearDeviceLoginCookies = res => {
+    res.clearCookie(pendingDeviceCookieName, browserCookieOptions);
+    res.clearCookie(deviceLoginCookieName, browserCookieOptions);
+  };
+  const deviceSelectionRequired = async (res, context, browserToken) => {
+    const pending = await devices.createLoginReplacement(context);
+    res.cookie(pendingDeviceCookieName, context.deviceToken, { ...browserCookieOptions, maxAge: 10 * 60000 });
+    res.cookie(deviceLoginCookieName, pending.challengeToken, { ...browserCookieOptions, maxAge: 10 * 60000 });
+    if (browserToken) res.cookie(browserCookieName, browserToken, { ...browserCookieOptions, maxAge: 30 * 86400000 });
+    return res.status(409).json({
+      success: false,
+      code: 'DEVICE_LIMIT_REACHED',
+      message: 'Đã đăng nhập trên 3 thiết bị. Hãy chọn một thiết bị để đăng xuất.',
+      data: { challengeId: pending.challengeId, devices: pending.devices, expiresIn: 600 },
+    });
+  };
   const accessToken = ({ id, userId, tokenVersion }) =>
     signAccessToken({ userId, sessionId: id, tokenVersion }, secret);
   const fail = (res, error, req) => {
@@ -96,7 +121,16 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
       if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
         return res.status(403).json({ success: false, code: error.code, message: 'Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu' });
       }
+      if (error.code === 'DEVICE_SESSION_CONFLICT') {
+        return res.status(401).json({ success: false, code: error.code, message: 'Phiên này đã được đăng xuất vì tài khoản đang hoạt động trên thiết bị khác.' });
+      }
       return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
+    }
+    if (error instanceof devices.DeviceError) {
+      return res.status(error.status).json({
+        success: false, code: error.code, message: error.message,
+        ...(error.data ? { data: error.data } : {}),
+      });
     }
     if (error instanceof passwordChanges.PasswordChangeError) {
       if (error.code === 'ACCOUNT_CHANGED') return res.status(409).json({ success: false, code: error.code, message: 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại' });
@@ -117,6 +151,10 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
   };
   const finishSession = (res, session, status = 200) => {
     setCookie(res, session.token, session.expiresAt);
+    if (session.deviceToken) {
+      res.cookie(deviceCookieName, session.deviceToken, deviceCookieOptions);
+    }
+    clearDeviceLoginCookies(res);
     return res.status(status).json({ success: true, data: {
       accessToken: accessToken(session), sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS,
     } });
@@ -182,8 +220,14 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         return res.status(400).json({ success: false, code: 'INVALID_CREDENTIALS', message: 'Email/Số điện thoại hoặc mật khẩu không đúng' });
       }
       if (user.status !== 'ACTIVE') return res.status(403).json({ success: false, code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị khóa' });
+      const device = getDeviceContext(req);
       if (isEmailOtpEnabled()) {
-        const trusted = await otp.authenticateTrusted(user, readCookie(req, browserCookieName), remember, enforcePasswordPolicy, req.ip);
+        const trusted = await otp.authenticateTrusted(
+          user, readCookie(req, browserCookieName), remember, enforcePasswordPolicy, req.ip, device
+        );
+        if (trusted?.deviceLimit) {
+          return await deviceSelectionRequired(res, trusted.deviceLimit, trusted.browserToken);
+        }
         if (trusted) return finishSession(res, trusted);
         return otpRequired(res, await otp.begin(user, remember, req.ip));
       }
@@ -197,14 +241,19 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
           data: { challengeId: challenge.id },
         });
       }
-      const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy, { ip: req.ip });
-      const token = accessToken({ id: session.id, userId: user.id, tokenVersion: user.token_version || 0 });
-      setCookie(res, session.token, session.expiresAt);
+      const session = await sessions.createSession(user.id, user.token_version || 0, remember, enforcePasswordPolicy, { ip: req.ip, ...device });
       void require('../security/securityAuditService').recordBestEffort({
         actorId: user.id, userId: user.id, action: 'login_success',
       }).catch(error => console.error('[SecurityAudit] Lỗi sự kiện đăng nhập:', error.name));
-      return res.json({ success: true, data: { accessToken: token, sessionId: session.id, expiresIn: ACCESS_LIFETIME_SECONDS } });
+      return finishSession(res, { ...session, userId: user.id, tokenVersion: user.token_version || 0 });
     } catch (error) {
+      if (error.code === 'DEVICE_LIMIT_REACHED' && error.loginContext) {
+        try {
+          return await deviceSelectionRequired(res, error.loginContext);
+        } catch (selectionError) {
+          return fail(res, selectionError, req);
+        }
+      }
       return fail(res, error);
     }
   });
@@ -273,7 +322,9 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         const [created] = await pool.query('SELECT * FROM users WHERE id=?', [user.id]);
         return otpRequired(res, await otp.begin(created[0], remember, req.ip));
       }
-      const session = await sessions.createSessionInTransaction(connection, user.id, 0, remember, enforcePasswordPolicy);
+      const session = await sessions.createSessionInTransaction(
+        connection, user.id, 0, remember, enforcePasswordPolicy, { ...getDeviceContext(req) }
+      );
       const token = accessToken({ id: session.id, userId: user.id, tokenVersion: 0 });
       await connection.commit();
       setCookie(res, session.token, session.expiresAt);
@@ -329,7 +380,7 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
     try {
       const result = await otp.verify(req.body?.challengeId, readCookie(req, otpCookieName),
         req.body?.generation, req.body?.code, req.body?.trustBrowser,
-        readCookie(req, browserCookieName), enforcePasswordPolicy, req.ip);
+        readCookie(req, browserCookieName), enforcePasswordPolicy, req.ip, getDeviceContext(req));
       res.clearCookie(otpCookieName, browserCookieOptions);
       if (result.passwordChallenge) {
         const challenge = result.passwordChallenge;
@@ -337,9 +388,89 @@ function createSessionRoutes({ origin, secret, allowInsecureLocal = false, enfor
         return res.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED',
           message: 'Mật khẩu đã hết hạn. Vui lòng đổi mật khẩu.', data: { challengeId: challenge.id } });
       }
+      if (result.deviceLimit) {
+        return await deviceSelectionRequired(res, result.deviceLimit, result.browserToken);
+      }
       if (result.browserToken) res.cookie(browserCookieName, result.browserToken, { ...browserCookieOptions, maxAge: 30 * 86400000 });
-      return finishSession(res, result);
+      return finishSession(res, {
+        ...result, userId: challenge.user_id, tokenVersion: challenge.token_version,
+      });
     } catch (error) { return fail(res, error); }
+  });
+
+  /**
+   * @swagger
+   * /api/auth/session/device-login/complete:
+   *   post:
+   *     tags: [Auth]
+   *     summary: Đăng xuất một thiết bị cũ và hoàn tất đăng nhập trên thiết bị mới
+   *     description: Cần challenge cookie HttpOnly, device-pending cookie, Origin chính xác và X-TMT-Session là 1.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [challengeId, deviceId]
+   *             properties:
+   *               challengeId:
+   *                 type: string
+   *               deviceId:
+   *                 type: string
+   *     responses:
+   *       200:
+   *         description: Đã thu hồi thiết bị cũ và tạo phiên đăng nhập mới
+   *       401:
+   *         description: Challenge không hợp lệ hoặc đã hết hạn
+   *       409:
+   *         description: Đang có thiết bị khác hoạt động
+   */
+  router.post('/device-login/complete', protection.existing(sessionLoginLimiter), async (req, res) => {
+    const challengeId = req.body?.challengeId;
+    const deviceId = req.body?.deviceId;
+    if (!/^[0-9a-f]{32}$/i.test(challengeId || '') || !/^[0-9a-f]{32}$/i.test(deviceId || '')) {
+      return res.status(400).json({ success: false, code: 'DEVICE_CHALLENGE_INVALID', message: 'Yêu cầu chọn thiết bị không hợp lệ.' });
+    }
+    const challengeToken = readCookie(req, deviceLoginCookieName);
+    const deviceToken = readCookie(req, pendingDeviceCookieName);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const challenge = await devices.lockLoginReplacement(connection, challengeId, challengeToken, deviceToken);
+      await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [challenge.user_id]);
+      const presence = await devices.getPresence(connection, challenge.user_id, true);
+      if (presence?.is_active && presence.device_id !== deviceId) {
+        throw new devices.DeviceError('DEVICE_IN_USE', 'Tài khoản đang hoạt động trên một thiết bị khác.', 409);
+      }
+      await devices.revokeDeviceInTransaction(connection, challenge.user_id, deviceId);
+      const session = await sessions.createSessionInTransaction(
+        connection, challenge.user_id, challenge.token_version, Boolean(challenge.remember),
+        enforcePasswordPolicy, { ip: req.ip, deviceToken, deviceType: challenge.device_type }
+      );
+      await connection.query(
+        'UPDATE auth_device_login_challenges SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ? AND consumed_at IS NULL',
+        [challenge.id]
+      );
+      await connection.commit();
+      return finishSession(res, { ...session, userId: user.id, tokenVersion: 0 }, 201);
+    } catch (error) {
+      await connection.rollback();
+      return fail(res, error, req);
+    } finally {
+      connection.release();
+    }
+  });
+
+  router.post('/device-login/cancel', protection.existing(sessionLoginLimiter), async (req, res) => {
+    try {
+      await devices.cancelLoginReplacement(
+        req.body?.challengeId, readCookie(req, deviceLoginCookieName)
+      );
+      clearDeviceLoginCookies(res);
+      return res.json({ success: true });
+    } catch (error) {
+      return fail(res, error, req);
+    }
   });
 
   /**
