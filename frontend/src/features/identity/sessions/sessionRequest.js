@@ -134,7 +134,7 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
         response = await send(token);
         prepared.assertCurrent();
         payload = await readAuthPayload(response);
-        if (['ACCESS_TOKEN_INVALID', 'SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED', 'DEVICE_SESSION_CONFLICT'].includes(payload?.code)) {
+        if (['ACCESS_TOKEN_INVALID', 'SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
           try {
             await prepared.coordinator.observeAuthFailure(prepared.expected, token, payload.code, payload.message);
           } catch (error) {
@@ -149,7 +149,7 @@ export function createSessionRequest({ enabled, getCoordinator, request, origin 
         // để caller xử lý (hiển thị thông báo phiên hết hạn).
         return guardedResponse(response, prepared.assertCurrent);
       }
-    } else if (['SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED', 'DEVICE_SESSION_CONFLICT'].includes(payload?.code)) {
+    } else if (['SESSION_INVALID', 'PASSWORD_CHANGE_REQUIRED'].includes(payload?.code)) {
       try {
         await prepared.coordinator.observeAuthFailure(prepared.expected, prepared.token, payload.code, payload.message);
       } catch (error) {

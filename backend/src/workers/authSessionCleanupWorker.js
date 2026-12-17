@@ -9,9 +9,6 @@ function start() {
     try {
       await sessions.deleteExpiredSessions(100);
       await passwordChanges.deleteExpiredChallenges(100);
-      const devices = require('../modules/identity/devices/deviceService');
-      await devices.deleteExpiredLoginChallenges(100);
-      await devices.deleteOldRevokedDevices(100);
       if (require('../modules/identity/credentials/emailOtpConfig').isEmailOtpEnabled()) {
         const pool = require('../utils/db');
         await pool.query('DELETE FROM auth_login_challenges WHERE expires_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 30 MINUTE) ORDER BY expires_at LIMIT 100');

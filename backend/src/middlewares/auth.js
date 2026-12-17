@@ -67,13 +67,6 @@ const requireAuth = async (req, res, next) => {
         await sessionService.assertActiveSession(decoded.sessionId, decoded.id, decoded.tokenVersion);
       } catch (error) {
         if (error instanceof sessionService.SessionError) {
-          if (error.code === 'DEVICE_SESSION_CONFLICT') {
-            return res.status(401).json({
-              success: false,
-              code: error.code,
-              message: 'Phiên này đã được đăng xuất vì tài khoản đang hoạt động trên thiết bị khác.'
-            });
-          }
           return res.status(401).json({ success: false, code: 'SESSION_INVALID', message: 'Phiên đăng nhập đã hết hạn' });
         }
         throw error;
