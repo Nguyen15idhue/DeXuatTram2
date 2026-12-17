@@ -6,7 +6,6 @@ import { LogIn } from "lucide-react";
 import { recoveryAvailable } from "../../../features/identity/password-recovery/recoveryCoordinator";
 import { sessionMode } from "../../../features/identity/sessions/sessionMode";
 import useAuthRetry from "../../../features/identity/authentication/useAuthRetry";
-import DeviceReplacementForm from "../../../features/identity/devices/DeviceReplacementForm";
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState("");
@@ -20,7 +19,6 @@ const LoginPage = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [trustBrowser, setTrustBrowser] = useState(false);
-  const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [clock, setClock] = useState(Date.now());
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
@@ -35,8 +33,6 @@ const LoginPage = () => {
     retrySession,
     changeExpiredPassword,
     verifyOtp,
-    completeDeviceLogin,
-    cancelDeviceLogin,
     resendOtp,
     cancelOtp,
     abandonOtp,
@@ -75,12 +71,9 @@ const LoginPage = () => {
   useEffect(() => {
     setOtpCode("");
     setTrustBrowser(false);
-    if (sessionState?.status === "device_selection") {
-      setSelectedDeviceId(sessionState.devices[0]?.id || "");
-    }
     if (sessionState?.status === "otp" || sessionState?.status === "challenge")
       setPassword("");
-    if (!["otp", "device_selection"].includes(sessionState?.status)) return undefined;
+    if (sessionState?.status !== "otp") return undefined;
     setClock(Date.now());
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -108,8 +101,7 @@ const LoginPage = () => {
       } else {
         if (
           result.code !== "PASSWORD_CHANGE_REQUIRED" &&
-          result.code !== "OTP_REQUIRED" &&
-          result.code !== "DEVICE_LIMIT_REACHED"
+          result.code !== "OTP_REQUIRED"
         )
           setError(result.message);
       }
@@ -150,7 +142,7 @@ const LoginPage = () => {
       if (result.success && action === "verify") navigateAfterLogin();
       else if (
         !result.success &&
-        !["OTP_REQUIRED", "PASSWORD_CHANGE_REQUIRED", "DEVICE_LIMIT_REACHED"].includes(result.code)
+        !["OTP_REQUIRED", "PASSWORD_CHANGE_REQUIRED"].includes(result.code)
       ) {
         setError(result.message || "Không thể xử lý yêu cầu OTP.");
       }
@@ -159,36 +151,6 @@ const LoginPage = () => {
       setError(cause.message || "Không thể xử lý yêu cầu OTP.");
     } finally {
       setOtpCode("");
-      setLoading(false);
-    }
-  };
-
-  const handleDeviceLogin = async (e) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      const result = await completeDeviceLogin(sessionState, selectedDeviceId);
-      retry.record("device-replace", result);
-      if (result.success) navigateAfterLogin();
-      else setError(result.message || "Không thể đăng nhập trên thiết bị này.");
-    } catch (cause) {
-      retry.record("device-replace", cause);
-      setError(cause.message || "Không thể hoàn tất đăng nhập.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCancelDeviceLogin = async () => {
-    setError("");
-    setLoading(true);
-    try {
-      await cancelDeviceLogin(sessionState);
-      setSelectedDeviceId("");
-    } catch (cause) {
-      setError(cause.message || "Không thể hủy yêu cầu chọn thiết bị.");
-    } finally {
       setLoading(false);
     }
   };
@@ -232,7 +194,6 @@ const LoginPage = () => {
 
   const challenge = sessionState?.status === "challenge";
   const otp = sessionState?.status === "otp";
-  const deviceSelection = sessionState?.status === "device_selection";
   const expiresSeconds = otp
     ? Math.max(
         0,
@@ -267,9 +228,7 @@ const LoginPage = () => {
     <div className="card bg-base-100 shadow-xl w-full max-w-md">
       <div className="card-body p-6 sm:p-8">
         <h2 className="card-title text-2xl font-bold justify-center mb-2">
-          {deviceSelection
-            ? "Quản lý thiết bị đăng nhập"
-            : challenge
+          {challenge
             ? "Đổi mật khẩu hết hạn"
             : otp
               ? "Xác thực email"
@@ -288,17 +247,7 @@ const LoginPage = () => {
           </div>
         )}
 
-        {deviceSelection ? (
-          <DeviceReplacementForm
-            devices={sessionState.devices}
-            selectedDeviceId={selectedDeviceId}
-            expiresIn={Math.max(0, Math.ceil((Date.parse(sessionState.expiresAt) - clock) / 1000))}
-            loading={loading}
-            onSelect={setSelectedDeviceId}
-            onSubmit={handleDeviceLogin}
-            onCancel={handleCancelDeviceLogin}
-          />
-        ) : otp ? (
+        {otp ? (
           <form onSubmit={(e) => handleOtp("verify", e)}>
             <p className="mb-2">
               Mã xác thực gửi đến <strong>{sessionState.maskedEmail}</strong>

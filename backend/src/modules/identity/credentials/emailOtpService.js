@@ -245,7 +245,7 @@ async function trustedGrantId(userSnapshot, browserToken) {
   });
 }
 
-async function authenticateTrusted(userSnapshot, browserToken, remember, enforcePasswordPolicy, ip, device) {
+async function authenticateTrusted(userSnapshot, browserToken, remember, enforcePasswordPolicy, ip) {
   if (!getEmailOtpConfig().trustEnabled) return null;
   return transaction(async connection => {
     const user = await userLocked(connection, userSnapshot.id);
@@ -256,16 +256,7 @@ async function authenticateTrusted(userSnapshot, browserToken, remember, enforce
     const trusted = await trustedGrant(connection, user, browserToken);
     if (!trusted) return null;
     const { browser, grant } = trusted;
-    let session;
-    try {
-      session = await sessions.createSessionInTransaction(
-        connection, user.id, user.token_version, remember, enforcePasswordPolicy,
-        { ip, grantId: grant.id, ...device }
-      );
-    } catch (error) {
-      if (error.code === 'DEVICE_LIMIT_REACHED') return { deviceLimit: error.loginContext };
-      throw error;
-    }
+    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, remember, enforcePasswordPolicy, { ip, grantId: grant.id });
     await connection.query(
       `UPDATE auth_sessions SET browser_key_id=?,otp_verified_at=(SELECT verified_at FROM auth_browser_trust WHERE id=?),
        auth_method='PASSWORD_TRUSTED' WHERE id=?`,
@@ -276,7 +267,7 @@ async function authenticateTrusted(userSnapshot, browserToken, remember, enforce
   });
 }
 
-async function verify(id, token, generation, code, trustBrowser, browserToken, enforcePasswordPolicy, ip, device) {
+async function verify(id, token, generation, code, trustBrowser, browserToken, enforcePasswordPolicy, ip) {
   const parsed = validateIdentity(id, token);
   if (typeof code !== 'string' || !/^\d{6}$/.test(code) || typeof trustBrowser !== 'boolean') {
     throw new OtpError('OTP_INVALID', 'Mã OTP phải gồm 6 chữ số.');
@@ -325,21 +316,7 @@ async function verify(id, token, generation, code, trustBrowser, browserToken, e
         [createSessionId(), user.id, browser.id, user.token_version, user.email_version]
       );
     }
-    let session;
-    try {
-      session = await sessions.createSessionInTransaction(
-        connection, user.id, user.token_version, !!challenge.remember, enforcePasswordPolicy, { ip, ...device }
-      );
-    } catch (error) {
-      if (error.code === 'DEVICE_LIMIT_REACHED') {
-        return {
-          deviceLimit: error.loginContext,
-          userId: user.id,
-          browserToken: nextBrowserToken,
-        };
-      }
-      throw error;
-    }
+    const session = await sessions.createSessionInTransaction(connection, user.id, user.token_version, !!challenge.remember, enforcePasswordPolicy, { ip });
     await connection.query(
       "UPDATE auth_sessions SET browser_key_id=?,otp_verified_at=UTC_TIMESTAMP(3),auth_method='PASSWORD_OTP' WHERE id=?",
       [browser?.id || null, session.id]

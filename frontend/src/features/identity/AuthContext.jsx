@@ -258,7 +258,7 @@ export const SessionAuthProvider = ({ children }) => {
       if (!isCurrent()) throw new Error("Phiên đã thay đổi ở tab khác.");
       if (!response.ok || data?.success !== true || !data.data?.user) {
         if (response.status === 401 &&
-            ["SESSION_INVALID", "PASSWORD_CHANGE_REQUIRED", "DEVICE_SESSION_CONFLICT"].includes(data?.code)) {
+            ["SESSION_INVALID", "PASSWORD_CHANGE_REQUIRED"].includes(data?.code)) {
           await coordinator.observeAuthFailure(expected, currentToken, data.code, data.message);
         }
         throw new Error(data?.message || "Không thể tải thông tin tài khoản.");
@@ -389,7 +389,6 @@ export const SessionAuthProvider = ({ children }) => {
           if (state?.pendingLogout) setSessionMessage("Server chưa xác nhận đăng xuất. Hãy thử lại.");
           else if (state?.reason === "PASSWORD_CHANGE_REQUIRED") setSessionMessage("Mật khẩu đã hết hạn. Vui lòng đăng nhập để đổi mật khẩu.");
           else if (state?.reason === "SESSION_INVALID") setSessionMessage("Phiên không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
-          else if (state?.reason === "DEVICE_SESSION_CONFLICT") setSessionMessage("Phiên đã đăng xuất vì tài khoản đang hoạt động trên thiết bị khác.");
           else if (state?.reason === "LOGOUT_ABANDONED") setSessionMessage("Đã bỏ trạng thái trên trình duyệt này; chưa xác nhận thu hồi phiên cũ. Bạn có thể đăng nhập lại.");
           else setSessionMessage("");
         }
@@ -577,9 +576,6 @@ export const SessionAuthProvider = ({ children }) => {
     authenticate(() => coordinator.register(fullName, email, phone, password));
   const verifyOtp = (expected, code, trustBrowser) =>
     authenticate(() => coordinator.verifyOtp(expected, code, trustBrowser));
-  const completeDeviceLogin = (expected, deviceId) =>
-    authenticate(() => coordinator.completeDeviceLogin(expected, deviceId));
-  const cancelDeviceLogin = expected => coordinator.cancelDeviceLogin(expected);
   const resendOtp = (expected) => coordinator.resendOtp(expected);
   const cancelOtp = (expected) => coordinator.cancelOtp(expected);
   const abandonOtp = (expected) => coordinator.abandonOtp(expected);
@@ -624,7 +620,7 @@ export const SessionAuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       user, token, loading, login, register, logout, retrySession, changeExpiredPassword,
-      verifyOtp, completeDeviceLogin, cancelDeviceLogin, resendOtp, cancelOtp, abandonOtp,
+      verifyOtp, resendOtp, cancelOtp, abandonOtp,
       abandonPendingLogout: expected => coordinator.abandonPendingLogout(expected),
       sessionState, sessionMessage, sessionChecking, localSessionTest: true,
       updateUser: (data) => setAccount((previous) => previous
