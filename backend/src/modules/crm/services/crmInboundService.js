@@ -187,7 +187,6 @@ const upsertLeadFromCrm = async (data, conn = pool, options = {}) => {
 
   if (existing.length) {
     const leadId = existing[0].id;
-    await require('../../leads/services/leadProposalRequirement').assertSatisfied(existing[0], existing[0].sales_outcome, conn);
     const mergedCustomData = mergeCustomData(existing[0].custom_data, customData);
     await conn.query(
       `UPDATE leads SET full_name = ?, phone = ?, email = ?, address = ?, province = ?, ward = ?,

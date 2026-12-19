@@ -165,6 +165,7 @@ const LeadDetailPopup = ({
   const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const proposalRequest = useRef(null);
+  const saveIntent = useRef(null);
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [addingCrmExtra, setAddingCrmExtra] = useState(false);
   const [showJourney, setShowJourney] = useState(false);
@@ -356,6 +357,7 @@ const LeadDetailPopup = ({
   }, [formConfig, layout]);
 
   const handleDraftChange = ({ customer_classification, sales_outcome, ...other }) => {
+    saveIntent.current = null;
     if (customer_classification !== undefined || sales_outcome !== undefined ||
         Object.keys(other).some((key) => key !== "latitude" && key !== "longitude")) setDirty(true);
     if (customer_classification === undefined && sales_outcome === undefined) return;
@@ -369,8 +371,14 @@ const LeadDetailPopup = ({
   const mayCreateProposal = (lead) => !isLeadPortal(user) && canConsultLead(user, lead);
   const canCreateProposalFrom = (lead) =>
     !!lead && lead.consultation_status === "SUCCESS" && lead.sales_outcome === "SUCCESS" && mayCreateProposal(lead);
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isSuccessTransition = !!record && !record.has_proposal
+    && record.sales_outcome !== "SUCCESS"
+    && (draftFields.sales_outcome ?? record.sales_outcome) === "SUCCESS";
   const saveAndCreate = !loading && !error && !!record && mayCreateProposal(record)
-    && !record.has_proposal && (draftFields.sales_outcome ?? record.sales_outcome) === "SUCCESS";
+    && isSuccessTransition && !isSuperAdmin;
+  const showSaveChoice = !loading && !error && !!record && mayCreateProposal(record)
+    && isSuccessTransition && isSuperAdmin;
 
   const requestClose = () => {
     if (mode === "edit" && dirty) setConfirmClose(true);
@@ -378,6 +386,8 @@ const LeadDetailPopup = ({
   };
 
   const handleSave = async (formData) => {
+    const intent = saveIntent.current || "plain";
+    saveIntent.current = null;
     if (!canEditLead(user, record))
       throw new Error("Không có quyền cập nhật khách hàng");
     setSaving(true);
@@ -404,7 +414,10 @@ const LeadDetailPopup = ({
           JSON.stringify(payload) !== JSON.stringify(pendingLead)) {
         throw new Error("Yêu cầu trước chưa xác nhận kết quả. Hãy gửi lại đúng dữ liệu để kiểm tra trước khi thay đổi.");
       }
-      const shouldOpenProposal = (payload.sales_outcome ?? record.sales_outcome) === "SUCCESS" && !record.has_proposal;
+      const nextOutcome = payload.sales_outcome ?? record.sales_outcome;
+      const shouldOpenProposal = nextOutcome === "SUCCESS"
+        && record.sales_outcome !== "SUCCESS" && !record.has_proposal
+        && (!isSuperAdmin || intent === "create");
       if (shouldOpenProposal) {
         if (!mayCreateProposal(record)) throw new Error("Cần người có quyền tư vấn tạo đề xuất trước khi lưu khách hàng.");
         setPendingLead(payload);
@@ -845,6 +858,7 @@ const LeadDetailPopup = ({
                   setProposalOpened(false);
                   setProposalSeed(null);
                   proposalRequest.current = null;
+                  saveIntent.current = null;
                   if (onSwitchMode) onSwitchMode("view");
                 }}
                 disabled={saving}
@@ -855,10 +869,22 @@ const LeadDetailPopup = ({
                 type="submit"
                 form="lead-edit-form"
                 className="btn btn-primary btn-sm gap-1"
+                onClick={() => { saveIntent.current = saveAndCreate ? "create" : "plain"; }}
                 disabled={saving || loading || !!error}
               >
                 <Save size={14} /> {saving ? "Đang lưu..." : saveAndCreate ? "Lưu và tạo đề xuất" : "Lưu"}
               </button>
+              {showSaveChoice && (
+                <button
+                  type="submit"
+                  form="lead-edit-form"
+                  className="btn btn-outline btn-primary btn-sm gap-1"
+                  onClick={() => { saveIntent.current = "create"; }}
+                  disabled={saving || loading || !!error}
+                >
+                  <FilePlus2 size={14} /> Lưu và tạo đề xuất
+                </button>
+              )}
             </>
           )}
           <button
