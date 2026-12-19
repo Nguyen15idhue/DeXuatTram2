@@ -7,6 +7,8 @@ import { recoveryAvailable } from "../../../features/identity/password-recovery/
 import { sessionMode } from "../../../features/identity/sessions/sessionMode";
 import useAuthRetry from "../../../features/identity/authentication/useAuthRetry";
 
+const OTP_CHALLENGE_STORAGE_KEY = "tmt.otp.active-generation";
+
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -19,6 +21,8 @@ const LoginPage = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [trustBrowser, setTrustBrowser] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(null);
+  const [clockSkew, setClockSkew] = useState(false);
   const [clock, setClock] = useState(Date.now());
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
@@ -40,6 +44,7 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const retry = useAuthRetry();
+  const previousStatusRef = useRef(sessionState?.status ?? null);
 
   useEffect(() => {
     let active = true;
@@ -73,7 +78,33 @@ const LoginPage = () => {
     setTrustBrowser(false);
     if (sessionState?.status === "otp" || sessionState?.status === "challenge")
       setPassword("");
-    if (sessionState?.status !== "otp") return undefined;
+    const previousStatus = previousStatusRef.current;
+    if (sessionState?.status !== "otp") {
+      previousStatusRef.current = sessionState?.status ?? null;
+      setClockSkew(false);
+      try {
+        localStorage.removeItem(OTP_CHALLENGE_STORAGE_KEY);
+      } catch { /* Storage is optional. */ }
+      return undefined;
+    }
+    let seenGeneration = null;
+    try {
+      seenGeneration = localStorage.getItem(OTP_CHALLENGE_STORAGE_KEY);
+    } catch { /* Storage is optional; fall back to clearing. */ }
+    if (seenGeneration !== sessionState.generation) {
+      retry.clear("otp-verify", "otp-resend", "otp-cancel");
+      try {
+        localStorage.setItem(OTP_CHALLENGE_STORAGE_KEY, sessionState.generation);
+      } catch { /* Storage is optional; the cooldown is already cleared. */ }
+    }
+    const expiry = Date.parse(sessionState.expiresAt);
+    const enteredFresh = previousStatus !== "otp";
+    const remainingMs = expiry - Date.now();
+    setClockSkew(
+      enteredFresh &&
+        Number.isFinite(expiry) &&
+        (remainingMs <= 0 || remainingMs > 10 * 60 * 1000),
+    );
     setClock(Date.now());
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -122,6 +153,8 @@ const LoginPage = () => {
     e?.preventDefault();
     setError("");
     setLoading(true);
+    setOtpBusy(action);
+    let clearCode = action !== "verify";
     try {
       const expected = sessionState;
       if (action === "verify" && !/^\d{6}$/.test(otpCode)) {
@@ -139,8 +172,10 @@ const LoginPage = () => {
             ? await resendOtp(expected)
             : await cancelOtp(expected);
       retry.record(`otp-${action}`, result);
-      if (result.success && action === "verify") navigateAfterLogin();
-      else if (
+      if (result.success && action === "verify") {
+        clearCode = true;
+        navigateAfterLogin();
+      } else if (
         !result.success &&
         !["OTP_REQUIRED", "PASSWORD_CHANGE_REQUIRED"].includes(result.code)
       ) {
@@ -150,8 +185,9 @@ const LoginPage = () => {
       retry.record(`otp-${action}`, cause);
       setError(cause.message || "Không thể xử lý yêu cầu OTP.");
     } finally {
-      setOtpCode("");
+      if (clearCode) setOtpCode("");
       setLoading(false);
+      setOtpBusy(null);
     }
   };
 
@@ -194,15 +230,16 @@ const LoginPage = () => {
 
   const challenge = sessionState?.status === "challenge";
   const otp = sessionState?.status === "otp";
-  const expiresSeconds = otp
-    ? Math.max(
-        0,
-        Math.ceil((Date.parse(sessionState.expiresAt) - clock) / 1000),
-      )
-    : 0;
-  const resendSeconds = otp
-    ? Math.max(0, Math.ceil((Date.parse(sessionState.resendAt) - clock) / 1000))
-    : 0;
+  const parsedExpiresAt = Date.parse(sessionState?.expiresAt);
+  const parsedResendAt = Date.parse(sessionState?.resendAt);
+  const expiresSeconds =
+    otp && Number.isFinite(parsedExpiresAt)
+      ? Math.max(0, Math.ceil((parsedExpiresAt - clock) / 1000))
+      : 0;
+  const resendSeconds =
+    otp && Number.isFinite(parsedResendAt)
+      ? Math.max(0, Math.ceil((parsedResendAt - clock) / 1000))
+      : 0;
   const needsLogout = !!sessionState?.pendingLogout;
   const loginWait = retry.seconds("login");
   const verifyWait = retry.seconds("otp-verify");
@@ -249,6 +286,12 @@ const LoginPage = () => {
 
         {otp ? (
           <form onSubmit={(e) => handleOtp("verify", e)}>
+            {clockSkew && (
+              <div role="alert" className="alert alert-warning mb-3">
+                Đồng hồ máy tính có thể sai lệch so với hệ thống. Vui lòng
+                kiểm tra lại giờ máy.
+              </div>
+            )}
             <p className="mb-2">
               Mã xác thực gửi đến <strong>{sessionState.maskedEmail}</strong>
             </p>
@@ -291,7 +334,11 @@ const LoginPage = () => {
               className="btn btn-primary w-full"
               disabled={loading || !expiresSeconds || verifyWait > 0}
             >
-              {verifyWait ? `Thử lại sau ${verifyWait} giây` : "Xác thực"}
+              {otpBusy === "verify"
+                ? "Đang xác thực..."
+                : verifyWait
+                  ? `Thử lại sau ${verifyWait} giây`
+                  : "Xác thực"}
             </button>
             <button
               type="button"
@@ -299,7 +346,11 @@ const LoginPage = () => {
               disabled={loading || resendWait > 0}
               onClick={() => handleOtp("resend")}
             >
-              {resendWait ? `Gửi lại sau ${resendWait} giây` : "Gửi lại mã"}
+              {otpBusy === "resend"
+                ? "Đang gửi lại..."
+                : resendWait
+                  ? `Gửi lại sau ${resendWait} giây`
+                  : "Gửi lại mã"}
             </button>
             <button
               type="button"
@@ -307,7 +358,11 @@ const LoginPage = () => {
               disabled={loading || cancelWait > 0}
               onClick={() => handleOtp("cancel")}
             >
-              {cancelWait ? `Thử hủy sau ${cancelWait} giây` : "Hủy yêu cầu"}
+              {otpBusy === "cancel"
+                ? "Đang hủy..."
+                : cancelWait
+                  ? `Thử hủy sau ${cancelWait} giây`
+                  : "Hủy yêu cầu"}
             </button>
             <button
               type="button"

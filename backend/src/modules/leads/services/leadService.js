@@ -457,10 +457,10 @@ const applyLeadUpdate = async (conn, lead, data, user, opts = {}) => {
 
   const patch = {};
   await consultation.assertUpdateAllowed(lead, data, user, conn);
-  if (!opts.creatingProposal) {
-    await require('./leadProposalRequirement').assertSatisfied(
-      lead, data.sales_outcome === undefined ? lead.sales_outcome : data.sales_outcome, conn
-    );
+  const nextOutcome = data.sales_outcome === undefined ? lead.sales_outcome : data.sales_outcome;
+  if (!opts.creatingProposal && user?.role !== 'SUPER_ADMIN'
+      && nextOutcome === 'SUCCESS' && lead.sales_outcome !== 'SUCCESS') {
+    await require('./leadProposalRequirement').assertSatisfied(lead, 'SUCCESS', conn);
   }
   // assigned_department KHÔNG nhận trực tiếp từ PUT (đi qua /assign hoặc tự resolve
   // nội bộ khi đổi người) — tránh ghi phòng ban bừa / NULL gây 500 ở history.
