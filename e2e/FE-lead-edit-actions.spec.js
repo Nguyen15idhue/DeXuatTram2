@@ -141,14 +141,17 @@ async function choose(page, index, label) {
 test('keeps both drafts until Lead and proposal are saved together', async ({ page }) => {
   const state = await openLead(page);
   const normalSave = page.getByRole('button', { name: 'Lưu', exact: true });
-  await expect(normalSave).toBeVisible();
-  await choose(page, 1, '1. Gửi vị trí đề xuất');
-  await expect(normalSave).toHaveCount(0);
   const saveAndCreate = page.getByRole('button', { name: 'Lưu và tạo đề xuất' });
+  await expect(normalSave).toBeVisible();
+  await expect(saveAndCreate).toHaveCount(0);
+  await choose(page, 1, '1. Gửi vị trí đề xuất');
+  await expect(normalSave).toBeVisible();
   await expect(saveAndCreate).toBeVisible();
   await choose(page, 1, '2. Không làm');
   await expect(normalSave).toBeVisible();
+  await expect(saveAndCreate).toHaveCount(0);
   await choose(page, 1, '1. Gửi vị trí đề xuất');
+  await expect(saveAndCreate).toBeVisible();
 
   const inputs = page.locator('#lead-edit-form input');
   await inputs.nth(0).fill('Khách vừa cập nhật');
@@ -232,6 +235,54 @@ test('allows an existing successful Lead with a proposal to save without another
   await expect(page).toHaveURL(/\/view=17(?:\?|$)/);
   expect(state.proposals).toHaveLength(0);
   expect(state.updates).toHaveLength(1);
+});
+
+test('lets SUPER_ADMIN save SUCCESS without creating a proposal', async ({ page }) => {
+  const state = await openLead(page);
+  await choose(page, 1, '1. Gửi vị trí đề xuất');
+  await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lưu và tạo đề xuất' })).toBeVisible();
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page).toHaveURL(/\/view=17(?:\?|$)/);
+  expect(state.updates).toHaveLength(1);
+  expect(state.updates[0].sales_outcome).toBe('SUCCESS');
+  expect(state.proposals).toHaveLength(0);
+  await expect(page.getByRole('button', { name: 'Tạo đề xuất', exact: true })).toBeVisible();
+});
+
+test('opens the quick proposal form from the second save button for SUPER_ADMIN', async ({ page }) => {
+  const state = await openLead(page);
+  await choose(page, 1, '1. Gửi vị trí đề xuất');
+  await page.getByRole('button', { name: 'Lưu và tạo đề xuất' }).click();
+  const modal = page.locator('dialog').filter({ hasText: 'Tạo nhanh đề xuất từ Lead #17' });
+  await expect(modal).toBeVisible();
+  expect(state.updates).toHaveLength(0);
+});
+
+test('forces the proposal form for a non-super user changing a Lead to SUCCESS', async ({ page }) => {
+  await openLead(page, {
+    authUser: { role: 'SALES', department: 'Trung tâm KD miền Bắc', chuc_vu: 'Giám đốc Khu vực' },
+  });
+  await choose(page, 1, '1. Gửi vị trí đề xuất');
+  await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lưu và tạo đề xuất' }).click();
+  const modal = page.locator('dialog').filter({ hasText: 'Tạo nhanh đề xuất từ Lead #17' });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('form input').nth(0)).toHaveValue('Khách mẫu');
+  await expect(modal.locator('form input').nth(1)).toHaveValue('0900000000');
+});
+
+test('lets another role edit a Lead already SUCCESS without a proposal', async ({ page }) => {
+  const state = await openLead(page, {
+    authUser: { role: 'SALES', department: 'Trung tâm KD miền Bắc', chuc_vu: 'Giám đốc Khu vực' },
+    notes: { sales_outcome: 'SUCCESS', consultation_status: 'SUCCESS' },
+  });
+  await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lưu và tạo đề xuất' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(page).toHaveURL(/\/view=17(?:\?|$)/);
+  expect(state.updates).toHaveLength(1);
+  expect(state.proposals).toHaveLength(0);
 });
 
 test('confirms before discarding the Lead draft', async ({ page }) => {
