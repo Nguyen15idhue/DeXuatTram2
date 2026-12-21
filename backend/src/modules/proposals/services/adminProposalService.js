@@ -24,6 +24,7 @@ exports.resolveListScope = async (user) => {
     role: user.role,
     branchIds,
     userId: user.id,
+    managementScope: profile?.managementScope || null,
     isTgdOwnerManager: Boolean(review && profile?.roleKey === review.REVIEW_ROLE.TGD)
   };
 };
@@ -49,7 +50,9 @@ exports.buildListWhere = async (status, search, scope = {}, uuTien, columnFilter
   const params = [];
 
   if (scope.role === 'SALES' && scope.branchIds && !scope.isTgdOwnerManager) {
-    if (scope.branchIds.length === 0 && !scope.userId) {
+    if (scope.managementScope) {
+      where.push(require('./proposalReviewScope').sql(scope.managementScope, params, 'p'));
+    } else if (scope.branchIds.length === 0 && !scope.userId) {
       where.push('1 = 0');
     } else {
       const ors = [];

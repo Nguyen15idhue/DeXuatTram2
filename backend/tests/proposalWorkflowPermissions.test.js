@@ -179,12 +179,12 @@ test('explicit regrade selection creates requests only for chosen departments', 
 test('GĐTTKD report task and upload scope follows organization, not proposal region', async () => {
   for (const user of profiles.filter((item) => [4, 5].includes(item.id))) {
     const scope = await reports.resolveScope(user);
-    assert.equal(await reports.canUploadReport(scope, proposal), false);
+    assert.equal(await reports.canUploadReport(scope, proposal), true);
     assert.equal(await reports.canUploadReport(scope, { ...proposal, user_id: user.id, custom_data: { vung_mien: 'Nam' } }), true);
     assert.equal(await reports.canUploadReport(scope, { ...proposal, user_id: 20 }), true);
     assert.equal(await reports.canUploadReport(scope, { ...proposal, custom_data: { nguoi_phu_trach: { id: 20 } } }), true);
     assert.equal(await reports.canUploadReport(scope, { ...proposal, custom_data: { sales_quan_ly: { id: user.id } } }), true);
-    assert.equal(await reports.canUploadReport(scope, { ...proposal, user_id: null }), false);
+    assert.equal(await reports.canUploadReport(scope, { ...proposal, user_id: null }), true);
     const taskScope = await access.buildReportTaskScopeSql(user);
     assert.doesNotMatch(taskScope.sql, /vung_mien/);
     assert.ok(taskScope.params.includes(user.id));
@@ -244,7 +244,7 @@ test('report detail and document access deny unrelated SALES while ADMIN can rea
   await reports.assertReportReadAccess(adminUser, 101);
 });
 
-test('review detail permissions keep ADMIN read-all while restricting actions to the responsible region', async () => {
+test('review detail permissions keep ADMIN read-all while GĐTTKD actions follow organizational scope', async () => {
   for (const id of [2, 3, 4]) {
     const user = profiles.find((item) => item.id === id);
     const detail = await review.getReviewDetail(101, user);
@@ -253,18 +253,18 @@ test('review detail permissions keep ADMIN read-all while restricting actions to
   proposal.custom_data.vung_mien = 'Nam';
   const detail = await review.getReviewDetail(101, profiles[3]);
   assert.equal(detail.proposal.id, 101);
-  assert.equal(detail.permissions.canRequestRegrade, false);
+  assert.equal(detail.permissions.canRequestRegrade, true);
 });
 
-test('specialist notifications target only professional handlers or legitimate report owners', async () => {
+test('specialist notifications target professional handlers and organizational GĐTTKD, not unrelated admins', async () => {
   const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
   assert.deepEqual(await recipients.resolveStepRecipients('DESIGNING', proposal), [1, 10]);
   assert.deepEqual(await recipients.resolveStepRecipients('PROPOSAL_REPORT_REVIEWING', proposal), [1, 6, 11]);
   const reportRecipients = await recipients.resolveStepRecipients('PROPOSAL_REPORT_CREATING', proposal);
   assert.equal(reportRecipients.includes(2), false);
   assert.equal(reportRecipients.includes(3), false);
-  assert.equal(reportRecipients.includes(4), false);
-  assert.equal(reportRecipients.includes(5), false);
+  assert.equal(reportRecipients.includes(4), true);
+  assert.equal(reportRecipients.includes(5), true);
   proposal.user_id = 20;
   const ownerRecipients = await recipients.resolveStepRecipients('PROPOSAL_REPORT_CREATING', proposal);
   assert.equal(ownerRecipients.includes(2), true);

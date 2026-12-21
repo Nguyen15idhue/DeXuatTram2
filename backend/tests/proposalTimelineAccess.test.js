@@ -297,7 +297,7 @@ test('layout and report reject disallowed departments/scopes and retain exact wo
 
 test('review checks actual reviewer department, managed scope, history and deputy restriction', async () => {
   assert.equal((await get('sales', url('review'))).status, 403);
-  assert.equal((await get('gdtt', url('review'))).status, 403);
+  assert.equal((await get('gdtt', url('review'))).status, 200);
   assert.equal((await get('qh', url('review'))).status, 200);
   proposal.review_level = null;
   assert.equal((await get('qh', url('review'))).status, 403);

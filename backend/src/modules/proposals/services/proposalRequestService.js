@@ -48,9 +48,7 @@ const getReviewProfile = (user) => {
   });
   return {
     roleKey,
-    region: roleKey === reviewService.REVIEW_ROLE.GDTTKD
-      ? reviewService.resolveRegion(user?.department) || reviewService.resolveRegion(user?.customData?.vung_mien)
-      : null
+    region: null
   };
 };
 
@@ -458,7 +456,7 @@ const requestAssignedToUser = async (request, user) => {
     if (reviewProfile.roleKey === require('./proposalReviewService').REVIEW_ROLE.GDTTKD
       && request.target_title === 'Giám đốc Trung tâm Kinh doanh') {
       const reviewScope = require('./proposalReviewScope');
-      const scope = await reviewScope.build({ id: user.id, department: user.department, region: reviewProfile.region });
+      const scope = await reviewScope.build({ id: user.id, department: user.department });
       return reviewScope.matches(scope, { user_id: request.owner_id, custom_data: request.proposal_custom_data });
     }
     return false;

@@ -24,6 +24,9 @@ const denyOutsideBranch = (proposal, scope) => {
   if (scope.role === 'SALES' && scope.isTgdOwnerManager) return false;
   if (!['SALES', 'NPP', 'CTV'].includes(scope.role)) return false;
   if (scope.role === 'SALES') {
+    if (scope.managementScope) {
+      return !require('../../services/proposalReviewScope').matches(scope.managementScope, proposal);
+    }
     if (scope.branchIds.includes(Number(proposal.user_id))) return false;
     return !isAssignee(proposal, scope.userId);
   }
@@ -243,10 +246,8 @@ const runPauseAction = async (req, res, action) => {
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề xuất' });
     }
-    const region = proposalReviewService.resolveRegion(
-      require('../../services/proposalGradingService').parseCustomData(existing.custom_data).vung_mien
-    );
-    if (!isSuperAdmin && reviewer.roleKey !== 'TGD' && (!reviewer.region || region !== reviewer.region)) {
+    if (!isSuperAdmin && reviewer.roleKey !== 'TGD'
+      && !require('../../services/proposalReviewScope').matches(reviewer.managementScope, existing)) {
       return res.status(403).json({ success: false, message: 'Không có quyền truy cập tài nguyên này' });
     }
 

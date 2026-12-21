@@ -213,7 +213,7 @@ const resolveSource = (proposal, model) => {
   if (proposal.creator_role === 'NPP') return 'NPP';
   const department = scalarValue(parseObject(proposal.creator_custom_data).department)
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  if (department.includes('phan phoi')) return 'NPP';
+  if (department.includes('phan phoi') || department.includes('ban buon')) return 'NPP';
   if (department.includes('chinh sach') && department.includes('phat trien du an')) return 'PDA';
   if (/(kinh doanh|\bkd\b)/.test(department)) {
     if (department.includes('mien bac')) return 'MB';

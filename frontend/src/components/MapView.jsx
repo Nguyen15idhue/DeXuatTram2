@@ -7,6 +7,7 @@ import useMarkerIcons from '../hooks/useMarkerIcons';
 import useMapStatuses from '../hooks/useMapStatuses';
 import { filterMapProposals, getMapStatusLabel, getStatusLabel, getProposalMapStatus, PLANNING_PRIORITY_COLORS } from '../utils/mapStatuses';
 import { getProposalDisplayName, getProposalDisplayPhone, isProposalAssignee, canShowProposalMapField, getProposalMapPoleGroups } from '../utils/proposalDisplay';
+import { isGdttkdUser } from '../utils/proposalAccess';
 import { PROVINCES, ISLAND_POINTS, VIETNAM_CENTER, VIETNAM_DEFAULT_ZOOM } from '../utils/provinceData';
 import { getProviderById, loadTileProviders } from '../utils/tileProviders';
 import { buildTileConfig, PROXY_TILE, OSM_ATTRIBUTION } from '../utils/mapTile';
@@ -159,6 +160,7 @@ const canViewProposal = (item, user) => {
   if (!user) return false;
   if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
   if (user.role === 'SALES') {
+    if (!item.user_id && isGdttkdUser(user)) return true;
     return Number(item.user_id) === Number(user.id) || Number(item.owner_parent_id) === Number(user.id) || isProposalAssignee(item, user.id);
   }
   return false;

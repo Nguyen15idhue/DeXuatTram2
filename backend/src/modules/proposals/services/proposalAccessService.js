@@ -58,25 +58,19 @@ const canViewProposal = async (user, proposal) => {
   });
   if (roleKey === proposalReviewService.REVIEW_ROLE.TGD) return true;
 
+  if (roleKey === proposalReviewService.REVIEW_ROLE.GDTTKD) {
+    const scope = await proposalReviewService.resolveReviewer(user);
+    if (require('./proposalReviewScope').matches(scope.managementScope, proposal)) return true;
+    if (!WORKFLOW_STATUSES.has(proposal.status)) return false;
+    if (proposal.review_level !== null && proposal.review_level !== undefined
+      && ['GDTTKD_EVALUATING', 'RE_GDTTKD_EVALUATING', 'RE_GRADING', 'TGD_REVIEW'].includes(proposal.status)) return false;
+    return true;
+  }
+
   if (!WORKFLOW_STATUSES.has(proposal.status)) return false;
 
   if (proposalGradingService.resolveGradingRole(profile.department)) return true;
   if (proposalReportService.isBackOffice(profile.department)) return true;
-
-  if (roleKey === proposalReviewService.REVIEW_ROLE.GDTTKD) {
-    if (proposal.review_level !== null && proposal.review_level !== undefined) {
-      const scope = await proposalReviewService.resolveReviewer(user);
-      if (require('./proposalReviewScope').matches(scope.managementScope, proposal)) return true;
-      if (['GDTTKD_EVALUATING', 'RE_GDTTKD_EVALUATING', 'RE_GRADING', 'TGD_REVIEW'].includes(proposal.status)) return false;
-    }
-    const region = proposalReviewService.resolveRegion(profile.department)
-      || proposalReviewService.resolveRegion(profile.customData.vung_mien);
-    if (!region) return true;
-    const proposalRegion = proposalReviewService.resolveRegion(
-      proposalGradingService.parseCustomData(proposal.custom_data).vung_mien
-    );
-    return !proposalRegion || proposalRegion === region;
-  }
   return false;
 };
 
