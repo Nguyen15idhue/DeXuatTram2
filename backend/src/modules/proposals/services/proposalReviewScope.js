@@ -11,7 +11,7 @@ const userId = value => {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-const build = async ({ id, department, region }, suppliedUsers) => {
+const build = async ({ id, department }, suppliedUsers) => {
   const users = suppliedUsers || (await pool.query('SELECT id, parent_id, custom_data FROM users'))[0];
   const accountIds = new Set(users.map(u => Number(u.id)));
   const branchIds = new Set([Number(id)]);
@@ -28,7 +28,7 @@ const build = async ({ id, department, region }, suppliedUsers) => {
   const dept = normalizeText(department);
   const managedIds = new Set([...branchIds, ...users.filter(u => dept
     && normalizeText(parseCustomData(u.custom_data).department) === dept).map(u => Number(u.id))]);
-  return { id: Number(id), region, managedIds, accountIds };
+  return { id: Number(id), managedIds, accountIds };
 };
 
 const matches = (scope, proposal) => {
@@ -38,7 +38,7 @@ const matches = (scope, proposal) => {
   if (userId(custom.sales_quan_ly) === scope.id) return true;
   if ([owner, responsible].some(id => id && scope.managedIds.has(id) && scope.accountIds.has(id))) return true;
   if ([owner, responsible].some(id => scope.accountIds.has(id))) return false;
-  return !!scope.region && require('./proposalReviewService').resolveRegion(custom.vung_mien) === scope.region;
+  return true;
 };
 
 const sql = (scope, params, alias = 'p') => {
@@ -58,13 +58,8 @@ const sql = (scope, params, alias = 'p') => {
     clauses.push(`${alias}.user_id IN (${placeholders})`, `${responsible} IN (${placeholders})`);
     params.push(...ids, ...ids);
   }
-  const pattern = { Bac: '%bac%', Trung: '%trung%', Nam: '%nam%' }[scope.region];
-  if (pattern) {
-    clauses.push(`(NOT EXISTS (SELECT 1 FROM users ro WHERE ro.id = ${alias}.user_id)
-      AND NOT EXISTS (SELECT 1 FROM users rr WHERE rr.id = ${responsible})
-      AND LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(${alias}.custom_data, '$.vung_mien')) USING utf8mb4)) LIKE ?)`);
-    params.push(pattern);
-  }
+  clauses.push(`(NOT EXISTS (SELECT 1 FROM users ro WHERE ro.id = ${alias}.user_id)
+    AND NOT EXISTS (SELECT 1 FROM users rr WHERE rr.id = ${responsible}))`);
   return `(${clauses.join(' OR ')})`;
 };
 

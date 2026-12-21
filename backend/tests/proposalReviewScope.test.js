@@ -29,15 +29,15 @@ const proposals = [
   proposal(11, 1)
 ];
 
-test('review scope uses current recursive branch, department, explicit manager and restricted regional fallback', async () => {
-  const scope = await scopeService.build({ id: 1, department, region: 'Bac' }, users);
+test('review scope uses current recursive branch, department, explicit manager and ownerless proposals', async () => {
+  const scope = await scopeService.build({ id: 1, department }, users);
   assert.deepEqual(proposals.filter(p => scopeService.matches(scope, p)).map(p => p.id), [1, 2, 4, 5, 6, 7, 8, 11]);
   const moved = users.map(u => u.id === 3 ? { ...u, parent_id: 6 } : u.id === 4
     ? { ...u, custom_data: profile('Trung tâm KD miền Trung') } : u);
-  const current = await scopeService.build({ id: 1, department, region: 'Bac' }, moved);
+  const current = await scopeService.build({ id: 1, department }, moved);
   assert.equal(scopeService.matches(current, proposals[0]), false);
   assert.equal(scopeService.matches(current, proposals[1]), false);
-  const blank = await scopeService.build({ id: 99, department: '', region: null }, [
+  const blank = await scopeService.build({ id: 99, department: '' }, [
     { id: 98, custom_data: {} }, { id: 99, custom_data: {} }
   ]);
   assert.equal(scopeService.matches(blank, proposal(12, 98)), false);

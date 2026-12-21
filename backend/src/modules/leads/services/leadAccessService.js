@@ -16,7 +16,7 @@ const context = (user) => {
   const isTgd = ['tong giam doc', 'tgd'].includes(title);
   const isExecutiveOffice = dept === 'ban tong giam doc';
   const isPlanning = /(?:cong nghe|quan he) va quy hoach/.test(dept);
-  const isBusiness = /(?:kinh doanh|trung tam kd).*mien (?:bac|trung|nam)/.test(dept);
+  const isBusiness = /(?:kinh doanh|trung tam kd)/.test(dept);
   const isDistributorSales = user?.role === 'SALES' && dept === 'kenh nha phan phoi';
   const canViewAll = isSuper || isTgd || isExecutiveOffice || isPlanning || isDistributorSales;
   return {

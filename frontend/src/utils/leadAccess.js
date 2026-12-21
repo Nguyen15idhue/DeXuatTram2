@@ -13,7 +13,7 @@ const departmentOf = (user) => normalizeLeadText(user?.department || user?.custo
 const titleOf = (user) => normalizeLeadText(user?.chuc_vu || user?.custom_data?.chuc_vu);
 export const isLeadCeo = (user) => ['tong giam doc', 'tgd'].includes(titleOf(user));
 export const isLeadPlanning = (user) => /^(phong )?(cong nghe|quan he) va quy hoach$/.test(departmentOf(user));
-export const isLeadBusinessCenter = (user) => /^trung tam (kinh doanh|kd) mien (bac|trung|nam)$/.test(departmentOf(user));
+export const isLeadBusinessCenter = (user) => /(?:kinh doanh|trung tam kd)/.test(departmentOf(user));
 export const isLeadCenterDirector = (user) => isLeadBusinessCenter(user)
   && ['giam doc trung tam kinh doanh', 'giam doc trung tam kd', 'gdttkd'].includes(titleOf(user));
 export const isLeadAreaDirector = (user) => ['giam doc khu vuc', 'gdkv'].includes(titleOf(user));

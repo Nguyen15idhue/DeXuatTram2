@@ -62,10 +62,6 @@ const resolveScope = async (user) => {
     department: profile.department,
     chucVu: profile.chucVu
   });
-  const region = roleKey === 'GDTTKD'
-    ? (proposalReviewService.resolveRegion(profile.department)
-      || proposalReviewService.resolveRegion(profile.customData.vung_mien))
-    : null;
   return {
     userId: user && user.id,
     role: user && user.role,
@@ -73,7 +69,7 @@ const resolveScope = async (user) => {
     isBackOffice: ['ADMIN', 'SALES'].includes(user?.role) && isBackOffice(profile.department),
     isFinance: isFinanceDepartment(profile.department),
     roleKey,
-    region,
+    region: null,
     department: profile.department,
     chucVu: profile.chucVu,
     customData: profile.customData
@@ -83,7 +79,7 @@ const resolveScope = async (user) => {
 const getManagementScope = async (scope) => {
   if (!scope.managementScopePromise) {
     scope.managementScopePromise = require('./proposalReviewScope').build({
-      id: scope.userId, department: scope.department, region: null
+      id: scope.userId, department: scope.department
     });
   }
   return scope.managementScopePromise;

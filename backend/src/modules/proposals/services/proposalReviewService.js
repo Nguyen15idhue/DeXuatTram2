@@ -94,11 +94,8 @@ const resolveReviewer = async (user) => {
     department: profile.department,
     chucVu: profile.chucVu
   });
-  const region = roleKey === REVIEW_ROLE.GDTTKD
-    ? (resolveRegion(profile.department) || resolveRegion(profile.customData.vung_mien))
-    : null;
   const managementScope = roleKey === REVIEW_ROLE.GDTTKD
-    ? await require('./proposalReviewScope').build({ id: user.id, department: profile.department, region })
+    ? await require('./proposalReviewScope').build({ id: user.id, department: profile.department })
     : null;
   return {
     isAdmin: ['SUPER_ADMIN', 'ADMIN'].includes(user && user.role),
@@ -106,8 +103,8 @@ const resolveReviewer = async (user) => {
     roleKey,
     isPhoTgd: isPhoTgdTitle(profile.department, profile.chucVu),
     roleLabel: REVIEW_ROLE_LABELS[roleKey] || null,
-    region,
-    regionLabel: REGION_LABELS[region] || null,
+    region: null,
+    regionLabel: null,
     department: profile.department,
     chucVu: profile.chucVu,
     customData: profile.customData,
@@ -118,18 +115,6 @@ const resolveReviewer = async (user) => {
 const resolveListScope = (user) => resolveReviewer(user);
 
 const proposalRegion = (customData) => resolveRegion(parseCustomData(customData).vung_mien);
-
-const regionClause = (region, params) => {
-  if (!region) return '';
-  const pattern = {
-    Bac: '%bac%',
-    Trung: '%trung%',
-    Nam: '%nam%'
-  }[region];
-  if (!pattern) return '';
-  params.push(pattern);
-  return " AND LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.vung_mien')) USING utf8mb4)) LIKE ?";
-};
 
 const permissionsFor = (scope, proposal) => {
   const isGdttkd = scope.isSuperAdmin || (scope.roleKey === REVIEW_ROLE.GDTTKD

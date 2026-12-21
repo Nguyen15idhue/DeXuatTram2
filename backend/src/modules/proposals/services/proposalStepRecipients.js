@@ -67,11 +67,7 @@ const reviewUsers = async (proposal, roleKeys) => {
     });
     if (roleKey !== proposalReviewService.REVIEW_ROLE.GDTTKD || !requestedRoles.has(roleKey)) continue;
     const reviewScope = require('./proposalReviewScope');
-    const scope = await reviewScope.build({
-      id: user.id, department: user.department,
-      region: proposalReviewService.resolveRegion(user.department)
-        || proposalReviewService.resolveRegion(user.customData.vung_mien)
-    }, allUsers);
+    const scope = await reviewScope.build({ id: user.id, department: user.department }, allUsers);
     if (reviewScope.matches(scope, proposal)) matchedIds.add(user.id);
   }
 
@@ -114,7 +110,7 @@ const reportUploadUsers = async (proposal) => {
   const allUsers = managers.length ? (await pool.query('SELECT id, parent_id, custom_data FROM users'))[0] : [];
   const managerIds = new Set();
   for (const manager of managers) {
-    const scope = await reviewScope.build({ id: manager.id, department: manager.department, region: null }, allUsers);
+    const scope = await reviewScope.build({ id: manager.id, department: manager.department }, allUsers);
     if (reviewScope.matches(scope, proposal)) managerIds.add(manager.id);
   }
   const ownerId = Number(proposal.user_id) || null;

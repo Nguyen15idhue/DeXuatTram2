@@ -15,7 +15,7 @@ const getSalesCandidates = async (department, conn = pool) => {
     const cd = parse(row.custom_data);
     return { ...row, chuc_vu: cd.chuc_vu || '', department: cd.department || '',
       is_gdtt: isGdtt(cd.chuc_vu, cd.department), is_gdkv: isGdkv(cd.chuc_vu, cd.department) };
-  }).filter((row) => row.department === department
+  }).filter((row) => (department === null || department === undefined || row.department === department)
     && access.context(row).isBusiness && (row.is_gdtt || row.is_gdkv));
 };
 
@@ -97,7 +97,10 @@ const tryAutoRoute = async (lead, actor, opts = {}) => {
   const conn = opts.conn || pool;
   const department = await leadService.getRoutingDepartment(lead.region, conn);
   if (!department) return { routed: false, warning: `Chưa có routing cho miền "${lead.region || ''}"` };
-  const candidates = (await getSalesCandidates(department, conn)).filter((row) => row.is_gdtt);
+  let candidates = (await getSalesCandidates(department, conn)).filter((row) => row.is_gdtt);
+  if (!candidates.length) {
+    candidates = (await getSalesCandidates(null, conn)).filter((row) => row.is_gdtt);
+  }
   if (!candidates.length) {
     await conn.query('UPDATE leads SET assigned_department = ? WHERE id = ?', [department, lead.id]);
     return { routed: false, department, warning: 'Chưa có GĐTTKD đang hoạt động tại miền' };
