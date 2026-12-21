@@ -25,6 +25,7 @@ import RecordDetailPopup from "../../../components/admin/RecordDetailPopup";
 import ProposalActivityPopup from "./components/ProposalActivityPopup";
 import ProposalRequestsTab from "./components/ProposalRequestsTab";
 import ProposalCompletedTab from "./components/ProposalCompletedTab";
+import EntryApprovalModal from "./components/EntryApprovalModal";
 import {
   ProposalCodeLink,
   ProposalProposerCell,
@@ -300,6 +301,7 @@ const AdminProposalsPage = () => {
     reason: "",
     saving: false,
   });
+  const [entryApproval, setEntryApproval] = useState({ open: false, id: null });
   const [cancelModal, setCancelModal] = useState({
     open: false,
     id: null,
@@ -1609,8 +1611,8 @@ const AdminProposalsPage = () => {
           item(
             "approve",
             <CheckCircle2 size={14} />,
-            "Duyệt (chuyển sang chấm điểm)",
-            () => handleStatusChange(row.id, "GRADING"),
+            "Xem và duyệt",
+            () => setEntryApproval({ open: true, id: row.id }),
           ),
         );
       }
@@ -1763,6 +1765,19 @@ const AdminProposalsPage = () => {
     return (
       <div className="flex gap-1 items-center flex-nowrap whitespace-nowrap">
         <>
+          {row.status === "PENDING" &&
+            ["CTV", "NPP"].includes(row.owner_role) &&
+            row.permissions?.canApproveEntry && (
+              <button
+                type="button"
+                className="btn btn-primary btn-xs gap-1 shrink-0"
+                onClick={() => setEntryApproval({ open: true, id: row.id })}
+                title="Xem chi tiết và duyệt sang chấm điểm"
+              >
+                <Eye size={12} />
+                Xem và duyệt
+              </button>
+            )}
           {isSuperAdmin && activeTab === "all" && showOnStationLink ? (
             <button
               type="button"
@@ -2880,6 +2895,21 @@ const AdminProposalsPage = () => {
           </div>
           <div className="modal-backdrop bg-black/50" />
         </dialog>
+      )}
+
+      {entryApproval.open && (
+        <EntryApprovalModal
+          proposalId={entryApproval.id}
+          token={token}
+          viewId={proposalsViewId}
+          onClose={() => setEntryApproval({ open: false, id: null })}
+          onCompleted={({ message }) => {
+            setEntryApproval({ open: false, id: null });
+            setToast({ message, type: "success" });
+            notifyBellRefresh();
+            loadProposals(pagination.page);
+          }}
+        />
       )}
 
       {showCreateForm && (
