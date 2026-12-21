@@ -1,11 +1,14 @@
 export const DEFAULT_GDTT = 'Giám đốc Trung tâm Kinh doanh';
 export const DEFAULT_GDKV = 'Giám đốc Khu vực';
 
+const NPP_RANKS = {
+  gdtt: ['Phó Tổng Giám đốc Quản lý và Phát triển Nhà phân phối'],
+  gdkv: ['Trưởng phòng phụ trách kênh NPP'],
+};
+
 export const SALES_RANK_MAP = {
-  'Kênh Nhà phân phối': {
-    gdtt: ['Phó Tổng Giám đốc Quản lý và Phát triển Nhà phân phối'],
-    gdkv: ['Trưởng phòng phụ trách kênh NPP'],
-  },
+  'Kênh Nhà phân phối': NPP_RANKS,
+  'Phòng kinh doanh bán buôn': NPP_RANKS,
   'Phòng Chính sách và Phát triển dự án': {
     gdtt: ['TP chính sách và phát triển dự án'],
     gdkv: ['Chuyên viên Phát triển Dự án'],

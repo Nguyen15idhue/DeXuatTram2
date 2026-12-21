@@ -463,6 +463,8 @@ test('source returns NPP when the responsible person belongs to Kênh Nhà phân
   )[5];
   assert.equal(sourceOf({ department: 'Kênh Nhà phân phối' }, 'SALES'), 'NPP');
   assert.equal(sourceOf({ department: 'Kênh Nhà Phân Phối' }, 'SALES'), 'NPP');
+  assert.equal(sourceOf({ department: 'Phòng kinh doanh bán buôn' }, 'SALES'), 'NPP');
+  assert.equal(sourceOf({ department: 'Phòng kinh doanh bán buôn' }, 'CTV'), 'NPP');
   assert.equal(sourceOf({ department: 'Trung tâm Kinh doanh miền Bắc' }, 'SALES'), 'MB');
   assert.equal(sourceOf({ department: 'Phòng Chính sách và Phát triển dự án' }, 'SALES'), 'PDA');
 });

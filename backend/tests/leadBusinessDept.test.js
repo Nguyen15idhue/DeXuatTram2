@@ -6,6 +6,7 @@ const assignment = require('../src/modules/leads/services/leadAssignmentService'
 const leadService = require('../src/modules/leads/services/leadService');
 const journeyActivity = require('../src/modules/leads/services/journeyActivityService');
 const journeySync = require('../src/modules/leads/services/journeySyncService');
+const { isGdtt, isGdkv } = require('../src/constants/salesRanks');
 
 const user = (department, chuc_vu = '', role = 'SALES') => ({
   id: 7, role, status: 'ACTIVE',
@@ -37,6 +38,19 @@ test('business access keeps old departments and excludes non-sales departments',
   assert.equal(oldGdkv.isGdkv, true);
   assert.equal(access.context(user('Phòng Nhân sự', 'Chuyên viên')).canAccess, false);
   assert.equal(access.context(user('Kênh Nhà phân phối', 'Trưởng kênh', 'SALES')).canAccess, true);
+});
+
+test('NPP channel accepts both old and new department names', () => {
+  for (const dept of ['Kênh Nhà phân phối', 'Phòng kinh doanh bán buôn']) {
+    const ctx = access.context(user(dept, 'Trưởng phòng phụ trách kênh NPP'));
+    assert.equal(ctx.canViewAll, true, dept);
+    assert.equal(isGdkv('Trưởng phòng phụ trách kênh NPP', dept), true, dept);
+    assert.equal(isGdtt('Phó Tổng Giám đốc Quản lý và Phát triển Nhà phân phối', dept), true, dept);
+  }
+  const renamed = access.context(user('Phòng kinh doanh bán buôn', 'Trưởng phòng phụ trách kênh NPP'));
+  assert.equal(renamed.isBusiness, true);
+  assert.equal(renamed.isGdkv, true);
+  assert.equal(access.context(user('Phòng kinh doanh bán buôn', 'Trưởng kênh', 'CTV')).canViewAll, false);
 });
 
 test('getSalesCandidates filters by department or returns every business sales account', async (t) => {

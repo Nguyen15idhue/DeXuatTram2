@@ -21,7 +21,8 @@ export const isLeadPortal = (user) => user?.role === 'MKT' && user.lead_portal =
 export const canManageAllLeads = (user) => user?.role === 'SUPER_ADMIN' || isLeadPortal(user);
 export const canViewAllLeads = (user) => canManageAllLeads(user)
   || isLeadCeo(user) || isLeadPlanning(user) || departmentOf(user) === 'ban tong giam doc'
-  || (user?.role === 'SALES' && departmentOf(user) === 'kenh nha phan phoi');
+  || (user?.role === 'SALES'
+    && ['kenh nha phan phoi', 'phong kinh doanh ban buon'].includes(departmentOf(user)));
 export const canAccessCustomers = (user) => !!user && (canViewAllLeads(user) || isLeadBusinessCenter(user));
 export const canManageBusinessCalendar = (user) => !!user && (user.role === 'SUPER_ADMIN'
   || departmentOf(user).replace(/\s+/g, '').includes('backoffice'));

@@ -16,8 +16,8 @@ const KV = [
 const OTHERS = [
   [`tonggiamdoc-egreen@${D}`, 'Ban Tổng Giám đốc', 'Tổng Giám đốc'],
   [`namtt.egreen@${D}`, 'Ban Tổng Giám đốc', 'Phó Tổng Giám đốc'],
-  [`phongnh.egreen@${D}`, 'Kênh Nhà phân phối', 'Phó Tổng Giám đốc Quản lý và Phát triển Nhà phân phối'],
-  [`cuongth.egreen@${D}`, 'Kênh Nhà phân phối', 'Trưởng phòng phụ trách kênh NPP'],
+  [`phongnh.egreen@${D}`, 'Phòng kinh doanh bán buôn', 'Phó Tổng Giám đốc Quản lý và Phát triển Nhà phân phối'],
+  [`cuongth.egreen@${D}`, 'Phòng kinh doanh bán buôn', 'Trưởng phòng phụ trách kênh NPP'],
   [`thanhmv.egreen@${D}`, 'Phòng Setup và Vận hành', 'Trưởng phòng Setup và Vận hành'],
   [`phuongnth.egreen@${D}`, 'Back office', 'Admin'],
   [`chink.egreen@${D}`, 'Back office', 'Admin'],
