@@ -1,4 +1,5 @@
 const { values, addInFilter } = require('../../../utils/multiValueFilter');
+const { addUserRegionFilter } = require('../../proposals/utils/userRegionFilter');
 const readiness = require('./chargingStationReadiness');
 
 const multiKeys = ['proposal_status', 'priority', 'lead_link', 'region', 'province', 'model',
@@ -134,7 +135,7 @@ const financeStatus = `(CASE WHEN ${readiness.modelSql('p')}='TDT'
 
 const append = (where, params, filters) => {
   const columns = {
-    proposal_status: 'p.status', priority: field('loai_uu_tien'), region: field('vung_mien'),
+    proposal_status: 'p.status', priority: field('loai_uu_tien'),
     province: field('province'), model: field('mo_hinh_dau_tu'), creator_id: 'p.user_id',
     proposer_id: proposer, responsible_id: person('nguoi_phu_trach'), sales_manager_id: person('sales_quan_ly'),
     director_id: person('nguoi_giao_phu_trach'),
@@ -144,6 +145,7 @@ const append = (where, params, filters) => {
     installation_status: installationStatus, acceptance_status: acceptanceStatus, on_status: onStatus
   };
   for (const [key, column] of Object.entries(columns)) addInFilter(where, params, column, filters[key]);
+  addUserRegionFilter(where, params, filters.region, { alias: 'p' });
   if (filters.lead_link.length === 1) where.push(filters.lead_link[0] === 'yes' ? 'p.journey_id IS NOT NULL' : 'p.journey_id IS NULL');
   for (const [key, column] of Object.entries(dateColumns)) {
     if (filters[`${key}_from`]) { where.push(`${column}>=?`); params.push(filters[`${key}_from`]); }

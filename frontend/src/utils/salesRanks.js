@@ -9,6 +9,7 @@ const NPP_RANKS = {
 export const SALES_RANK_MAP = {
   'Kênh Nhà phân phối': NPP_RANKS,
   'Phòng kinh doanh bán buôn': NPP_RANKS,
+  'Trung tâm kinh doanh bán buôn': NPP_RANKS,
   'Phòng Chính sách và Phát triển dự án': {
     gdtt: ['TP chính sách và phát triển dự án'],
     gdkv: ['Chuyên viên Phát triển Dự án'],

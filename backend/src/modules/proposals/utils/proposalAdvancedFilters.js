@@ -1,14 +1,11 @@
 const { values, addInFilter } = require('../../../utils/multiValueFilter');
+const { addUserRegionFilter } = require('./userRegionFilter');
 
-const addProposalAdvancedFilters = async (where, params, filters, regionPattern) => {
+const addProposalAdvancedFilters = async (where, params, filters) => {
   addInFilter(where, params, 'p.status', filters.proposalStatus);
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.mo_hinh_dau_tu'))", filters.model);
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.province'))", filters.province);
-  const patterns = [...new Set(values(filters.region).map(regionPattern).filter(Boolean))];
-  if (patterns.length) {
-    where.push(`(${patterns.map(() => "LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.vung_mien')) USING utf8mb4)) LIKE ?").join(' OR ')})`);
-    params.push(...patterns);
-  }
+  addUserRegionFilter(where, params, filters.region, { alias: 'p' });
   addInFilter(where, params, 'p.user_id', filters.ownerUserId);
   const managers = values(filters.managerUserId);
   if (managers.length) {
@@ -31,7 +28,4 @@ const addProposalAdvancedFilters = async (where, params, filters, regionPattern)
   }
 };
 
-const patternForNormalizedRegion = (normalized) => normalized.includes('bac') ? '%bac%'
-  : normalized.includes('trung') ? '%trung%' : normalized.includes('nam') ? '%nam%' : null;
-
-module.exports = { addProposalAdvancedFilters, patternForNormalizedRegion };
+module.exports = { addProposalAdvancedFilters };

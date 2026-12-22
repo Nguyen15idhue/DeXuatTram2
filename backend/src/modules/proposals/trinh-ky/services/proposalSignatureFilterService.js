@@ -1,5 +1,6 @@
 const pool = require('../../../../utils/db');
 const { values, addInFilter } = require('../../../../utils/multiValueFilter');
+const { regionPattern, userRegionExistsSql, userRegionMissingSql } = require('../../utils/userRegionFilter');
 
 const MISSING = '__missing__';
 const multiKeys = ['sign_status', 'my_status', 'mo_hinh', 'signing_phase', 'proposal_status', 'printed',
@@ -233,7 +234,7 @@ const filterClause = (filters, scope, search) => {
   const params = [];
   const columns = {
     mo_hinh: 'model', signing_phase: 'signing_phase', proposal_status: 'status',
-    region: 'vung_mien', province: 'province', proposer_id: 'proposer_id', responsible_id: 'responsible_id',
+    province: 'province', proposer_id: 'proposer_id', responsible_id: 'responsible_id',
     sales_manager_id: 'sales_manager_id', proposer_department: 'proposer_department',
     responsible_department: 'responsible_department', sales_department: 'sales_department', quantity_source: 'quantity_source'
   };
@@ -251,6 +252,17 @@ const filterClause = (filters, scope, search) => {
     if (selected.includes(MISSING)) conditions.push(`(${column} IS NULL OR ${column}='')`);
     if (conditions.length) where.push(`(${conditions.join(' OR ')})`);
   }
+  // Lọc miền theo USER tạo/phụ trách (semantics OR); "__missing__" = không ai có miền
+  const selectedRegions = values(filters.region || []);
+  const regionConditions = [];
+  const regionPatterns = [...new Set(selectedRegions.filter(value => value !== MISSING)
+    .map(regionPattern).filter(Boolean))];
+  if (regionPatterns.length) {
+    regionConditions.push(userRegionExistsSql('proposer_id', 'responsible_id', regionPatterns));
+    params.push(...regionPatterns);
+  }
+  if (selectedRegions.includes(MISSING)) regionConditions.push(userRegionMissingSql('proposer_id', 'responsible_id'));
+  if (regionConditions.length) where.push(`(${regionConditions.join(' OR ')})`);
   addInFilter(where, params, "IF(signing_phase='NO_CONFIG','PENDING',signing_phase)", filters.sign_status);
   addInFilter(where, params, "CASE WHEN chairman_printed=1 THEN 'yes' WHEN chairman_printed=0 THEN 'no' ELSE 'unknown' END", filters.printed);
   addInFilter(where, params, "COALESCE(completion_source,'unknown')", filters.completion_source);

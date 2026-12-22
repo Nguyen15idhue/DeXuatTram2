@@ -220,7 +220,9 @@ exports.update = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email đã tồn tại' });
     }
 
-    const cd = custom_data !== undefined ? custom_data : existing.custom_data;
+    const cd = custom_data !== undefined
+      ? { ...parseCustomData(existing.custom_data), ...parseCustomData(custom_data) }
+      : existing.custom_data;
     const finalStatus = status !== undefined ? status : existing.status;
 
     let parentId = undefined;

@@ -30,6 +30,12 @@ test('business access accepts the merged sales department', () => {
   const gdkv = access.context(user('Phòng kinh doanh bán lẻ', 'Giám đốc Khu vực'));
   assert.equal(gdkv.canAccess, true);
   assert.equal(gdkv.isGdkv, true);
+  const renamedGdtt = access.context(user('Trung tâm kinh doanh bán lẻ và bán hàng dự án', 'Giám đốc Trung tâm Kinh doanh'));
+  assert.equal(renamedGdtt.canAccess, true);
+  assert.equal(renamedGdtt.isBusiness, true);
+  assert.equal(renamedGdtt.isGdtt, true);
+  const renamedGdkv = access.context(user('Trung tâm kinh doanh bán lẻ và bán hàng dự án', 'Giám đốc Khu vực'));
+  assert.equal(renamedGdkv.isGdkv, true);
 });
 
 test('business access keeps old departments and excludes non-sales departments', () => {
@@ -41,7 +47,7 @@ test('business access keeps old departments and excludes non-sales departments',
 });
 
 test('NPP channel accepts both old and new department names', () => {
-  for (const dept of ['Kênh Nhà phân phối', 'Phòng kinh doanh bán buôn']) {
+  for (const dept of ['Kênh Nhà phân phối', 'Phòng kinh doanh bán buôn', 'Trung tâm kinh doanh bán buôn']) {
     const ctx = access.context(user(dept, 'Trưởng phòng phụ trách kênh NPP'));
     assert.equal(ctx.canViewAll, true, dept);
     assert.equal(isGdkv('Trưởng phòng phụ trách kênh NPP', dept), true, dept);

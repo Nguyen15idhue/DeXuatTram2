@@ -6,6 +6,7 @@ const addressEnrichment = require('../../maps/services/addressEnrichment');
 const notificationService = require('../../notifications/services/notificationService');
 const { buildColumnFilterWhere } = require('../../../utils/dynamicFilter');
 const { values, addInFilter } = require('../../../utils/multiValueFilter');
+const { addUserRegionFilter } = require('../utils/userRegionFilter');
 
 const PROPOSAL_FIXED_COLUMNS = ['owner_name', 'owner_phone', 'latitude', 'longitude', 'address', 'area', 'land_type', 'description', 'status', 'tracking_code', 'note', 'review_level', 'quy_hoach_score', 'quy_hoach_note', 'phap_ly_score', 'phap_ly_note', 'ngay_du_kien_on'];
 
@@ -123,7 +124,7 @@ exports.buildListWhere = async (status, search, scope = {}, uuTien, columnFilter
   if (leadLinks.length === 1 && leadLinks[0] === 'yes') { where.push('p.journey_id IS NOT NULL'); }
   else if (leadLinks.length === 1 && leadLinks[0] === 'no') { where.push('p.journey_id IS NULL'); }
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.province'))", extra.province);
-  addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.vung_mien'))", extra.region);
+  addUserRegionFilter(where, params, extra.region, { alias: 'p' });
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.mo_hinh_dau_tu'))", extra.model);
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(u.custom_data, '$.department'))", extra.department);
   addInFilter(where, params, 'p.user_id', extra.ownerUserId);
