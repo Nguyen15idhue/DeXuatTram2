@@ -40,11 +40,13 @@ import {
   PROPOSAL_MONEY_COLUMN_KEYS,
   PERSONAL_PROPOSAL_TOGGLE_KEYS,
   PROPOSAL_SCALE_COLUMN,
+  STATUS_STARTED_COLUMN,
   ProposalAddressCell,
   ProposalLegalNameCell,
   ProposalManagerCell,
   ProposalProvinceCell,
   ProposalRegionCell,
+  renderStatusStartedCell,
 } from "../../../components/admin/ProposalTableCells";
 import { formatProposalScale } from "../../../utils/proposalGrading";
 import Toast from "../../../components/Toast";
@@ -3453,6 +3455,10 @@ const AdminProposalsPage = () => {
               anchorKey: "nguoi_de_xuat",
               keys: ["owner_department", "nguoi_phu_trach", "vung_mien"],
             }}
+            columnsBefore={{
+              anchorKey: "status",
+              columns: [STATUS_STARTED_COLUMN],
+            }}
             hiddenColumnKeys={[
               ...PROPOSAL_MONEY_COLUMN_KEYS,
               ...PROPOSAL_HIDDEN_COLUMN_KEYS,
@@ -3491,6 +3497,7 @@ const AdminProposalsPage = () => {
                 <ProposalAddressCell row={row} value={value || row.address} />
               ),
               scale: (row) => formatProposalScale(row),
+              status_started_at: (row, value) => renderStatusStartedCell(row, value),
               review_level: (row) => (
                 <span className="badge badge-ghost badge-sm">
                   {getReviewLevelLabel(row.review_level)}

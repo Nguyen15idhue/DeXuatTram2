@@ -19,7 +19,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from '../../../../components/admin/ProposalTableCells';
 import { formatProposalScale } from '../../../../utils/proposalGrading';
 import { RotateCcw, Search } from 'lucide-react';
@@ -38,6 +40,7 @@ const REQUEST_COLUMNS = [
   { key: 'owner_name', field_key: 'owner_name', label: 'Người đề xuất', width: 160, sortable: true, filterable: false, visible: true },
   PROPOSAL_SCALE_COLUMN,
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   { key: 'proposal_status', field_key: 'proposal_status', label: 'Trạng thái Quy trình', width: 140, sortable: true, filterable: false, visible: true },
   { key: 'description', field_key: 'description', label: 'Mô tả công việc cần thực hiện', width: 300, sortable: false, filterable: false, visible: true },
   { key: 'requested_by_name', field_key: 'requested_by_name', label: 'Yêu cầu cập nhật từ', width: 160, sortable: true, filterable: false, visible: true },
@@ -239,6 +242,7 @@ const ProposalRequestsTab = ({ token }) => {
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || row.address} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     proposal_status: (row, value) => <ProposalStatusBadge value={value} />,
     description: (row, value) => (
       <div>

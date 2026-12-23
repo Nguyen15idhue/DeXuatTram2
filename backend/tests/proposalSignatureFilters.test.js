@@ -27,6 +27,22 @@ test('validates independent dates, selected IDs and quantity ranges instead of s
     ['DC120Kw', 'AC, DC']);
 });
 
+test('validates signature sort criteria and priority instead of silently dropping junk', () => {
+  for (const query of [
+    { sort_by: 'bogus' }, { sort_order: 'sideways' }, { uu_tien: ['3'] },
+    { sort_by: ['created_at', 'updated_at', 'signing_completed_at', 'chairman_uploaded_at'] },
+    { unknown_sort: 'created_at' }
+  ]) assert.throws(() => filters.validate(query), { statusCode: 400 });
+  const valid = filters.validate({ sort_by: ['created_at', 'status_changed_at'], sort_order: 'oldest', uu_tien: ['1'] });
+  assert.deepEqual(valid.sort_by, ['created_at', 'status_changed_at']);
+  assert.equal(valid.sort_order, 'oldest');
+  assert.deepEqual(valid.uu_tien, ['1']);
+  const deduped = filters.validate({ sort_by: ['created_at', 'created_at', 'updated_at'] });
+  assert.deepEqual(deduped.sort_by, ['created_at', 'updated_at']);
+  assert.equal(deduped.sort_order, '');
+  assert.deepEqual(filters.validate({}).sort_by, []);
+});
+
 test('only the all-signing tab adds the configured management-tree relationships to viewer scope', () => {
   const sql = {
     MY_CONFIG_SQL: 'my_configs',
@@ -45,6 +61,26 @@ test('only the all-signing tab adds the configured management-tree relationships
 
   const pending = filters.tabScope(scope, 'pending', sql);
   assert.doesNotMatch(pending.where, /nguoi_phu_trach|sales_quan_ly|nguoi_de_xuat/);
+});
+
+test('pending tab includes other-chairman signature boxes only for TGD scope', () => {
+  const sql = {
+    MY_CONFIG_SQL: 'my_configs',
+    MY_PENDING_CONFIG_SQL: 'my_pending_configs',
+    MY_COMPLETED_SQL: 'my_completed',
+    CHAIRMAN_VISIBLE_SQL: 'chairman_visible',
+    CHAIRMAN_PENDING_SQL: 'chairman_pending',
+    CHAIRMAN_COMPLETED_SQL: 'chairman_completed'
+  };
+  const tgd = filters.tabScope({ isManager: true, isFinance: false, isTgd: true, userId: 9 }, 'pending', sql);
+  assert.match(tgd.where, /proposal_signature_configs s JOIN users su/);
+  assert.match(tgd.where, /proposal_initial_signature_configs s JOIN users su/);
+  assert.match(tgd.where, /pho tong giam doc/);
+  assert.match(tgd.where, /my_pending_configs/);
+  assert.deepEqual(tgd.params, [9, 9]);
+  const signer = filters.tabScope({ isManager: false, isFinance: false, isTgd: false, userId: 9 }, 'pending', sql);
+  assert.doesNotMatch(signer.where, /users su|tong giam doc/);
+  assert.deepEqual(signer.params, [9, 9]);
 });
 
 test('records only completed rounds and never overwrites the first completion or chairman upload', async () => {
@@ -192,12 +228,14 @@ test('real MySQL: complete catalogs preserve proposal scope and legacy milestone
   const [[original]] = await connection.query('SELECT DATABASE() AS name');
   let lastList;
   t.mock.method(pool, 'query', (sql, params) => {
-    if (sql.includes('SELECT * FROM filtered')) lastList = { sql, params };
+    if (/SELECT (f\.)?\* FROM filtered/.test(sql)) lastList = { sql, params };
     return connection.query(sql, params);
   });
   t.mock.method(reports, 'resolveScope', async user => ({
     role: user.role, userId: user.id, isAdmin: user.role === 'SUPER_ADMIN', isFinance: user.id === 20,
-    isBackOffice: false, department: user.id === 20 ? 'Phòng Tài chính và Kế toán' : ''
+    isBackOffice: false, department: user.id === 20 ? 'Phòng Tài chính và Kế toán'
+      : (user.id === 15 ? 'Ban Tổng Giám đốc' : ''),
+    chucVu: user.id === 15 ? 'Tổng giám đốc' : undefined
   }));
   t.mock.method(dynamic, 'getFieldDefinitionsByEntity', async entity => entity === 'users'
     ? [{ key: 'department', options: [{ value: 'Unused', label: 'Configured unused department' },
@@ -232,13 +270,15 @@ test('real MySQL: complete catalogs preserve proposal scope and legacy milestone
     await connection.query(`CREATE TABLE proposal_signature_rounds (id INT AUTO_INCREMENT PRIMARY KEY,proposal_id INT,
       version INT,back_office_note TEXT,chairman_printed INT,created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+    await connection.query(`CREATE TABLE proposal_status_change_times (proposal_id INT PRIMARY KEY,
+      status VARCHAR(40),changed_at DATETIME)`);
     const migration = fs.readFileSync(process.env.SIGNATURE_MIGRATION_PATH
       || path.join(__dirname, '..', '..', 'database', '265-proposal-signature-filter-milestones.sql'), 'utf8');
     for (let run = 0; run < 2; run++) {
       for (const statement of migration.split(';').filter(value => value.trim())) await connection.query(statement);
     }
     await connection.query(`CREATE TABLE proposal_activity_logs (id INT AUTO_INCREMENT PRIMARY KEY,proposal_id INT,
-      to_status VARCHAR(40),action VARCHAR(40),created_at DATETIME,changed_fields JSON)`);
+      to_status VARCHAR(40),from_status VARCHAR(40),action VARCHAR(40),created_at DATETIME,changed_fields JSON)`);
     await connection.query(`INSERT INTO users (id,full_name,custom_data) VALUES (1,'Creator',JSON_OBJECT('department','Other')),
       (10,'Proposer A',JSON_OBJECT('department','North')), (11,'Responsible B',JSON_OBJECT('department','South')),
       (12,'Manager C',JSON_OBJECT('department','North'))`);
@@ -400,6 +440,31 @@ test('real MySQL: complete catalogs preserve proposal scope and legacy milestone
     const [explain] = await connection.query(`EXPLAIN ${lastList.sql}`, lastList.params);
     assert.ok(explain.length);
     console.log(`[signature-filter SQL] 1008 proposals, list+summary=${elapsed}ms`);
+    await connection.query(`INSERT INTO users (id,full_name,custom_data) VALUES
+      (15,'Chair viewer',JSON_OBJECT('department','Ban Tổng Giám đốc','chuc_vu','Tổng giám đốc')),
+      (16,'Chair signer',JSON_OBJECT('department','Ban Tổng Giám đốc','chuc_vu','Tổng giám đốc'))`);
+    await insert(11, 'SIGNATURE_PENDING', null, { loai_uu_tien: '1' });
+    await connection.query(`UPDATE station_proposals SET custom_data=JSON_SET(custom_data,'$.loai_uu_tien','2') WHERE id=6`);
+    await connection.query(`INSERT INTO proposal_signature_configs (proposal_id,user_id,status) VALUES (11,16,'PENDING')`);
+    await connection.query(`INSERT INTO proposal_initial_signature_configs (proposal_id,user_id,status) VALUES (6,16,'PENDING')`);
+    await connection.query(`INSERT INTO proposal_status_change_times (proposal_id,status,changed_at) VALUES
+      (3,'SIGNATURE_PENDING','2026-10-05 08:00:00'),(11,'SIGNATURE_PENDING','2026-10-06 09:00:00')`);
+    const ids = rows => rows.map(row => row.id);
+    const tgdPending = await list({ id: 15, role: 'SALES' }, 'pending');
+    assert.deepEqual(ids(tgdPending.proposals), [6, 11]);
+    assert.deepEqual(ids((await list(signer, 'pending')).proposals), [3]);
+    assert.deepEqual(ids((await list(admin, 'pending')).proposals), []);
+    const newestStatus = await list(admin, 'all', { sort_by: 'status_changed_at', sort_order: 'newest' });
+    assert.deepEqual(ids(newestStatus.proposals), [11, 3, 6, 4, 2]);
+    const oldestStatus = await list(admin, 'all', { sort_by: 'status_changed_at', sort_order: 'oldest' });
+    assert.deepEqual(ids(oldestStatus.proposals), [3, 11, 6, 4, 2]);
+    const multiSort = await list(admin, 'all',
+      { sort_by: ['created_at', 'status_changed_at'], sort_order: 'newest' });
+    assert.deepEqual(ids(multiSort.proposals), [11, 3, 6, 4, 2]);
+    assert.deepEqual(ids((await list(admin, 'all',
+      { sort_by: 'signing_completed_at', sort_order: 'newest' })).proposals), [2, 11, 6, 4, 3]);
+    assert.deepEqual(ids((await list(admin, 'all', { uu_tien: '1' })).proposals), [11]);
+    assert.deepEqual(ids((await list(admin, 'all', { uu_tien: '2' })).proposals), [6]);
     await connection.query(`INSERT INTO proposal_activity_logs (proposal_id,to_status,action,created_at)
       VALUES (8,'APPROVED','signed_file_uploaded','2026-11-20 00:00:00'),
       (8,'APPROVED','chairman_files_updated','2026-11-21 00:00:00')`);

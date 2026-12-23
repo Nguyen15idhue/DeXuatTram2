@@ -11,6 +11,7 @@ import ChargingStationTable from '../../../../../components/admin/ChargingStatio
 import ChargingStationExportButton from '../../../../../components/admin/ChargingStationExportButton';
 import ChargingStationFilters from '../../../../../components/admin/ChargingStationFilters';
 import WorkflowStatusElapsed from '../../../../../components/admin/WorkflowStatusElapsed';
+import { renderStatusStartedCell } from '../../../../../components/admin/ProposalTableCells';
 import { getChargingFilterQuery } from '../../../../../utils/chargingStationFilters';
 import {
   CS_CONTRACT_LABELS,
@@ -126,6 +127,12 @@ const ChargingStationInfrastructureTabs = () => {
       key: 'address',
       label: 'Địa chỉ',
       render: (value) => <span className="block max-w-[220px] truncate" title={value || ''}>{value || '—'}</span>
+    },
+    {
+      key: 'status_started_at',
+      label: 'Thời gian chuyển trạng thái',
+      width: 175,
+      render: (value, row) => renderStatusStartedCell(row, value)
     },
     {
       key: 'status',

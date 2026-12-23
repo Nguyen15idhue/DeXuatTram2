@@ -17,7 +17,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from '../../../../../components/admin/ProposalTableCells';
 import {
   formatScore,
@@ -44,6 +46,7 @@ const GRADING_COLUMNS = [
   { key: 'cost_breakdown', field_key: 'cost_breakdown', label: 'Chi phí liên kết', width: 220, sortable: false, filterable: false, visible: true },
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 170, sortable: false, filterable: false, visible: true },
   { key: 'regrade_reason', field_key: 'regrade_reason', label: 'Lý do yêu cầu chấm lại', width: 280, sortable: false, filterable: false, visible: true },
   { key: 'quy_hoach_status', field_key: 'quy_hoach_status', label: 'Trạng thái Quy hoạch', width: 180, sortable: false, filterable: false, visible: true },
@@ -299,6 +302,7 @@ const ProposalGradingTab = ({ tab, canGradeQH, canGradePL }) => {
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     cost_breakdown: (row) => {
       const rows = getProposalCostRows(row);
       if (rows.length === 0) return <span className="text-base-content/50">—</span>;

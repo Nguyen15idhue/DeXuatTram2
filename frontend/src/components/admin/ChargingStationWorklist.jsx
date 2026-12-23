@@ -8,6 +8,7 @@ import ChargingStationTable from "./ChargingStationTable";
 import ChargingStationExportButton from "./ChargingStationExportButton";
 import ChargingStationFilters from "./ChargingStationFilters";
 import WorkflowStatusElapsed from "./WorkflowStatusElapsed";
+import { renderStatusStartedCell } from "./ProposalTableCells";
 import { getChargingFilterQuery } from "../../utils/chargingStationFilters";
 import ChargingStationFulfillment from "./ChargingStationFulfillment";
 import ChargingStationGroupedProgress from "./ChargingStationGroupedProgress";
@@ -376,6 +377,11 @@ const ChargingStationWorklist = ({ stage }) => {
           },
           ...(!["nghiem-thu", "on-tram"].includes(stage) ? [
           ...(stage !== "giao-tru" ? [{
+            key: "status_started_at",
+            label: "Thời gian chuyển trạng thái",
+            width: 175,
+            render: (value, row) => renderStatusStartedCell(row, value),
+          }, {
             key: "status",
             label: "Trạng thái quy trình",
             render: (value, row) => (
@@ -415,6 +421,12 @@ const ChargingStationWorklist = ({ stage }) => {
               render: (_, row) => formatProposalScale(row)
             }] : []),
             {
+              key: "status_started_at",
+              label: "Thời gian chuyển trạng thái",
+              width: 175,
+              render: (value, row) => renderStatusStartedCell(row, value),
+            },
+            {
               key: "workflow_summary",
               label: stage === "nghiem-thu" ? "Trạng thái nghiệm thu" : "Trạng thái ON trạm",
               width: 230,
@@ -448,6 +460,11 @@ const ChargingStationWorklist = ({ stage }) => {
               ]
             : []),
           ...(stage === "giao-tru" ? [{
+            key: "status_started_at",
+            label: "Thời gian chuyển trạng thái",
+            width: 175,
+            render: (value, row) => renderStatusStartedCell(row, value),
+          }, {
             key: "delivery_summary",
             label: "Trạng thái giao trụ",
             render: (_, row) => {

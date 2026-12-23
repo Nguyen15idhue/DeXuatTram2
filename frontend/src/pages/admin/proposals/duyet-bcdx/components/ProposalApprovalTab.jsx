@@ -19,7 +19,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from '../../../../../components/admin/ProposalTableCells';
 import { ProposalModelBadge, ProposalStatusBadge, PROPOSAL_VIEW_BUTTON_CLASS } from '../../../../../components/admin/ProposalTableBadges';
 import {
@@ -38,6 +40,7 @@ const APPROVAL_COLUMNS = [
   { key: 'scale', field_key: 'scale', label: 'Quy mô trụ', width: 160, sortable: false, filterable: false, visible: true },
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 150, sortable: true, filterable: false, visible: true },
   { key: 'revision_request_count', field_key: 'revision_request_count', label: 'Số lần yêu cầu BCĐX', width: 140, sortable: false, filterable: false, visible: true },
   { key: 'latest_revision_description', field_key: 'latest_revision_description', label: 'Yêu cầu BCĐX gần nhất', width: 220, sortable: false, filterable: false, visible: true },
@@ -160,6 +163,7 @@ const ProposalApprovalTab = ({ tab }) => {
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     user_name: (row, value) => <ProposalPersonLink id={row.user_id} name={value} />,
     status: (row, value) => <ProposalStatusBadge value={value} optionMap={statusOptionMap} />,
     task_description: (row, value) => (

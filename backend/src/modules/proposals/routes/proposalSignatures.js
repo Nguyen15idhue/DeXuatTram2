@@ -12,6 +12,7 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *     description: >
  *       tab=all: giữ phạm vi xem, bổ sung hồ sơ đã đủ chữ ký/đã upload chủ tịch cho Tài chính và Kế toán.
  *       tab=pending: còn chữ ký cá nhân; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ đủ chữ ký chờ upload.
+ *       Tổng giám đốc thấy thêm đề xuất mà một Tổng giám đốc khác còn ô chữ ký PENDING (kể cả khi không giao cho mình) — chỉ xem, không ký thay.
  *       tab=chairman: SUPER_ADMIN/Back Office xem toàn bộ hồ sơ đủ chữ ký; người ký xem hồ sơ được phân công; Tài chính trả rỗng.
  *       tab=completed: đã ký hết tài liệu cá nhân được giao; Back Office/Tài chính/SUPER_ADMIN thêm hồ sơ APPROVED có file chủ tịch.
  *       tab=history: hồ sơ đã qua trình ký, gồm hồ sơ đã ON/trả lại/hủy, trong phạm vi quyền xem.
@@ -124,6 +125,20 @@ const proposalSignatureController = require('../controllers/proposalSignatureCon
  *         name: quantity_source
  *         deprecated: true
  *         schema: { type: array, items: { type: string, enum: [committed, proposed, unknown, invalid] } }
+ *       - in: query
+ *         name: uu_tien
+ *         description: Loại ưu tiên (custom_data.loai_uu_tien): 1 = Cấp 1, 2 = Cấp 2
+ *         schema: { type: array, items: { type: string, enum: ['1', '2'] } }
+ *       - in: query
+ *         name: sort_by
+ *         description: Tối đa 3 tiêu chí, giữ thứ tự chọn; thiếu thì sắp xếp mặc định theo tab. Ngày thiếu được xếp cuối.
+ *         style: form
+ *         explode: true
+ *         schema: { type: array, items: { type: string, enum: [created_at, status_changed_at, updated_at, signing_completed_at, chairman_uploaded_at] } }
+ *       - in: query
+ *         name: sort_order
+ *         description: newest = gần nhất lên trước (mặc định); oldest = xa nhất lên trước
+ *         schema: { type: string, enum: [newest, oldest] }
  *     responses:
  *       200:
  *         description: Thành công

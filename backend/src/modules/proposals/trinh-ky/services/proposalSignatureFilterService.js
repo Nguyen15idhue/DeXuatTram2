@@ -3,9 +3,23 @@ const { values, addInFilter } = require('../../../../utils/multiValueFilter');
 const { regionPattern, userRegionExistsSql, userRegionMissingSql } = require('../../utils/userRegionFilter');
 
 const MISSING = '__missing__';
+const TGD_SIGNER_MATCH = `(LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(su.custom_data,'$.chuc_vu')) USING utf8mb4)) LIKE '%tong giam doc%'
+  AND LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(su.custom_data,'$.chuc_vu')) USING utf8mb4)) NOT LIKE '%pho tong giam doc%'
+  AND LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(su.custom_data,'$.department')) USING utf8mb4)) LIKE '%ban tong giam doc%')`;
+const TGD_PENDING_EXISTS = `EXISTS(SELECT 1 FROM proposal_signature_configs s JOIN users su ON su.id=s.user_id WHERE s.proposal_id=p.id AND s.status='PENDING' AND ${TGD_SIGNER_MATCH})
+  OR EXISTS(SELECT 1 FROM proposal_initial_signature_configs s JOIN users su ON su.id=s.user_id WHERE s.proposal_id=p.id AND s.status='PENDING' AND ${TGD_SIGNER_MATCH})`;
+const SORT_COLUMNS = {
+  created_at: 'f.created_at',
+  status_changed_at: 'sct.changed_at',
+  updated_at: 'f.updated_at',
+  signing_completed_at: 'f.signing_completed_at',
+  chairman_uploaded_at: 'f.chairman_uploaded_at'
+};
+const SORT_CRITERIA = Object.keys(SORT_COLUMNS);
 const multiKeys = ['sign_status', 'my_status', 'mo_hinh', 'signing_phase', 'proposal_status', 'printed',
   'completion_source', 'region', 'province', 'proposer_id', 'responsible_id', 'sales_manager_id',
-  'proposer_department', 'responsible_department', 'sales_department', 'quantity_source', 'committed_pole_type'];
+  'proposer_department', 'responsible_department', 'sales_department', 'quantity_source', 'committed_pole_type',
+  'uu_tien'];
 const enumValues = {
   sign_status: ['PENDING', 'DOING', 'DONE', 'CEO_SIGNED'],
   my_status: ['my_pending', 'my_signed'],
@@ -13,7 +27,8 @@ const enumValues = {
   signing_phase: ['NO_CONFIG', 'PENDING', 'DOING', 'DONE', 'CEO_SIGNED'],
   printed: ['yes', 'no', 'unknown'],
   completion_source: ['normal', 'manual', 'unknown'],
-  quantity_source: ['committed', 'proposed', 'unknown', 'invalid']
+  quantity_source: ['committed', 'proposed', 'unknown', 'invalid'],
+  uu_tien: ['1', '2']
 };
 const badInput = (message) => Object.assign(new Error(message), { statusCode: 400 });
 const isDate = (value) => {
@@ -23,7 +38,7 @@ const isDate = (value) => {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 const validate = (query = {}) => {
-  const allowed = new Set([...multiKeys, 'tab', 'page', 'limit', 'search',
+  const allowed = new Set([...multiKeys, 'tab', 'page', 'limit', 'search', 'sort_by', 'sort_order',
     ...['created', 'signing', 'chairman'].flatMap(key => [`${key}_from`, `${key}_to`, `${key}_missing`]),
     ...['pole', 'nq', 'lk'].flatMap(key => [`${key}_min`, `${key}_max`])]);
   for (const key of Object.keys(query)) {
@@ -75,6 +90,13 @@ const validate = (query = {}) => {
     if (result[`${key}_min`] !== undefined && result[`${key}_max`] !== undefined
       && result[`${key}_min`] > result[`${key}_max`]) throw badInput(`Khoảng số trụ không hợp lệ: ${key}`);
   }
+  result.sort_by = [...new Set(values(query.sort_by))];
+  if (result.sort_by.length > 3) throw badInput('Tối đa 3 tiêu chí sắp xếp');
+  if (result.sort_by.some(key => !SORT_CRITERIA.includes(key))) throw badInput('Tiêu chí sắp xếp không hợp lệ');
+  if (query.sort_order !== undefined && query.sort_order !== ''
+    && !['newest', 'oldest'].includes(query.sort_order)) throw badInput('Thứ tự sắp xếp không hợp lệ');
+  result.sort_order = query.sort_order === 'oldest' ? 'oldest'
+    : (query.sort_order === 'newest' ? 'newest' : '');
   return result;
 };
 
@@ -136,7 +158,7 @@ const tabScope = (scope, tab, sql) => {
       params.push(scope.userId, scope.userId);
       if (ancestorClause) params.push(...ancestorIds, ...ancestorIds, ...ancestorIds);
     } else if (tab === 'pending') {
-      where.push(`(${sql.MY_PENDING_CONFIG_SQL}>0${scope.canHandleChairman ? ` OR ${sql.CHAIRMAN_PENDING_SQL}` : ''})`);
+      where.push(`(${sql.MY_PENDING_CONFIG_SQL}>0${scope.canHandleChairman ? ` OR ${sql.CHAIRMAN_PENDING_SQL}` : ''}${scope.isTgd ? ` OR ${TGD_PENDING_EXISTS}` : ''})`);
       params.push(scope.userId, scope.userId);
     } else if (tab === 'chairman') {
       if (scope.canHandleChairman && scope.role !== 'SUPER_ADMIN' && !scope.isBackOffice) where.push('1=0');
@@ -236,7 +258,8 @@ const filterClause = (filters, scope, search) => {
     mo_hinh: 'model', signing_phase: 'signing_phase', proposal_status: 'status',
     province: 'province', proposer_id: 'proposer_id', responsible_id: 'responsible_id',
     sales_manager_id: 'sales_manager_id', proposer_department: 'proposer_department',
-    responsible_department: 'responsible_department', sales_department: 'sales_department', quantity_source: 'quantity_source'
+    responsible_department: 'responsible_department', sales_department: 'sales_department', quantity_source: 'quantity_source',
+    uu_tien: "JSON_UNQUOTE(JSON_EXTRACT(custom_data,'$.loai_uu_tien'))"
   };
   for (const [key, column] of Object.entries(columns)) {
     const selected = filters[key] || [];
@@ -308,8 +331,23 @@ const list = async ({ scope, tab, sql, filters, page, limit, search }) => {
     COALESCE(SUM(quantity_source='unknown'),0) AS unknown_quantity_count,
     COALESCE(SUM(signing_completed_at IS NULL OR chairman_uploaded_at IS NULL),0) AS unknown_date_count
     FROM filtered`, params);
-  const [rows] = await pool.query(`${prefix} SELECT * FROM filtered
-    ORDER BY updated_at ${['all', 'history'].includes(tab) ? 'DESC' : 'ASC'},id ${['all', 'history'].includes(tab) ? 'DESC' : 'ASC'}
+  const sortCriteria = (Array.isArray(filters.sort_by) ? filters.sort_by : []).filter(key => SORT_COLUMNS[key]);
+  const needsStatusTime = sortCriteria.includes('status_changed_at');
+  const direction = filters.sort_order === 'oldest' ? 'ASC' : 'DESC';
+  const tabDirection = ['all', 'history'].includes(tab) ? 'DESC' : 'ASC';
+  let orderSql = `ORDER BY f.updated_at ${tabDirection},f.id ${tabDirection}`;
+  if (sortCriteria.length) {
+    const parts = [];
+    for (const key of sortCriteria) {
+      const column = SORT_COLUMNS[key];
+      parts.push(`(${column} IS NULL)`, `${column} ${direction}`);
+    }
+    parts.push(`f.updated_at ${tabDirection}`, `f.id ${tabDirection}`);
+    orderSql = `ORDER BY ${parts.join(',')}`;
+  }
+  const [rows] = await pool.query(`${prefix} SELECT f.* FROM ${needsStatusTime
+      ? 'filtered f LEFT JOIN proposal_status_change_times sct ON sct.proposal_id=f.id'
+      : 'filtered f'} ${orderSql}
     LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
   return { rows, summary: Object.fromEntries(Object.entries(aggregate).map(([key, value]) => [key, Number(value)])) };
 };
