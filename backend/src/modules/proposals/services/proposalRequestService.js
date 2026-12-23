@@ -1,5 +1,6 @@
 const pool = require('../../../utils/db');
 const { values, addInFilter } = require('../../../utils/multiValueFilter');
+const { addUserRegionFilter } = require('../utils/userRegionFilter');
 
 const REQUEST_TYPES = ['UPDATE_INFO', 'SUPPLEMENT', 'LAYOUT_SUPPLEMENT', 'RE_GRADE', 'REVISE_BCDX', 'TGD_REVIEW', 'OTHER', 'ENTRY_APPROVAL'];
 
@@ -184,17 +185,7 @@ const addProposalFilters = async (where, params, filters = {}, dateField = 'p.cr
   addInFilter(where, params, 'p.status', filters.proposalStatus);
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.mo_hinh_dau_tu'))", filters.model);
   addInFilter(where, params, "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.province'))", filters.province);
-  const regions = values(filters.region);
-  if (regions.length) {
-    const clauses = regions.map((region) => {
-      const pattern = regionPattern(region);
-      params.push(pattern || region);
-      return pattern
-        ? "LOWER(CONVERT(JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.vung_mien')) USING utf8mb4)) LIKE ?"
-        : "JSON_UNQUOTE(JSON_EXTRACT(p.custom_data, '$.vung_mien')) = ?";
-    });
-    where.push(`(${clauses.join(' OR ')})`);
-  }
+  addUserRegionFilter(where, params, filters.region, { alias: 'p' });
   addInFilter(where, params, 'p.user_id', filters.ownerUserId);
   const managers = values(filters.managerUserId);
   if (managers.length) {

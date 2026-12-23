@@ -18,6 +18,8 @@ import {
   ProposalManagerCell,
   ProposalProvinceCell,
   ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell,
 } from "../../../../../components/admin/ProposalTableCells";
 import { ProposalModelBadge, ProposalStatusBadge } from "../../../../../components/admin/ProposalTableBadges";
 import { FilterBody, FilterToggle } from "../../../../../components/ui/FilterPanel";
@@ -137,6 +139,7 @@ const REPORT_COLUMNS = [
     visible: true,
   },
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   {
     key: "status",
     field_key: "status",
@@ -333,6 +336,7 @@ const ProposalReportTab = ({ tab }) => {
       <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />
     ),
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     chot_so_luong_tru: (row) => (
       <span className="block min-w-[240px]">
         {formatCommittedPoles(row.chot_so_luong_tru)}

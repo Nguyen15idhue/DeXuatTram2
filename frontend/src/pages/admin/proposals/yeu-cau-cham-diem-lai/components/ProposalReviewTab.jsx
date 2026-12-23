@@ -15,7 +15,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from "../../../../../components/admin/ProposalTableCells";
 import Toast from "../../../../../components/Toast";
 import {
@@ -50,6 +52,7 @@ const REVIEW_COLUMNS = [
   { key: "scale", field_key: "scale", label: "Quy mô trụ", width: 160, sortable: false, filterable: false, visible: true },
   { key: "user_name", field_key: "user_name", label: "Người đề xuất", width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   { key: "status", field_key: "status", label: "Trạng thái Quy trình", width: 160, sortable: true, filterable: false, visible: true },
   { key: "review_level", field_key: "review_level", label: "Mức độ xem xét", width: 160, sortable: false, filterable: false, visible: true },
   { key: "quy_hoach_score", field_key: "quy_hoach_score", label: "Điểm Quy hoạch", width: 130, sortable: false, filterable: false, visible: true },
@@ -412,6 +415,7 @@ const ProposalReviewTab = ({ tab, roleKey, isSuperAdmin = false }) => {
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     user_name: (row, value) => (
       <ProposalPersonLink id={row.user_id} name={value} />
     ),

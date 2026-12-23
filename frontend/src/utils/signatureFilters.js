@@ -24,6 +24,27 @@ export const SIGNATURE_MULTI_FILTERS = [
   { key: 'sales_department', label: 'Phòng ban sales quản lý', source: 'salesDepartments', missing: true },
   { key: 'committed_pole_type', label: 'Loại trụ chốt', source: 'committedPoleTypes' }
 ];
+export const SIGNATURE_UU_TIEN_FILTER = {
+  key: 'uu_tien', label: 'Loại ưu tiên',
+  options: [{ value: '1', label: 'Cấp 1' }, { value: '2', label: 'Cấp 2' }]
+};
+export const SIGNATURE_ALL_MULTI_FILTERS = [...SIGNATURE_MULTI_FILTERS, SIGNATURE_UU_TIEN_FILTER];
+export const SIGNATURE_QUICK_PANEL_KEYS = ['proposal_status', 'uu_tien', 'province', 'region',
+  'proposer_id', 'proposer_department', 'created_from', 'created_to'];
+export const SIGNATURE_QUICK_PANEL_FILTERS = SIGNATURE_QUICK_PANEL_KEYS
+  .filter(key => !key.endsWith('_from') && !key.endsWith('_to'))
+  .map(key => SIGNATURE_ALL_MULTI_FILTERS.find(spec => spec.key === key));
+export const SIGNATURE_SORT_OPTIONS = [
+  { value: 'created_at', label: 'Thời gian tạo' },
+  { value: 'status_changed_at', label: 'Thời gian chuyển trạng thái' },
+  { value: 'updated_at', label: 'Thời gian cập nhật' },
+  { value: 'signing_completed_at', label: 'Ngày hoàn tất ký' },
+  { value: 'chairman_uploaded_at', label: 'Ngày upload file chủ tịch' }
+];
+export const SIGNATURE_SORT_ORDERS = [
+  { value: 'newest', label: 'Gần nhất lên trước' },
+  { value: 'oldest', label: 'Xa nhất lên trước' }
+];
 export const SIGNATURE_QUANTITY_SOURCE_OPTIONS = [
   { value: 'committed', label: 'Trụ chốt' }, { value: 'proposed', label: 'Trụ đề xuất' },
   { value: 'unknown', label: 'Chưa có dữ liệu' }, { value: 'invalid', label: 'Dữ liệu không hợp lệ' }
@@ -36,8 +57,8 @@ export const SIGNATURE_DATE_RANGES = [
   { prefix: 'chairman', label: 'Ngày upload file chủ tịch lần đầu' }
 ];
 export const QUICK_KEYS = ['sign_status', 'my_status', 'mo_hinh'];
-export const MULTI_KEYS = SIGNATURE_MULTI_FILTERS.map(item => item.key);
-export const SCALAR_KEYS = ['search',
+export const MULTI_KEYS = [...SIGNATURE_MULTI_FILTERS.map(item => item.key), 'uu_tien', 'sort_by'];
+export const SCALAR_KEYS = ['search', 'sort_order',
   ...SIGNATURE_DATE_RANGES.flatMap(({ prefix }) => [`${prefix}_from`, `${prefix}_to`, `${prefix}_missing`])];
 export const FILTER_KEYS = [...MULTI_KEYS, ...SCALAR_KEYS];
 
@@ -83,5 +104,8 @@ export function validateSignatureDraft(draft) {
     if (draft[`${prefix}_missing`] === '1' && (result[`${prefix}_from`] || result[`${prefix}_to`]))
       return { error: `${label}: không chọn thiếu ngày cùng khoảng ngày.` };
   }
+  const sortCriteria = [...new Set(draft.sort_by || [])].slice(0, 3);
+  result.sort_by = sortCriteria;
+  result.sort_order = sortCriteria.length ? (draft.sort_order === 'oldest' ? 'oldest' : 'newest') : '';
   return { filters: result };
 }

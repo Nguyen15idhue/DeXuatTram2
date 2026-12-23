@@ -20,7 +20,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from '../../../../../components/admin/ProposalTableCells';
 import { ProposalModelBadge, ProposalStatusBadge } from '../../../../../components/admin/ProposalTableBadges';
 import {
@@ -52,6 +54,7 @@ const LAYOUT_COLUMNS = [
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
   { key: 'supplement_count', field_key: 'supplement_count', label: 'Số lần YC cập nhật thông tin', width: 160, sortable: false, filterable: false, visible: true },
+  STATUS_STARTED_COLUMN,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 150, sortable: true, filterable: false, visible: true }
 ];
 
@@ -213,6 +216,7 @@ const ProposalLayoutTab = ({ tab, canManage }) => {
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
     address: (row, value) => <ProposalAddressCell row={row} value={value || getProposalAddress(row)} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     user_name: (row, value) => <ProposalPersonLink id={row.user_id} name={value} />,
     supplement_count: (row) => <span className="text-center font-semibold">{getSupplementCount(row)}</span>,
     status: (row, value) => <ProposalStatusBadge value={value} optionMap={statusOptionMap} />

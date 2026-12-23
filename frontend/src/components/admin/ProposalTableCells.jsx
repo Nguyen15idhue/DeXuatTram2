@@ -42,6 +42,41 @@ export const PROPOSAL_SCALE_COLUMN = {
   visible: true
 };
 
+export const STATUS_STARTED_COLUMN = {
+  key: 'status_started_at',
+  field_key: 'status_started_at',
+  label: 'Thời gian chuyển trạng thái',
+  width: 175,
+  sortable: false,
+  filterable: false,
+  visible: true,
+  type: 'datetime'
+};
+
+const formatStatusStartedAt = (value) => {
+  if (!value) return '-';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '-';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+export const renderStatusStartedCell = (row, value) => {
+  const text = formatStatusStartedAt(value ?? row?.status_started_at);
+  const estimated = row?.status_started_estimated;
+  return (
+    <span className="whitespace-nowrap">
+      {text}
+      {estimated ? (
+        <span className="text-base-content/50" title="Thời gian ước tính (suy từ nhật ký hoặc ngày tạo)">
+          {' '}
+          (ước tính)
+        </span>
+      ) : null}
+    </span>
+  );
+};
+
 export const PROPOSAL_MONEY_COLUMN_KEYS = [
   'cost',
   'investment_cost',
@@ -52,6 +87,7 @@ export const PROPOSAL_MONEY_COLUMN_KEYS = [
 export const PERSONAL_PROPOSAL_TOGGLE_KEYS = [
   'ma_de_xuat', 'owner_name', 'owner_department', 'vung_mien', 'manager_name',
   'province', 'address', 'created_at', 'updated_at', 'nguoi_de_xuat', 'status',
+  'status_started_at',
   ...PROPOSAL_MONEY_COLUMN_KEYS, 'scale'
 ];
 

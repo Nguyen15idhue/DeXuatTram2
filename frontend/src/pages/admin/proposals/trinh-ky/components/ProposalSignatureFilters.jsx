@@ -4,7 +4,7 @@ import SearchableMultiSelect from '../../../../../components/ui/SearchableMultiS
 import { formatContractDateInput, parseContractDateInput } from '../../../../../utils/contractDates';
 import {
   draftFromFilters, filterOptions, QUICK_KEYS, SIGNATURE_DATE_RANGES,
-  SIGNATURE_MULTI_FILTERS, validateSignatureDraft
+  SIGNATURE_MULTI_FILTERS, SIGNATURE_SORT_OPTIONS, SIGNATURE_SORT_ORDERS, validateSignatureDraft
 } from '../../../../../utils/signatureFilters';
 
 const SignatureDateInput = ({ label, value, onChange, disabled }) => {
@@ -48,7 +48,8 @@ const ProposalSignatureFilters = ({ applied, options, optionsLoading, optionsErr
       ? [{ ...SIGNATURE_MULTI_FILTERS.find(item => item.key === 'mo_hinh'), label: 'Mô hình đầu tư' }, spec]
       : [spec]), []);
   const count = fields.filter(spec => applied[spec.key]?.length).length
-    + SIGNATURE_DATE_RANGES.filter(({ prefix }) => applied[`${prefix}_from`] || applied[`${prefix}_to`] || applied[`${prefix}_missing`]).length;
+    + SIGNATURE_DATE_RANGES.filter(({ prefix }) => applied[`${prefix}_from`] || applied[`${prefix}_to`] || applied[`${prefix}_missing`]).length
+    + (applied.sort_by?.length ? 1 : 0);
   const update = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   const apply = () => {
     const result = validateSignatureDraft({ ...draft, search: applied.search,
@@ -97,6 +98,20 @@ const ProposalSignatureFilters = ({ applied, options, optionsLoading, optionsErr
               Chưa có ngày
             </label>
           </fieldset>)}
+          <h3 className="col-span-full font-semibold text-sm">Sắp xếp</h3>
+          <label className="block text-sm space-y-1">
+            <span>Sắp xếp theo tiêu chí</span>
+            <SearchableMultiSelect ariaLabel="Sắp xếp theo tiêu chí" placeholder="Thứ tự mặc định"
+              options={SIGNATURE_SORT_OPTIONS} values={draft.sort_by || []} selectedLabel="tiêu chí"
+              showSelectedChips={false} onChange={value => update('sort_by', value.slice(0, 3))} />
+          </label>
+          <label className="block text-sm space-y-1">
+            <span>Thứ tự</span>
+            <select className="select select-bordered select-sm w-full" value={draft.sort_order || 'newest'}
+              disabled={!(draft.sort_by || []).length} onChange={event => update('sort_order', event.target.value)}>
+              {SIGNATURE_SORT_ORDERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
         </div>
         {error && <div role="alert" className="text-error text-sm">{error}</div>}
         <div className="flex justify-end gap-2">

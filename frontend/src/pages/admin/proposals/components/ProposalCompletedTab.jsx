@@ -17,11 +17,13 @@ import {
   PROPOSAL_MONEY_COLUMN_KEYS,
   PERSONAL_PROPOSAL_TOGGLE_KEYS,
   PROPOSAL_SCALE_COLUMN,
+  STATUS_STARTED_COLUMN,
   ProposalAddressCell,
   ProposalLegalNameCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  renderStatusStartedCell
 } from '../../../../components/admin/ProposalTableCells';
 import { formatProposalScale } from '../../../../utils/proposalGrading';
 import { RotateCcw, Search } from 'lucide-react';
@@ -124,6 +126,7 @@ const ProposalCompletedTab = ({ token }) => {
     nguoi_de_xuat: (row, value) => <ProposalProposerCell row={row} value={value} />,
     mo_hinh_dau_tu: (row, value) => <ProposalModelBadge value={value} options={modelOptions} />,
     scale: (row) => formatProposalScale(row),
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     manager_name: (row) => <ProposalManagerCell row={row} />,
     vung_mien: (row, value) => <ProposalRegionCell value={value || row.vung_mien} />,
     province: (row, value) => <ProposalProvinceCell value={value || row.province} />,
@@ -224,6 +227,7 @@ const ProposalCompletedTab = ({ token }) => {
           }}
           additionalColumns={[...PROPOSAL_CONTEXT_COLUMNS, PROPOSAL_SCALE_COLUMN]}
           columnsAfter={{ anchorKey: 'nguoi_de_xuat', keys: ['owner_department', 'vung_mien'] }}
+          columnsBefore={{ anchorKey: 'status', columns: [STATUS_STARTED_COLUMN] }}
           hiddenColumnKeys={DEFAULT_COMPLETED_HIDDEN_KEYS}
           hiddenColumnLabels={DEFAULT_COMPLETED_HIDDEN_LABELS}
           density="compact"

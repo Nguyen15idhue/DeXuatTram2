@@ -9,10 +9,12 @@ import DynamicTable from '../../../../../components/dynamic/DynamicTable';
 import Pagination from '../../../../../components/Pagination';
 import Toast from '../../../../../components/Toast';
 import FilterBar from '../../../../../components/ui/FilterBar';
+import { FilterBody, FilterToggle } from '../../../../../components/ui/FilterPanel';
 import SearchableMultiSelect from '../../../../../components/ui/SearchableMultiSelect';
 import ProposalSignatureFilters from './ProposalSignatureFilters';
-import { filterOptions, MULTI_KEYS, QUICK_KEYS, readSignatureFilters, SIGNATURE_DATE_RANGES,
-  SIGNATURE_MULTI_FILTERS, REMOVED_SIGNATURE_FILTER_KEYS, SIGNATURE_QUANTITY_SOURCE_OPTIONS,
+import { filterOptions, MULTI_KEYS, QUICK_KEYS, readSignatureFilters, SIGNATURE_ALL_MULTI_FILTERS,
+  SIGNATURE_DATE_RANGES, SIGNATURE_MULTI_FILTERS, REMOVED_SIGNATURE_FILTER_KEYS,
+  SIGNATURE_QUANTITY_SOURCE_OPTIONS, SIGNATURE_QUICK_PANEL_FILTERS, SIGNATURE_QUICK_PANEL_KEYS,
   writeSignatureFilters } from '../../../../../utils/signatureFilters';
 import ProposalSignedFileModal from '../../../../../components/admin/ProposalSignedFileModal';
 import ReviewActionDialog from '../../../../../components/admin/ReviewActionDialog';
@@ -24,7 +26,9 @@ import {
   ProposalAddressCell,
   ProposalManagerCell,
   ProposalProvinceCell,
-  ProposalRegionCell
+  ProposalRegionCell,
+  STATUS_STARTED_COLUMN,
+  renderStatusStartedCell
 } from '../../../../../components/admin/ProposalTableCells';
 import { ProposalColorBadge, ProposalModelBadge, ProposalStatusBadge } from '../../../../../components/admin/ProposalTableBadges';
 import {
@@ -39,7 +43,7 @@ import {
   SIGN_STATUS,
   SIGN_STATUS_HINTS
 } from '../../../../../utils/proposalSignature';
-import { Download, FileUp, PenSquare, Search, X } from 'lucide-react';
+import { Download, FileUp, PenSquare, RotateCcw, Search, X } from 'lucide-react';
 
 const OPTIONAL_COLUMNS = [
   ['signing_completed_at', 'Ngày hoàn tất ký'], ['chairman_uploaded_at', 'Ngày upload file chủ tịch lần đầu'],
@@ -62,6 +66,9 @@ const formatDate = value => {
   return date ? `${date[3]}/${date[2]}/${date[1]}` : String(value);
 };
 
+const pickQuickFilters = (source) => Object.fromEntries(SIGNATURE_QUICK_PANEL_KEYS.map(key =>
+  [key, MULTI_KEYS.includes(key) ? [...(source[key] || [])] : (source[key] || '')]));
+
 const signColumns = (tab) => ([
   { key: 'ma_de_xuat', field_key: 'ma_de_xuat', label: 'Mã đề xuất', width: 120, sortable: true, filterable: false, visible: true },
   { key: 'legal_name', field_key: 'legal_name', label: 'Tên pháp nhân', width: 180, sortable: false, filterable: false, visible: true },
@@ -70,6 +77,7 @@ const signColumns = (tab) => ([
   { key: 'scale', field_key: 'scale', label: 'Quy mô trụ', width: 160, sortable: false, filterable: false, visible: true },
   { key: 'user_name', field_key: 'user_name', label: 'Người đề xuất', width: 160, sortable: false, filterable: false, visible: true },
   ...PROPOSAL_CONTEXT_COLUMNS,
+  STATUS_STARTED_COLUMN,
   { key: 'status', field_key: 'status', label: 'Trạng thái Quy trình', width: 150, sortable: true, filterable: false, visible: true },
   { key: 'back_office_note', field_key: 'back_office_note', label: 'Ghi chú Back Office', width: 220, sortable: false, filterable: false, visible: true },
   ...(tab === 'chairman'
@@ -150,6 +158,28 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   const resetFilters = () => {
     setResetSignal(value => value + 1);
     updateFilters(readSignatureFilters(new URLSearchParams()));
+  };
+
+  const [showQuickFilter, setShowQuickFilter] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickDraft, setQuickDraft] = useState(() => pickQuickFilters(filters));
+  useEffect(() => {
+    setQuickDraft(pickQuickFilters(filters));
+    setQuickError('');
+  }, [filterSignature]);
+  const quickCount = SIGNATURE_QUICK_PANEL_FILTERS.filter(spec => (filters[spec.key] || []).length).length
+    + ((filters.created_from || filters.created_to) ? 1 : 0);
+  const updateQuickDraft = (key, value) => setQuickDraft(current => ({ ...current, [key]: value }));
+  const applyQuickFilters = () => {
+    if (quickDraft.created_from && quickDraft.created_to && quickDraft.created_from > quickDraft.created_to) {
+      const message = 'Thời gian tạo: ngày bắt đầu phải trước hoặc bằng ngày kết thúc.';
+      setQuickError(message);
+      setToastType('error');
+      setToastMessage(message);
+      return;
+    }
+    setQuickError('');
+    updateFilters({ ...filters, ...quickDraft });
   };
 
   useEffect(() => {
@@ -316,6 +346,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
     chairman_uploaded_at: row => formatDate(row.chairman_uploaded_at),
     quantity_source: row => SIGNATURE_QUANTITY_SOURCE_OPTIONS.find(option => option.value === row.quantity_source)?.label || 'Chưa xác định',
     signing_phase: row => filterOptions(SIGNATURE_MULTI_FILTERS.find(spec => spec.key === 'signing_phase')).find(option => option.value === row.signing_phase)?.label || 'Chưa xác định',
+    status_started_at: (row, value) => renderStatusStartedCell(row, value),
     status: (row, value) => <ProposalStatusBadge value={value} optionMap={statusOptionMap} />,
     sign_status: (row) => <SignStatusBadge code={row.sign_status} />,
     back_office_note: (row) => <span className="whitespace-pre-wrap break-words">{row.back_office_note || 'Chưa có ghi chú'}</span>,
@@ -419,7 +450,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
   };
 
   const chips = [];
-  SIGNATURE_MULTI_FILTERS.forEach(spec => (filters[spec.key] || []).forEach(value => {
+  SIGNATURE_ALL_MULTI_FILTERS.forEach(spec => (filters[spec.key] || []).forEach(value => {
     const option = filterOptions(spec, filterOptionsData).find(item => String(item.value) === value);
     chips.push({ key: spec.key, value, label: `${spec.label}: ${option?.label || value}` });
   }));
@@ -456,6 +487,7 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
             options={filterOptions(spec, filterOptionsData)} values={filters[spec.key]}
             disabled={!!spec.source && (optionsLoading || !!optionsError)}
             onChange={value => updateFilters({ ...filters, [spec.key]: value })} />)}
+        <FilterToggle open={showQuickFilter} onToggle={() => setShowQuickFilter(value => !value)} count={quickCount} />
         {chips.length > 0 && (
           <button
             type="button"
@@ -467,6 +499,61 @@ const ProposalSignatureTab = ({ tab, onMeta }) => {
           </button>
         )}
       </FilterBar>
+
+      <FilterBody
+        open={showQuickFilter}
+        isDesktop={!isMobile}
+        onClose={() => setShowQuickFilter(false)}
+        onApply={applyQuickFilters}
+        onReset={resetFilters}
+        title="Bộ lọc nhanh"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {SIGNATURE_QUICK_PANEL_FILTERS.map(spec => (
+            <SearchableMultiSelect
+              key={spec.key}
+              ariaLabel={`Lọc ${spec.label.toLowerCase()}`}
+              placeholder={`Tất cả ${spec.label.toLowerCase()}`}
+              selectedLabel="mục"
+              showSelectedChips={false}
+              options={filterOptions(spec, filterOptionsData)}
+              values={quickDraft[spec.key] || []}
+              disabled={!!spec.source && (optionsLoading || !!optionsError)}
+              onChange={value => updateQuickDraft(spec.key, value)}
+            />
+          ))}
+          <fieldset className="space-y-1">
+            <legend className="text-sm">Thời gian tạo đề xuất</legend>
+            <div className="flex gap-1">
+              <input
+                aria-label="Thời gian tạo từ"
+                type="date"
+                className="input input-bordered input-sm min-w-0 flex-1"
+                value={quickDraft.created_from}
+                onChange={event => updateQuickDraft('created_from', event.target.value)}
+              />
+              <input
+                aria-label="Thời gian tạo đến"
+                type="date"
+                className="input input-bordered input-sm min-w-0 flex-1"
+                value={quickDraft.created_to}
+                onChange={event => updateQuickDraft('created_to', event.target.value)}
+              />
+            </div>
+          </fieldset>
+          {quickError && <p role="alert" className="text-error text-sm col-span-full">{quickError}</p>}
+          {!isMobile && (
+            <div className="flex items-end gap-2 col-span-full">
+              <button type="button" className="btn btn-primary btn-sm gap-1" onClick={applyQuickFilters}>
+                <Search size={14} /> Áp dụng
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm gap-1" onClick={resetFilters}>
+                <RotateCcw size={14} /> Xóa lọc
+              </button>
+            </div>
+          )}
+        </div>
+      </FilterBody>
 
       {optionsError && <div role="alert" className="alert alert-error text-sm flex flex-wrap">
         <span>Không tải được lựa chọn bộ lọc: {optionsError}</span>

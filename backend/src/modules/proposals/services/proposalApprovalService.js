@@ -150,8 +150,8 @@ exports.listProposals = async ({ user, tab = 'all', search = '', page = 1, limit
     params.push(like, like, like, like, like, like, like);
   }
 
-  const { addProposalAdvancedFilters, patternForNormalizedRegion } = require('../utils/proposalAdvancedFilters');
-  await addProposalAdvancedFilters(where, params, filters, value => patternForNormalizedRegion(normalizeText(value)));
+  const { addProposalAdvancedFilters } = require('../utils/proposalAdvancedFilters');
+  await addProposalAdvancedFilters(where, params, filters);
   const whereClause = `WHERE ${where.join(' AND ')}`;
 
   const [countRows] = await pool.query(

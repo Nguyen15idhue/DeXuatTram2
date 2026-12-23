@@ -242,8 +242,7 @@ const listReviews = async ({
   }
 
   const { addProposalAdvancedFilters } = require('../utils/proposalAdvancedFilters');
-  await addProposalAdvancedFilters(where, params, filters, value =>
-    ({ Bac: '%bac%', Trung: '%trung%', Nam: '%nam%' })[resolveRegion(value)]);
+  await addProposalAdvancedFilters(where, params, filters);
 
   const whereClause = `WHERE ${where.length > 0 ? where.join(' AND ') : '1 = 1'}`;
 
