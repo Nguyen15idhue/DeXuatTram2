@@ -15,7 +15,7 @@ const getConfig = () => {
   const base = reports.getConfig();
   const enabled = process.env.CMS_CUSTOMER_SHEET_ENABLED === 'true';
   const vehicleTab = String(process.env.CMS_VEHICLE_SHEET_TAB_NAME || 'thong_tin_xe').trim();
-  const conflict = [base.tabName, 'Phien_sac_raw', vehicleTab, 'Danh_sach_tram_sac']
+  const conflict = [base.tabName, 'Phien_sac_raw', vehicleTab, 'Danh_sach_tram_sac', 'Danh_sach_dia_diem']
     .some(name => String(name || '').toLowerCase() === TAB_NAME.toLowerCase());
   return {
     enabled, tabName: TAB_NAME, configured: enabled && base.configured && !conflict,

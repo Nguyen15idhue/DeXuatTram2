@@ -289,6 +289,9 @@ export const cmsCustomerService = {
 export const cmsStationService = {
   run: token => api.postWithAuth('/admin/cms-reports/stations/run', {}, token)
 };
+export const cmsAreaService = {
+  run: token => api.postWithAuth('/admin/cms-reports/areas/run', {}, token)
+};
 
 const _pendingGets = new Map();
 const _pendingAuthGets = new Map();

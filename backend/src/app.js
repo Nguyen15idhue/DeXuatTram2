@@ -285,6 +285,7 @@ async function startServer() {
   require('./workers/cmsVehicleSheetWorker').start();
   require('./workers/cmsCustomerSheetWorker').start();
   require('./workers/cmsStationSheetWorker').start();
+  require('./workers/cmsAreaSheetWorker').start();
   crmInboundPollingWorker.start().catch((err) => {
     console.error('[CrmInboundPollingWorker] start error:', err.message);
   });

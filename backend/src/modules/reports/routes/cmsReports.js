@@ -4,6 +4,7 @@ const reports = require('../services/cmsReportService');
 const vehicles = require('../../../services/cmsVehicleSheetService');
 const customers = require('../../../services/cmsCustomerSheetService');
 const stations = require('../../../services/cmsStationSheetService');
+const areas = require('../../../services/cmsAreaSheetService');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
@@ -23,7 +24,7 @@ router.use(requireAuth, requireAdmin);
  */
 router.get('/status', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ success: true, data: { ...reports.getStatus(), customers: customers.getStatus(), stations: stations.getStatus() } });
+  res.json({ success: true, data: { ...reports.getStatus(), customers: customers.getStatus(), stations: stations.getStatus(), areas: areas.getStatus() } });
 });
 
 /**
@@ -78,6 +79,34 @@ router.post('/stations/run', (req, res) => {
     res.status(202).json({ success: true, message: 'Đã bắt đầu đồng bộ danh sách trạm sạc' });
   } catch (cause) {
     console.error('[CmsStationSheet] start:', cause.message);
+    res.status(cause.statusCode || 500).json({ success: false, message: cause.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/admin/cms-reports/areas/run:
+ *   post:
+ *     tags: [Admin - CMS Reports]
+ *     summary: Đồng bộ cây địa điểm/khu vực CMS (Tỉnh → Xã, 11 cột A–K) vào tab Danh_sach_dia_diem
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       202:
+ *         description: Đã bắt đầu; theo dõi kết quả qua status.
+ *       403:
+ *         description: Chỉ ADMIN/SUPER_ADMIN.
+ *       409:
+ *         description: Đang có lượt đồng bộ địa điểm/khu vực.
+ *       503:
+ *         description: Chưa bật hoặc chưa cấu hình CMS/Google Sheet.
+ */
+router.post('/areas/run', (req, res) => {
+  try {
+    areas.startRun();
+    res.status(202).json({ success: true, message: 'Đã bắt đầu đồng bộ danh sách địa điểm/khu vực' });
+  } catch (cause) {
+    console.error('[CmsAreaSheet] start:', cause.message);
     res.status(cause.statusCode || 500).json({ success: false, message: cause.message });
   }
 });
