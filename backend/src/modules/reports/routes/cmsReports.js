@@ -3,6 +3,7 @@ const { requireAuth, requireAdmin } = require('../../../middlewares/auth');
 const reports = require('../services/cmsReportService');
 const vehicles = require('../../../services/cmsVehicleSheetService');
 const customers = require('../../../services/cmsCustomerSheetService');
+const stations = require('../../../services/cmsStationSheetService');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
@@ -16,13 +17,13 @@ router.use(requireAuth, requireAdmin);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Lịch chạy, link Sheet, trạng thái raw và đồng bộ khách hàng; không trả key hoặc dữ liệu cá nhân.
+ *         description: Lịch chạy, link Sheet, trạng thái raw, đồng bộ khách hàng và trạm sạc; không trả key hoặc dữ liệu cá nhân.
  *       403:
  *         description: Không có quyền quản trị
  */
 router.get('/status', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ success: true, data: { ...reports.getStatus(), customers: customers.getStatus() } });
+  res.json({ success: true, data: { ...reports.getStatus(), customers: customers.getStatus(), stations: stations.getStatus() } });
 });
 
 /**
@@ -49,6 +50,34 @@ router.post('/customers/run', (req, res) => {
     res.status(202).json({ success: true, message: 'Đã bắt đầu đồng bộ danh sách khách hàng' });
   } catch (cause) {
     console.error('[CmsCustomerSheet] start:', cause.message);
+    res.status(cause.statusCode || 500).json({ success: false, message: cause.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/admin/cms-reports/stations/run:
+ *   post:
+ *     tags: [Admin - CMS Reports]
+ *     summary: Đồng bộ toàn bộ trạm sạc CMS (loại trạm test, loại trụ ≤3kW) vào tab Danh_sach_tram_sac theo mã trạm
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       202:
+ *         description: Đã bắt đầu; theo dõi kết quả qua status.
+ *       403:
+ *         description: Chỉ ADMIN/SUPER_ADMIN.
+ *       409:
+ *         description: Đang có lượt đồng bộ trạm sạc.
+ *       503:
+ *         description: Chưa bật hoặc chưa cấu hình CMS/Google Sheet.
+ */
+router.post('/stations/run', (req, res) => {
+  try {
+    stations.startRun();
+    res.status(202).json({ success: true, message: 'Đã bắt đầu đồng bộ danh sách trạm sạc' });
+  } catch (cause) {
+    console.error('[CmsStationSheet] start:', cause.message);
     res.status(cause.statusCode || 500).json({ success: false, message: cause.message });
   }
 });
