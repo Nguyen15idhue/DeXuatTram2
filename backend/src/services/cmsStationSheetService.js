@@ -9,10 +9,14 @@ const HEADERS = [
   'Ten_lien_he', 'SDT_lien_he', 'Don_vi_van_hanh', 'Tong_so_tru', 'So_tru_DC',
   'So_tru_AC', 'So_tru_ket_noi', 'Tong_cong_suat_kW', 'Tong_sung_DC', 'Tong_sung_AC',
   'Sung_DC_kha_dung', 'Sung_AC_kha_dung', 'Tong_giao_dich', 'Tong_dien_nang_kWh', 'Ngay_tao',
-  'Ngay_cap_nhat'
+  'Ngay_cap_nhat', 'So_tru_hoat_dong', 'So_tru_loi', 'Ghi_chu_loi_tru'
 ];
 const CUSTOMER_TAB = 'Danh_sach_khach_hang';
 const MIN_POLE_WATTS = 3000;
+// Trạng thái trụ lỗi/mất kết nối (case-insensitive) — trạng thái lạ không nằm đây vẫn tính khỏe khi connected=1.
+const BAD_POINT_STATUSES = new Set([
+  'FAULT', 'FAULTED', 'UNAVAILABLE', 'INACTIVE', 'DELETED', 'MAINTENANCE'
+]);
 const STATUS_LABELS = {
   NORMAL: 'Đang hoạt động',
   MAINTAINING: 'Đang bảo trì',
@@ -58,6 +62,12 @@ const projectStation = row => {
   const updatedAt = timestamp(row.updatedAt);
   const cps = (Array.isArray(row.chargePoints) ? row.chargePoints : [])
     .filter(point => (Number(point.power) || 0) > MIN_POLE_WATTS);
+  const isHealthyPoint = point => Number(point.connected) === 1
+    && !BAD_POINT_STATUSES.has(String(point.status || '').trim().toUpperCase());
+  const brokenPoints = cps.filter(point => !isHealthyPoint(point));
+  const faultReasons = [...new Set(brokenPoints
+    .map(point => String(point.reason || '').trim())
+    .filter(Boolean))];
   const connectorsOf = type => cps
     .filter(point => point.type === type)
     .map(point => ({
@@ -96,7 +106,10 @@ const projectStation = row => {
       countAvailable(dc), countAvailable(ac),
       Number.isFinite(transactionCount) ? transactionCount : 0,
       energyKwh,
-      createdAt, updatedAt
+      createdAt, updatedAt,
+      cps.length - brokenPoints.length,
+      brokenPoints.length,
+      faultReasons.join(' | ')
     ]
   };
 };

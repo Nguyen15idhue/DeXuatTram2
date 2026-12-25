@@ -7,12 +7,12 @@ const stations = require('../src/services/cmsStationSheetService');
 const { createKeyedSheetWriter } = require('../src/services/cmsVehicleSheetService');
 
 const config = { spreadsheetId: 'fixture', credentialsFile: 'fixture', tabName: stations.TAB_NAME };
-const mockSheets = (t, rows) => {
+const mockSheets = (t, rows, { columnCount = 29 } = {}) => {
   const writes = [];
   t.mock.method(google.auth.GoogleAuth.prototype, 'getClient', async () => ({}));
   t.mock.method(google, 'sheets', () => ({ spreadsheets: {
     get: async () => ({ data: { sheets: [{ properties: {
-      sheetId: 9, title: stations.TAB_NAME, gridProperties: { rowCount: 100, columnCount: 26 }
+      sheetId: 9, title: stations.TAB_NAME, gridProperties: { rowCount: 100, columnCount }
     } }] } }),
     batchUpdate: async request => { writes.push(request); },
     values: {
@@ -63,8 +63,8 @@ const stationFixture = (overrides = {}) => ({
   ...overrides
 });
 
-test('projects 26 columns and drops poles at or below 3kW from every pole and connector count', () => {
-  assert.equal(stations.HEADERS.length, 26);
+test('projects 29 columns and drops poles at or below 3kW from every pole and connector count', () => {
+  assert.equal(stations.HEADERS.length, 29);
   const row = stations.projectStation(stationFixture());
   assert.equal(row.stationId, '108');
   assert.deepEqual(row.values, [
@@ -74,8 +74,39 @@ test('projects 26 columns and drops poles at or below 3kW from every pole and co
     'Mr Đẩu', '0919355515', 'TMT',
     2, 1, 1, 1, 90, 2, 1, 1, 0,
     6, 11.5,
-    '2026-12-21T07:40:58.645Z', '2026-12-21T08:57:01.268Z'
+    '2026-12-21T07:40:58.645Z', '2026-12-21T08:57:01.268Z',
+    1, 1, ''
   ]);
+});
+
+test('computes AA/AB/AC from the sample E.HNO0146 poles: dedup reasons and N = AA + AB', () => {
+  const row = stations.projectStation(stationFixture({ chargePoints: [
+    { type: 'DC', power: 120000, connected: 0, status: 'FAULT', reason: 'Trạm sạc mất điện do điện lực' },
+    { type: 'DC', power: 60000, connected: 0, status: 'FAULT', reason: 'Trạm sạc mất điện do điện lực' },
+    { type: 'AC', power: 3000, connected: 1, status: 'AVAILABLE' },
+    { type: 'DC', power: 120000, connected: 0, status: 'FAULT', reason: 'Lỗi khách quan. CĐT đề nghị trả trụ vì NPP tư vấn không rõ ràng' },
+    { type: 'AC', power: 3000, connected: 0, status: 'FAULT', reason: 'Lỗi khách quan. CĐT đề nghị trả trụ vì NPP tư vấn không rõ ràng' },
+    { type: 'DC', power: 120000, connected: 0, status: 'FAULT', reason: 'Lỗi khách quan. CĐT đề nghị trả trụ vì NPP tư vấn không rõ ràng' }
+  ] }));
+  const [aa, ab, ac] = row.values.slice(26, 29);
+  assert.equal(aa, 0);
+  assert.equal(ab, 4);
+  assert.equal(ac, 'Trạm sạc mất điện do điện lực | Lỗi khách quan. CĐT đề nghị trả trụ vì NPP tư vấn không rõ ràng');
+  assert.equal(row.values[13], aa + ab);
+  assert.equal(row.values[13], 4);
+});
+
+test('counts unknown active statuses as healthy, connected faults as broken and keeps AA <= Q', () => {
+  const row = stations.projectStation(stationFixture({ chargePoints: [
+    { type: 'DC', power: 60000, connected: 1, status: 'CHARGING' },
+    { type: 'DC', power: 60000, connected: 1, status: 'FAULT', reason: 'Lỗi' },
+    { type: 'DC', power: 60000, connected: 1, status: 'MAINTENANCE' },
+    { type: 'AC', power: 30000, connected: 0, status: 'AVAILABLE' }
+  ] }));
+  assert.deepEqual(row.values.slice(26, 29), [1, 3, 'Lỗi']);
+  assert.equal(row.values[13], 4);
+  assert.equal(row.values[13], row.values[26] + row.values[27]);
+  assert.ok(row.values[16] >= row.values[26], 'Q (So_tru_ket_noi) >= AA');
 });
 
 test('maps CMS station status codes to Vietnamese labels and keeps unknown values', () => {
@@ -94,8 +125,9 @@ test('keeps stations whose poles are all at or below 3kW with zero pole and conn
   const row = stations.projectStation(stationFixture({
     chargePoints: [{ type: 'AC', power: 3000, connected: 1, chargeConnectors: [{ status: 'AVAILABLE' }] }]
   }));
-  assert.equal(row.values.length, 26);
+  assert.equal(row.values.length, 29);
   assert.deepEqual(row.values.slice(13, 22), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(row.values.slice(26, 29), [0, 0, '']);
   assert.equal(row.values[23], 11.5);
 });
 
@@ -179,7 +211,7 @@ test('manual and scheduled runs share a lock and expose only counts and errors',
   assert.equal(run.status, 'SUCCESS');
   assert.deepEqual(run.result, { total: 1, added: 1, updated: 0, skipped: 0 });
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].requestBody.data[0].range.endsWith('!A2:Z2'), true);
+  assert.equal(writes[0].requestBody.data[0].range.endsWith('!A2:AC2'), true);
   assert.doesNotMatch(JSON.stringify(stations.getStatus()), /Mr Đẩu|0919355515/);
   assert.equal(stations.getStatus().tabName, 'Danh_sach_tram_sac');
 });
@@ -194,7 +226,7 @@ test('writes by station ID, preserves empty cells and is idempotent', async t =>
   assert.deepEqual(await sheet.write(rows), { added: 1, updated: 1, skipped: 0 });
   const data = writes[0].requestBody.data;
   assert.deepEqual(data.find(item => item.range.endsWith('!C2')).values, [['Tên mới']]);
-  assert.equal(data.some(item => item.range.endsWith('!A3:Z3')), true);
+  assert.equal(data.some(item => item.range.endsWith('!A3:AC3')), true);
   assert.deepEqual(await sheet.write(rows), { added: 0, updated: 0, skipped: 2 });
   assert.equal(writes.length, 1);
 });
@@ -206,6 +238,21 @@ test('refuses duplicate Sheet keys and invalid headers before writing', async t 
   const headerWrites = mockSheets(t, [['Sai'], ['108']]);
   await assert.rejects(writer(), /Header.*không khớp/);
   assert.equal(headerWrites.length, 0);
+});
+
+test('extends a 26-column header prefix to AC and writes cells past Z', async t => {
+  const writes = mockSheets(t, [stations.HEADERS.slice(0, 26), ['108', 'E.AGI0019']], { columnCount: 26 });
+  const sheet = await writer();
+  assert.deepEqual(await sheet.write([stations.projectStation(stationFixture())]), {
+    added: 0, updated: 1, skipped: 0
+  });
+  const expand = writes.find(request => request.requestBody?.requests?.[0]?.appendDimension);
+  assert.equal(expand.requestBody.requests[0].appendDimension.length, 3);
+  const header = writes.find(request => request.requestBody?.values?.[0]?.length === 29);
+  assert.ok(header.range.endsWith('!A1:AC1'), `header range ${header.range}`);
+  const ranges = writes.flatMap(request => (request.requestBody?.data || []).map(item => item.range));
+  assert.ok(ranges.some(range => range.endsWith('!AA2')), 'AA cell written for existing row');
+  assert.ok(!ranges.some(range => /[[\]]/.test(range)), 'no invalid column letters');
 });
 
 test('worker runs once per Vietnam day at 06:00 and honors the flag', t => {
