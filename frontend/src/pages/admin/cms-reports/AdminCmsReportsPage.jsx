@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle, Play, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../../features/identity/AuthContext';
-import { cmsReportService, cmsVehicleService, cmsCustomerService } from '../../../services/api';
+import { cmsReportService, cmsVehicleService, cmsCustomerService, cmsStationService, cmsAreaService } from '../../../services/api';
 import PageHeader from '../../../components/ui/PageHeader';
 
 const STATUS_LABELS = { RUNNING: 'Đang chạy', SUCCESS: 'Thành công', PARTIAL: 'Một phần bị lỗi', FAILED: 'Thất bại' };
@@ -23,6 +23,10 @@ const AdminCmsReportsPage = () => {
   const [vehicleTo, setVehicleTo] = useState('');
   const [customerStarting, setCustomerStarting] = useState(false);
   const [customerError, setCustomerError] = useState('');
+  const [stationStarting, setStationStarting] = useState(false);
+  const [stationError, setStationError] = useState('');
+  const [areaStarting, setAreaStarting] = useState(false);
+  const [areaError, setAreaError] = useState('');
   const mounted = useRef(false);
   const initialized = useRef(false);
   const load = useCallback(async () => {
@@ -108,6 +112,32 @@ const AdminCmsReportsPage = () => {
       if (mounted.current) setCustomerError(cause.message || 'Không bắt đầu được đồng bộ khách hàng');
     } finally {
       if (mounted.current) setCustomerStarting(false);
+    }
+  };
+  const startStationSync = async () => {
+    setStationStarting(true);
+    setStationError('');
+    try {
+      const response = await cmsStationService.run(token);
+      if (!response?.success) throw new Error(response?.message || 'Không bắt đầu được đồng bộ trạm sạc');
+      await load();
+    } catch (cause) {
+      if (mounted.current) setStationError(cause.message || 'Không bắt đầu được đồng bộ trạm sạc');
+    } finally {
+      if (mounted.current) setStationStarting(false);
+    }
+  };
+  const startAreaSync = async () => {
+    setAreaStarting(true);
+    setAreaError('');
+    try {
+      const response = await cmsAreaService.run(token);
+      if (!response?.success) throw new Error(response?.message || 'Không bắt đầu được đồng bộ địa điểm/khu vực');
+      await load();
+    } catch (cause) {
+      if (mounted.current) setAreaError(cause.message || 'Không bắt đầu được đồng bộ địa điểm/khu vực');
+    } finally {
+      if (mounted.current) setAreaStarting(false);
     }
   };
 
@@ -231,6 +261,64 @@ const AdminCmsReportsPage = () => {
               {' · '}cập nhật {data.customers.run.result.updated} · không đổi {data.customers.run.result.skipped}
             </p>}
             {data.customers.run.error && <p className="text-error">{data.customers.run.error}</p>}
+          </div>}
+        </div>
+      </div>
+      <div className="card bg-base-100 shadow-sm border border-base-200">
+        <div className="card-body gap-3">
+          <h2 className="card-title text-base">Đồng bộ danh sách trạm sạc (tab Danh_sach_tram_sac)</h2>
+          <p className="text-sm text-base-content/70">
+            Đồng bộ toàn bộ trạm theo mã trạm (loại trạm test, loại trụ sạc công suất 3kW trở xuống), thêm trạm mới,
+            cập nhật trạm đã có và giữ ô cũ khi CMS trả rỗng. Tự động chạy 06:00 mỗi ngày.
+          </p>
+          {data?.stations && !data.stations.configured && <div role="alert" className="alert alert-warning">{data.stations.message}</div>}
+          <div>
+            <button type="button" className="btn btn-primary" onClick={startStationSync}
+              disabled={!data?.stations?.configured || stationStarting || data?.stations?.run?.status === 'RUNNING'}>
+              {stationStarting || data?.stations?.run?.status === 'RUNNING'
+                ? <LoaderCircle size={16} className="animate-spin" /> : <Play size={16} />}
+              Đồng bộ trạm sạc ngay
+            </button>
+          </div>
+          {stationError && <div role="alert" className="alert alert-error">{stationError}</div>}
+          {data?.stations?.run && <div role="status" className="text-sm">
+            <p>Lượt gần nhất: {STATUS_LABELS[data.stations.run.status] || data.stations.run.status}
+              {' · '}Bắt đầu: {formatTime(data.stations.run.startedAt)}
+              {' · '}Kết thúc: {formatTime(data.stations.run.finishedAt)}</p>
+            {data.stations.run.result && <p>
+              Tổng {data.stations.run.result.total} trạm · thêm mới {data.stations.run.result.added}
+              {' · '}cập nhật {data.stations.run.result.updated} · không đổi {data.stations.run.result.skipped}
+            </p>}
+            {data.stations.run.error && <p className="text-error">{data.stations.run.error}</p>}
+          </div>}
+        </div>
+      </div>
+      <div className="card bg-base-100 shadow-sm border border-base-200">
+        <div className="card-body gap-3">
+          <h2 className="card-title text-base">Đồng bộ địa điểm/khu vực (tab Danh_sach_dia_diem)</h2>
+          <p className="text-sm text-base-content/70">
+            Cây Tỉnh → Xã của CMS, phẳng 11 cột A–K (giữ root Việt Nam); tra Area_ID của trạm để lấy tên Tỉnh/TP.
+            Tự động chạy 06:00 mỗi ngày.
+          </p>
+          {data?.areas && !data.areas.configured && <div role="alert" className="alert alert-warning">{data.areas.message}</div>}
+          <div>
+            <button type="button" className="btn btn-primary" onClick={startAreaSync}
+              disabled={!data?.areas?.configured || areaStarting || data?.areas?.run?.status === 'RUNNING'}>
+              {areaStarting || data?.areas?.run?.status === 'RUNNING'
+                ? <LoaderCircle size={16} className="animate-spin" /> : <Play size={16} />}
+              Đồng bộ địa điểm ngay
+            </button>
+          </div>
+          {areaError && <div role="alert" className="alert alert-error">{areaError}</div>}
+          {data?.areas?.run && <div role="status" className="text-sm">
+            <p>Lượt gần nhất: {STATUS_LABELS[data.areas.run.status] || data.areas.run.status}
+              {' · '}Bắt đầu: {formatTime(data.areas.run.startedAt)}
+              {' · '}Kết thúc: {formatTime(data.areas.run.finishedAt)}</p>
+            {data.areas.run.result && <p>
+              Tổng {data.areas.run.result.total} khu vực · thêm mới {data.areas.run.result.added}
+              {' · '}cập nhật {data.areas.run.result.updated} · không đổi {data.areas.run.result.skipped}
+            </p>}
+            {data.areas.run.error && <p className="text-error">{data.areas.run.error}</p>}
           </div>}
         </div>
       </div>

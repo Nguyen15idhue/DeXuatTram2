@@ -29,7 +29,15 @@ const proposalRegion = (proposal) => {
 const userCanGrade = (user, department) => {
   const gradingService = require('./proposalGradingService');
   if (user.role === 'SUPER_ADMIN') return true;
-  return ['ADMIN', 'SALES'].includes(user.role) && gradingService.resolveGradingRole(user.department) === department;
+  if (!['ADMIN', 'SALES'].includes(user.role)) return false;
+  if (gradingService.resolveGradingRole(user.department) === department) return true;
+  // Kế hoạch 87: GĐTTKD chấm được Pháp lý (song song Back Office)
+  if (department !== 'PL') return false;
+  try {
+    return require('./proposalReviewService').resolveRoleKey({
+      role: user.role, department: user.department, chucVu: user.chucVu
+    }) === 'GDTTKD';
+  } catch { return false; }
 };
 
 const gradingUsers = async (proposal, departments, { requireMissingScore = true } = {}) => {

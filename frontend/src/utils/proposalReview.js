@@ -86,6 +86,18 @@ export const resolveReviewRole = (user) => {
   return { roleKey: null, region: null, isAdmin };
 };
 
+// Kế hoạch 87: GĐTTKD được chấm Pháp lý — dùng cho nút/badge chấm điểm.
+// Không đổi resolveReviewRole (identity review/file/task vẫn giữ nguyên).
+export const resolveEffectiveGradingRole = (user) => {
+  if (!user) return null;
+  const department = user.department || user.custom_data?.department || '';
+  const direct = resolveGradingRole(department);
+  if (direct) return direct;
+  if (!['ADMIN', 'SALES'].includes(user.role)) return null;
+  const { roleKey } = resolveReviewRole(user);
+  return roleKey === REVIEW_ROLE.GDTTKD ? 'PL' : null;
+};
+
 export const getReviewLevelLabel = (level) => {
   const value = level === null || level === undefined ? null : Number(level);
   if (!value) return '-';

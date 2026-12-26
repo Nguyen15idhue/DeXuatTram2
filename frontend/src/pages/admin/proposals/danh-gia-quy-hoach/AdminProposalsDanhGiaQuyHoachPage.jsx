@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../../features/identity/AuthContext";
 import PageHeader from "../../../../components/ui/PageHeader";
 import ProposalGradingTab from "./components/ProposalGradingTab";
-import { resolveGradingRole } from "../../../../utils/proposalGrading";
+import { resolveEffectiveGradingRole } from "../../../../utils/proposalReview";
 
 const TABS = [
   { key: "pending", label: "Các đề xuất cần thực hiện" },
@@ -27,9 +27,7 @@ const AdminProposalsDanhGiaQuyHoachPage = () => {
   };
 
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
-  const gradingRole = ["ADMIN", "SALES"].includes(user?.role)
-    ? resolveGradingRole(user?.department || user?.custom_data?.department)
-    : null;
+  const gradingRole = resolveEffectiveGradingRole(user);
   const canGradeQH = isSuperAdmin || gradingRole === "QH";
   const canGradePL = isSuperAdmin || gradingRole === "PL";
   return (

@@ -173,6 +173,15 @@ const createClient = () => {
   getCustomers: () => list('/admin/driver', 'drivers', 'userId', {},
       row => ({ createdAt: row.createdAt })),
     getCustomerDirectory: () => list('/admin/driver', 'drivers', 'userId', {}, projectCustomerDirectory),
+    getStations: () => list('/admin/cs', 'chargeStations', 'stationId',
+      { isTestStation: 0, status: 'ALL' }, row => row, 100),
+    getAreaTree: async () => {
+      const body = await get('/admin/area');
+      if (!body.tree || typeof body.tree !== 'object' || Array.isArray(body.tree)) {
+        throw fail('CMS trả cây khu vực không hợp lệ (/admin/area)');
+      }
+      return body.tree;
+    },
     getTransactions: date => listTransactions({ from: date, to: date }),
     getRawTransactions: () => listTransactions({}, 10, true)
   };

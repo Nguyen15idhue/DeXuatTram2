@@ -6,9 +6,10 @@ module.exports = async (user) => {
   if (user.role === 'SUPER_ADMIN') {
     return { all: true, role: user.role, userId: user.id, gradeRole: grading.BOTH_ROLE };
   }
-  const department = await grading.getUserDepartment(user.id);
-  const gradeRole = ['ADMIN', 'SALES'].includes(user.role)
-    ? grading.resolveGradingRole(department) : null;
+  const { department, chucVu } = await grading.getUserGradingProfile(user.id);
+  const gradeRole = grading.resolveEffectiveGradingRole({
+    role: user.role, department, chucVu
+  });
   if (user.role === 'ADMIN' || gradeRole) {
     return { all: true, role: user.role, userId: user.id, gradeRole, department };
   }

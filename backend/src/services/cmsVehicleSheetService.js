@@ -26,6 +26,18 @@ let running = false;
 const error = (message, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
 
+// Số cột 1-based → tên cột Sheets (27 → AA, 29 → AC); String.fromCharCode chỉ đúng tới Z.
+const columnLetter = (number) => {
+  let result = "";
+  let n = number;
+  while (n > 0) {
+    const remainder = (n - 1) % 26;
+    result = String.fromCharCode(65 + remainder) + result;
+    n = Math.floor((n - 1) / 26);
+  }
+  return result;
+};
+
 const sheetCall = async (request) => {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -156,7 +168,7 @@ const createKeyedSheetWriter = async (config, { headers, key, keyLabel, toRow })
   const { data } = await sheetCall(() =>
     sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `${tab}!A:${String.fromCharCode(64 + Math.min(columnCount, headers.length))}`,
+      range: `${tab}!A:${columnLetter(Math.min(columnCount, headers.length))}`,
       valueRenderOption: "UNFORMATTED_VALUE",
     }),
   );
@@ -164,9 +176,13 @@ const createKeyedSheetWriter = async (config, { headers, key, keyLabel, toRow })
   const isEmpty = (row) =>
     row.every((cell) => String(cell ?? "").trim() === "");
   const hasData = rows.some((row) => !isEmpty(row));
-  const endColumn = String.fromCharCode(64 + headers.length);
+  const endColumn = columnLetter(headers.length);
   const headersMatch = headers.every((header, i) => rows[0]?.[i] === header);
-  if (hasData && !headersMatch) {
+  // Header đang có là tiền tố đúng của HEADERS (thiếu phần đuôi) → cho mở rộng cột;
+  // header khác chữ vẫn từ chối 409 như cũ, không ghi đè tab.
+  const headerPrefixMatches =
+    rows[0]?.length > 0 && rows[0].every((cell, i) => cell === headers[i]);
+  if (hasData && !headersMatch && !headerPrefixMatches) {
     throw error(
       `Header ${config.tabName}!A1:${endColumn}1 không khớp; không ghi đè tab. Hãy dùng tab riêng.`,
       409,
@@ -252,7 +268,7 @@ const createKeyedSheetWriter = async (config, { headers, key, keyLabel, toRow })
           const value = values[i];
           if (value == null || (typeof value === "string" && !value.trim())) continue;
           if (String(existing.values[i] ?? "") === String(value)) continue;
-          const column = String.fromCharCode(65 + i);
+          const column = columnLetter(i + 1);
           data.push({ range: `${tab}!${column}${existing.number}`, values: [[value]] });
           changes.push({ existing, column: i, value });
           changed = true;

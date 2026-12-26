@@ -115,6 +115,68 @@ test('Back Office receives legal grading tasks while Strategy cannot grade legal
   }), { statusCode: 403 });
 });
 
+test('GĐTTKD can grade legal but not planning, gets legal tasks and keeps review role', async t => {
+  const roleInput = (id) => {
+    const user = profiles.find((item) => item.id === id);
+    return { role: user.role, department: user.custom_data.department, chucVu: user.custom_data.chuc_vu };
+  };
+  for (const id of [4, 5, 100, 6, 11]) {
+    assert.equal(grading.resolveEffectiveGradingRole(roleInput(id)), 'PL', `user ${id} -> PL`);
+  }
+  assert.equal(grading.resolveEffectiveGradingRole(roleInput(10)), 'QH');
+  for (const id of [2, 3, 8]) {
+    assert.equal(grading.resolveEffectiveGradingRole(roleInput(id)), null, `user ${id} -> null`);
+  }
+  assert.equal(review.resolveRoleKey(roleInput(4)), 'GDTTKD');
+
+  const scopeFor = require('../src/modules/proposals/danh-gia-quy-hoach/services/proposalGradingScope');
+  const gdttkdScope = await scopeFor(profiles[4]);
+  assert.equal(gdttkdScope.all, true);
+  assert.equal(gdttkdScope.gradeRole, 'PL');
+
+  t.mock.method(pool, 'getConnection', async () => ({
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    query: async (sql) => {
+      if (/SELECT id, status, note, review_level/.test(sql)) return [[{ ...proposal }]];
+      if (/SELECT id, status, quy_hoach_score, phap_ly_score/.test(sql)) {
+        return [[{ id: proposal.id, status: 'GDTTKD_EVALUATING', quy_hoach_score: 1, phap_ly_score: 2 }]];
+      }
+      if (/SELECT grading_supplement_parts/.test(sql)) return [[]];
+      if (/^\s*SELECT/i.test(sql)) return [[]];
+      if (/^\s*UPDATE/i.test(sql)) return [{ affectedRows: 1 }];
+      if (/^\s*INSERT/i.test(sql)) return [{ insertId: 1, affectedRows: 1 }];
+      return [[]];
+    }
+  }));
+  t.mock.method(require('../src/modules/proposals/services/proposalLifecycle'), 'logActivity', async () => ({}));
+
+  const recipients = require('../src/modules/proposals/services/proposalStepRecipients');
+  const tasks = await recipients.resolveGradingTasks('GRADING', {
+    ...proposal, status: 'GRADING', quy_hoach_score: 2, phap_ly_score: null,
+    custom_data: { legal_document: [1], dkkd_cccd_hkd: [2] }
+  });
+  const plEligible = tasks.find((task) => task.department === 'PL').userIds;
+  for (const id of [4, 5, 100, 6, 11]) assert.ok(plEligible.includes(id), `PL task includes user ${id}`);
+  assert.ok(!plEligible.includes(3));
+
+  proposal.custom_data = { vung_mien: 'Bac', legal_document: [1], dkkd_cccd_hkd: [2] };
+  await assert.rejects(() => grading.updateGrading({
+    id: 101, userId: 4, userRole: 'ADMIN', payload: { quy_hoach_score: 2 }
+  }), { statusCode: 403 });
+
+  const savedAdmin = await grading.updateGrading({
+    id: 101, userId: 4, userRole: 'ADMIN', payload: { phap_ly_score: 2 }
+  });
+  assert.equal(savedAdmin.phap_ly_score, 2);
+  assert.equal(savedAdmin.status, 'GDTTKD_EVALUATING');
+
+  const savedSales = await grading.updateGrading({
+    id: 101, userId: 5, userRole: 'SALES', payload: { phap_ly_score: 2 }
+  });
+  assert.equal(savedSales.phap_ly_score, 2);
+  assert.equal(savedSales.status, 'GDTTKD_EVALUATING');
+});
+
 test('unrelated Setup/Strategy ADMIN cannot request regrade, submit to TGD, cancel at review or write another report', async () => {
   for (const user of profiles.filter((item) => [2, 3].includes(item.id))) {
     for (const method of ['requestRegrade', 'toTgd', 'cancelAtGdttkd']) {
