@@ -17,7 +17,7 @@ import {
   proposalSignatureService,
   chargingStationService,
 } from "../../services/api";
-import { resolveGradingRole } from "../../utils/proposalGrading";
+import { resolveEffectiveGradingRole } from "../../utils/proposalReview";
 import { PROPOSAL_TASK_COUNTS_CHANGED_EVENT } from "../../utils/proposalTaskCounts";
 import { CHARGING_STATION_TASK_COUNTS_CHANGED_EVENT } from "../../utils/chargingStationTaskCounts";
 import {
@@ -447,7 +447,7 @@ const AdminSidebar = ({ onNavClick, showBell = true }) => {
     token,
     canAccessCustomers(user),
   );
-  const gradingRole = resolveGradingRole(user?.department);
+  const gradingRole = resolveEffectiveGradingRole(user);
   const canSeeProposalMenu = [
     "SUPER_ADMIN",
     "ADMIN",

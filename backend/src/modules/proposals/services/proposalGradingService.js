@@ -89,6 +89,27 @@ const getUserDepartment = async (userId) => {
   return rows.length > 0 ? (rows[0].department || null) : null;
 };
 
+const getUserGradingProfile = async (userId) => {
+  if (!userId) return { department: null, chucVu: null };
+  const [rows] = await pool.query('SELECT custom_data FROM users WHERE id = ?', [userId]);
+  const custom = rows.length > 0 ? parseCustomData(rows[0].custom_data) : {};
+  return { department: custom.department || null, chucVu: custom.chuc_vu || null };
+};
+
+// Kế hoạch 87: GĐTTKD được chấm Pháp lý (song song Back Office) — KHÔNG đụng
+// resolveGradingRole vì hàm đó nhận diện phòng ban dùng chung cho vai trò
+// review/file/task (sửa sẽ đổi cả identity đó).
+const resolveEffectiveGradingRole = ({ role, department, chucVu } = {}) => {
+  if (!['ADMIN', 'SALES'].includes(role)) return null;
+  const direct = resolveGradingRole(department);
+  if (direct) return direct;
+  let roleKey = null;
+  try {
+    roleKey = require('./proposalReviewService').resolveRoleKey({ role, department, chucVu });
+  } catch { roleKey = null; }
+  return roleKey === 'GDTTKD' ? PL_ROLE : null;
+};
+
 const normalizeFileEntries = (value) => {
   if (value === null || value === undefined) return [];
   if (Array.isArray(value)) return value.flatMap((item) => normalizeFileEntries(item));
@@ -239,6 +260,8 @@ exports.parseCustomData = parseCustomData;
 exports.isLegalDocsRequired = isLegalDocsRequired;
 exports.isNqDirectPayment = isNqDirectPayment;
 exports.getUserDepartment = getUserDepartment;
+exports.getUserGradingProfile = getUserGradingProfile;
+exports.resolveEffectiveGradingRole = resolveEffectiveGradingRole;
 exports.getLegalDocsState = getLegalDocsState;
 exports.normalizeFileEntries = normalizeFileEntries;
 exports.toFileSummaries = toFileSummaries;
@@ -624,7 +647,10 @@ exports.updateGrading = async ({ id, userId, userRole, gradeRole, payload = {} }
 
   const role = userRole === 'SUPER_ADMIN'
     ? BOTH_ROLE
-    : (gradeRole || resolveGradingRole(await getUserDepartment(userId)));
+    : (gradeRole || resolveEffectiveGradingRole({
+      role: userRole,
+      ...(await getUserGradingProfile(userId))
+    }));
   const canQH = role === BOTH_ROLE || role === QH_ROLE;
   const canPL = role === BOTH_ROLE || role === PL_ROLE;
   if (!canQH && !canPL) {
