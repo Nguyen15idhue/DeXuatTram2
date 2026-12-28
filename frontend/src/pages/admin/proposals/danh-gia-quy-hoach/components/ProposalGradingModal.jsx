@@ -6,8 +6,8 @@ import FileViewer from '../../../../../components/dynamic/FileViewer';
 import {
   GRADING_ROLE_LABELS,
   getGradingStatusLabel,
+  getBlockingMissingLegalDocs,
   getLegalDocs,
-  getMissingLegalDocs,
   isLegalDocsComplete,
   isLegalDocsRequired
 } from '../../../../../utils/proposalGrading';
@@ -106,7 +106,7 @@ const ProposalGradingModal = ({ open, record, canGradeQH, canGradePL, onClose, o
   const legalDocs = useMemo(() => getLegalDocs(record), [record]);
   const legalComplete = useMemo(() => isLegalDocsComplete(record), [record]);
   const legalDocsRequired = useMemo(() => isLegalDocsRequired(record), [record]);
-  const legalMissing = useMemo(() => getMissingLegalDocs(record), [record]);
+  const legalBlockingMissing = useMemo(() => getBlockingMissingLegalDocs(record), [record]);
 
   useEffect(() => {
     if (!open || !record) return;
@@ -153,7 +153,7 @@ const ProposalGradingModal = ({ open, record, canGradeQH, canGradePL, onClose, o
       return;
     }
     if (plBlocked && plScore !== '' && plScore !== null) {
-      setError(`Chưa đủ hồ sơ pháp lý: ${legalMissing.join(', ')}`);
+      setError(`Chưa đủ hồ sơ pháp lý: ${legalBlockingMissing.join(', ')}`);
       return;
     }
     const payload = {};
@@ -213,7 +213,7 @@ const ProposalGradingModal = ({ open, record, canGradeQH, canGradePL, onClose, o
                 score={plScore}
                 note={plNote}
                 blocked={plBlocked}
-                legalWarning={plBlocked ? legalMissing.join(', ') : null}
+                legalWarning={plBlocked ? legalBlockingMissing.join(', ') : null}
                 onChange={(dept, field, value) => handleChange(dept, field, value)}
               />
             )}

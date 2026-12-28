@@ -21,6 +21,8 @@ export const LEGAL_DOC_LABELS = [
   { key: 'dkkd_cccd_hkd', label: 'Đăng ký kinh doanh' }
 ];
 
+const GRADING_BLOCKING_DOC_KEYS = ['legal_document'];
+
 const DEFAULT_MODEL_LABELS = {
   NQ: 'Nhượng quyền',
   TDT: 'Tự đầu tư',
@@ -239,10 +241,14 @@ export const getMissingLegalDocs = (row) => getLegalDocs(row)
   .filter((doc) => !doc.has_file)
   .map((doc) => doc.label);
 
+export const getBlockingMissingLegalDocs = (row) => getLegalDocs(row)
+  .filter((doc) => !doc.has_file && GRADING_BLOCKING_DOC_KEYS.includes(doc.key))
+  .map((doc) => doc.label);
+
 export const isLegalDocsComplete = (row, value) => {
   if (typeof value === 'boolean') return value;
   if (!isLegalDocsRequired(row)) return true;
-  if (getLegalDocs(row).every((doc) => doc.has_file)) return true;
+  if (getBlockingMissingLegalDocs(row).length === 0) return true;
   return typeof row?.legal_docs_complete === 'boolean' ? row.legal_docs_complete : false;
 };
 

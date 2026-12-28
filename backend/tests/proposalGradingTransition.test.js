@@ -115,6 +115,36 @@ test('2+2 advances like scores of at least five, without bypassing open regradin
   await assert.rejects(lifecycle.transition(42, 'PROPOSAL_REPORT_CREATING', { source: 'user' }), { statusCode: 400 });
   setup('GDTTKD_EVALUATING', 2, 2, normal);
   await assert.rejects(lifecycle.transition(42, 'PROPOSAL_REPORT_CREATING', { source: 'system_auto' }), { statusCode: 400 });
+
+  setup('GRADING', null, null, { legal_document: [1] });
+  assert.equal((await update({ phap_ly_score: 2 })).status, 'GRADING');
+  assert.equal(proposal.phap_ly_score, 2);
+
+  setup('GRADING', null, null, { dkkd_cccd_hkd: [2] });
+  await assert.rejects(() => update({ phap_ly_score: 2 }), { statusCode: 400 });
+
+  setup('GRADING', null, null, {});
+  await assert.rejects(() => update({ phap_ly_score: 2 }), { statusCode: 400 });
+});
+
+test('legal docs state: only GCN blocks PL grading while missing ĐKKD stays visible', () => {
+  const withGcn = grading.getLegalDocsState({ legal_document: [1] });
+  assert.equal(withGcn.complete, true);
+  assert.deepEqual(withGcn.blockingMissing, []);
+  assert.deepEqual(withGcn.missing, ['Đăng ký kinh doanh']);
+  assert.equal(withGcn.uploadedComplete, false);
+
+  const onlyDkkd = grading.getLegalDocsState({ dkkd_cccd_hkd: [2] });
+  assert.equal(onlyDkkd.complete, false);
+  assert.deepEqual(onlyDkkd.blockingMissing, ['Giấy chứng nhận quyền sử dụng đất']);
+
+  const none = grading.getLegalDocsState({});
+  assert.equal(none.complete, false);
+  assert.deepEqual(none.missing, ['Giấy chứng nhận quyền sử dụng đất', 'Đăng ký kinh doanh']);
+
+  const directPolicy = grading.getLegalDocsState({ mo_hinh_dau_tu: 'NQ', chinh_sach_nq: 'Trả thẳng' });
+  assert.equal(directPolicy.complete, true);
+  assert.equal(directPolicy.required, false);
 });
 
 test('grading API reports the direct transition to report creation', async t => {

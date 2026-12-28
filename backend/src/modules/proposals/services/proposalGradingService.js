@@ -41,6 +41,8 @@ const LEGAL_DOCUMENTS = [
   { key: 'dkkd_cccd_hkd', label: 'Đăng ký kinh doanh' }
 ];
 
+const GRADING_BLOCKING_DOC_KEYS = ['legal_document'];
+
 const normalizeText = (value) => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -153,11 +155,15 @@ const getLegalDocsState = (customData) => {
     return { key: doc.key, label: doc.label, has_file: files.length > 0, files };
   });
   const missing = documents.filter((doc) => !doc.has_file).map((doc) => doc.label);
+  const blockingMissing = documents
+    .filter((doc) => !doc.has_file && GRADING_BLOCKING_DOC_KEYS.includes(doc.key))
+    .map((doc) => doc.label);
   return {
-    complete: !required || missing.length === 0,
+    complete: !required || blockingMissing.length === 0,
     required,
     uploadedComplete: missing.length === 0,
     missing,
+    blockingMissing,
     documents
   };
 };
@@ -254,6 +260,7 @@ exports.DOWNSTREAM_STATUSES = DOWNSTREAM_STATUSES;
 exports.GRADING_NOTE_LABELS = GRADING_NOTE_LABELS;
 exports.GRADING_NOTE_VALUES = GRADING_NOTE_VALUES;
 exports.LEGAL_DOCUMENTS = LEGAL_DOCUMENTS;
+exports.GRADING_BLOCKING_DOC_KEYS = GRADING_BLOCKING_DOC_KEYS;
 exports.resolveGradingRole = resolveGradingRole;
 exports.normalizeText = normalizeText;
 exports.parseCustomData = parseCustomData;
@@ -788,7 +795,7 @@ exports.updateGrading = async ({ id, userId, userRole, gradeRole, payload = {} }
   if (Object.prototype.hasOwnProperty.call(payload, 'phap_ly_score')) {
     const score = parseScore(payload.phap_ly_score, 'Điểm Pháp lý');
     if (score !== null && !legalDocs.complete) {
-      const error = new Error(`Chưa đủ hồ sơ pháp lý: ${legalDocs.missing.join(', ')}`);
+      const error = new Error(`Chưa đủ hồ sơ pháp lý: ${legalDocs.blockingMissing.join(', ')}`);
       error.statusCode = 400;
       throw error;
     }
